@@ -1338,9 +1338,10 @@
     tr_score_hint: 'Karta nawyków policzona osobno dla każdego tygodnia (pon.–niedz.). Tygodnie z mniej niż {n} wywołaniami są niepewne (zaznaczone w podpowiedzi).',
     tr_series: 'wynik', tr_week: 'tydzień {v}', tr_calls: 'wywołania', tr_uncertain: 'niepewne — mało wywołań',
     tr_cmp: 'Ostatnie {k} tyg. a {k} wcześniejsze', tr_cmp1: 'Ostatni tydzień a poprzedni', tr_cmp_hint: 'Porównanie {a} z {b}. Karta liczona na wszystkich wywołaniach każdego z tych okresów.',
-    tr_from_to: 'z {a} do {b}', tr_better: 'dobra zmiana', tr_worse: 'gorsza zmiana', tr_same: 'bez zmian',
+    tr_from_to: 'z {a} do {b}', tr_better: 'poprawa', tr_worse: 'pogorszenie', tr_same: 'bez zmian',
+    tr_trend: 'trend: {v}', tr_now: 'teraz: {v}', tr_trend_ft: 'trend: {a} → {b}', tr_trend_tip: 'Ostatnie tygodnie ({b}) wobec wcześniejszych ({a}).', tr_now_tip: 'Ocena ostatniego tygodnia według progów karty nawyków.',
     tr_score_row: 'Wynik ogólny', tr_none: 'Brak obszarów do porównania w obu okresach.',
-    tr_areas: 'Obszary w czasie', tr_areas_hint: 'Wartość metryki w kolejnych tygodniach. Kolor linii: zielony — poprawa, czerwony — pogorszenie, niebieski — bez zmian (ostatnie tygodnie wobec wcześniejszych).',
+    tr_areas: 'Obszary w czasie', tr_areas_hint: 'Wartość metryki w kolejnych tygodniach. Każda karta ma dwie osobne oceny. Przy liczbie „teraz” mówi, jak jest w ostatnim tygodniu według progów karty nawyków. W rogu „trend” mówi, w którą stronę idzie: ostatnie tygodnie wobec wcześniejszych (liczby w stopce). Mogą się różnić: „teraz: źle” i „trend: poprawa” znaczy, że jest lepiej, ale jeszcze nie dobrze. Kolor linii to trend: zielony — poprawa, czerwony — pogorszenie, niebieski — bez zmian.',
     tr_last: 'ostatni tydzień: {v}', tr_card: 'Karta →',
     tr_skipped: 'Pominięte w trendzie (wymagają pełnej analizy całego okresu): {v}. Zobacz je w widoku Nawyki.',
     tr_few: 'Za mało historii', tr_one: 'Na razie jest jeden tydzień danych. Trend pojawi się, gdy będą co najmniej dwa — wróć za tydzień albo wybierz dłuższy okres.'
@@ -1350,9 +1351,10 @@
     tr_score_hint: 'The habit card computed separately for every week (Mon–Sun). Weeks with fewer than {n} calls are uncertain (see the tooltip).',
     tr_series: 'score', tr_week: 'week {v}', tr_calls: 'calls', tr_uncertain: 'uncertain — few calls',
     tr_cmp: 'Last {k} weeks vs the {k} before', tr_cmp1: 'Last week vs the week before', tr_cmp_hint: 'Comparing {a} with {b}. The card is computed on all calls of each period.',
-    tr_from_to: 'from {a} to {b}', tr_better: 'good change', tr_worse: 'worse', tr_same: 'no change',
+    tr_from_to: 'from {a} to {b}', tr_better: 'better', tr_worse: 'worse', tr_same: 'no change',
+    tr_trend: 'trend: {v}', tr_now: 'now: {v}', tr_trend_ft: 'trend: {a} → {b}', tr_trend_tip: 'The last weeks ({b}) against the ones before ({a}).', tr_now_tip: 'The last week rated by the habit card thresholds.',
     tr_score_row: 'Overall score', tr_none: 'No area can be compared in both periods.',
-    tr_areas: 'Areas over time', tr_areas_hint: 'The metric in the weeks one after another. Line colour: green — better, red — worse, blue — no change (the last weeks against the ones before).',
+    tr_areas: 'Areas over time', tr_areas_hint: 'The metric in the weeks one after another. Every card has two separate ratings. Next to the number, “now” says how the last week stands against the habit card thresholds. In the corner, “trend” says which way it is going: the last weeks against the ones before (numbers in the footer). They can differ: “now: bad” with “trend: better” means it is improving but not good yet. The line colour is the trend: green — better, red — worse, blue — no change.',
     tr_last: 'last week: {v}', tr_card: 'Card →',
     tr_skipped: 'Left out of the trend (they need the full analysis of the whole period): {v}. See them in the Habits view.',
     tr_few: 'Too little history', tr_one: 'There is one week of data so far. The trend appears with at least two — come back next week or pick a longer period.'
@@ -1414,10 +1416,15 @@
         for (var i = a.values.length - 1; i >= 0; i--) if (a.values[i] != null) { last = a.values[i]; break; }
         var lastSt = a.statuses[a.statuses.length - 1];
         cards.appendChild(h('article.tr-card', [
-          h('div.tr-head', [h('h3', a.title), a.change ? h('span.tr-badge.tr-' + a.change, t('tr_' + a.change)) : null]),
-          h('div.tr-val', [h('b', metricText(last, a.unit)), lastSt && lastSt !== 'na' ? D.status(lastSt) : null]),
+          h('div.tr-head', [h('h3', a.title), a.change ? h('span.tr-badge.tr-' + a.change,
+            { title: tr.compare ? t('tr_trend_tip', { a: rangeText(tr.compare.earlier), b: rangeText(tr.compare.recent) }) : null },
+            t('tr_trend', { v: t('tr_' + a.change) })) : null]),
+          h('div.tr-val', [h('b', metricText(last, a.unit)), lastSt && lastSt !== 'na'
+            ? h('span', { title: t('tr_now_tip') }, [D.status(lastSt, t('tr_now', { v: t('st_' + lastSt) }))]) : null]),
           spk,
-          h('div.tr-foot', [h('span.muted', t('tr_last', { v: metricText(a.values[a.values.length - 1], a.unit) })),
+          h('div.tr-foot', [h('span.muted', a.change
+            ? t('tr_trend_ft', { a: metricText(a.earlier.value, a.unit), b: metricText(a.recent.value, a.unit) })
+            : t('tr_last', { v: metricText(a.values[a.values.length - 1], a.unit) })),
             h('a.ev', { href: D.link('habits') }, t('tr_card'))])
         ]));
         var n = a.values.filter(function (v) { return v != null; }).length;

@@ -354,8 +354,10 @@ widoków), z rozgrzanym parserem ~2,6 s, po `reload()` (zakończone tygodnie z c
 **Widok Trend** (`#/trend`, `views.js`): przy jednym tygodniu stan „Za mało historii”; wykres liniowy wyniku
 ogólnego (pasma: źle < 40, do poprawy < 75, dobrze) z podpowiedzią tygodnia (zakres, wywołania, „niepewne”);
 panel „Ostatnie k tyg. a k wcześniejsze” (przy k = 1 „Ostatni tydzień a poprzedni”) z wierszami „Obszar: z X do Y,
-dobra zmiana / gorsza zmiana / bez zmian” — najpierw pogorszenia, potem poprawy; karty obszarów z ostatnią
-wartością, statusem, plakietką zmiany i sparkline w kolorze zmiany (zielony / czerwony / niebieski), link „Karta →”
+poprawa / pogorszenie / bez zmian” — najpierw pogorszenia, potem poprawy; karty obszarów z dwiema osobnymi
+ocenami: przy wartości ostatniego tygodnia „teraz: źle / do poprawy / dobrze” (progi karty nawyków), w rogu
+„trend: poprawa / pogorszenie / bez zmian” (ostatnie k tygodni wobec k wcześniejszych, liczby „trend: X → Y”
+w stopce); sparkline w kolorze trendu (zielony / czerwony / niebieski), link „Karta →”
 do widoku Nawyki; notka o pominiętych obszarach. Style w `dashboard.css` (sekcja „trend view”).
 
 ## Efektywność
