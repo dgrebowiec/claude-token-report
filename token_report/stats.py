@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import collections
 import datetime
+import os
 from dataclasses import dataclass, field
 from typing import (Counter, DefaultDict, Dict, Iterable, Iterator, List, Mapping, NamedTuple,
                     Optional, Tuple)
@@ -415,13 +416,22 @@ def _read_range(tool_input: Mapping) -> Tuple[float, float]:
         return 1, float("inf")
 
 
+_IMAGE_EXT = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp")
+
+
 def _find_rereads(by_file: Mapping[FileKey, List[Call]],
                   sessions: Mapping[SessionKey, SessionMeta], namer: Namer) -> Rereads:
-    """re-reads: Read of a line range that is already in context (no edit / compaction since)"""
+    """re-reads: Read of a line range that is already in context (no edit, compaction or Bash command
+    naming the file since); images do not count, their name is usually reused for a new picture"""
     events: DefaultDict[FileKey, list] = collections.defaultdict(list)
     for file_key, calls in by_file.items():
         for call in calls:
             for name, tool_input in call.tools.values():
+                if name == "Bash":
+                    # a command naming a file (a screenshot, a build, sed -i) may have changed it
+                    events[file_key].append((call.time, "bash", str(tool_input.get("command") or ""),
+                                             None))
+                    continue
                 path = str(tool_input.get("file_path") or "")
                 if not path:
                     continue
@@ -443,6 +453,11 @@ def _find_rereads(by_file: Mapping[FileKey, List[Call]],
                 in_context.clear()
             elif kind == "edit":
                 in_context.pop(path, None)
+            elif kind == "bash":
+                for known in [p for p in in_context if os.path.basename(p) in path]:
+                    del in_context[known]
+            elif path.lower().endswith(_IMAGE_EXT):
+                out.reads += 1  # the same image name read again is almost always a new picture
             else:
                 out.reads += 1
                 if any(max(rng[0], r[0]) <= min(rng[1], r[1]) for r in in_context[path]):
