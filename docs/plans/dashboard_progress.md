@@ -172,3 +172,21 @@ Plan: [dashboard.md](dashboard.md)
 - **Pułapki:** `agent-browser screenshot <względna ścieżka>` zapisuje względem katalogu demona (trafił do
   repo) — podawaj ścieżki bezwzględne. Tabele w połówkach siatki potrzebują `min-width:0` (`.grid2 table.tbl`).
 - **Dalej:** krok 7 — widok Nawyki.
+
+## 2026-11-21 — Krok 7: Widok nawyków: karta oceny na stronie — DONE
+
+- **Zrobiono:** widok `habits` w `views.js`: nagłówek (wskaźnik kołowy wyniku 0–100 z podpisem pasma, liczniki
+  statusów, „Zrób najpierw” z działaniem i oszczędnością w tokenach ważonych i % zużycia, klik przewija do karty),
+  panel „Robisz dobrze”, karty obszarów w grupach źle → do poprawy → dobrze → bez oceny (status, metryka na pasku
+  stref z granicami, koszt, co widać, co zrobić, dlaczego — zwinięte, „pokaż dane” z `evidence`). Polecenia
+  w działaniach jako `code` z przyciskiem „kopiuj”. Ikony `copy`, `check`, `spark` w `dashboard.js`, style
+  w `dashboard.css` (sekcja „habits view”).
+- **Weryfikacja:** `python3 -m unittest` → 173 testy, OK. Przeglądarka (`agent-browser`, prawdziwe dane, serwery
+  na 8790 en / 8792 pl): 12 kart = 12 obszarów z `/api/habits`, brak błędów w konsoli; en jasny, pl ciemny, 360 px
+  (en jasny, pl ciemny) bez poziomego przewijania; odnośnik „Cache →” przy `p=7d` → `#/cache?p=7d`, narzędzia
+  → `#/tools?p=7d&tool=Skill`, sesje → `#/session/<id>?p=7d`; „kopiuj” → toast „Copied: /compact”; okres 2020-01
+  → „No data in this period”. Zrzuty (poza repo): `/tmp/claude-1000/dashboard-shots/habits-{en-light,pl-dark,
+  pl-dark-360,en-light-360-top,en-light-360-card}.png`.
+- **Decyzje:** pasma podpisu wyniku (≥ 75 / ≥ 40) to tylko etykieta na stronie. Parametr `tool` z `evidence`
+  trafia do hasha widoku Narzędzia, ale widok go jeszcze nie używa (np. do podświetlenia wiersza).
+- **Dalej:** krok 8 — sesje (zastąpi zaślepkę `#/session/<id>`, do której prowadzą odnośniki kart).

@@ -550,6 +550,221 @@
     }
   });
 
+  // ------------------------------------------------------------------ Habits
+
+  Object.assign(D.i18n.pl, {
+    h_score: 'Wynik ogólny', h_score_hint: 'Średnia ocen obszarów (dobrze = 100, do poprawy = 50, źle = 0) ważona tym, ile każdy obszar kosztuje. Obszary bez oceny się nie liczą.',
+    h_score_na: 'Za mało danych, żeby policzyć wynik w tym okresie.',
+    h_band_good: 'dobre nawyki', h_band_warn: 'jest co poprawić', h_band_bad: 'dużo do zyskania',
+    h_areas: '{n} obszarów ocenionych', h_first: 'Zrób najpierw',
+    h_first_hint: 'Trzy obszary, w których zmiana nawyku da największą oszczędność.',
+    h_first_none: 'Nic pilnego: żaden obszar nie jest oceniony jako „źle” ani „do poprawy”.',
+    h_saving: '≈ {v} ważonych · {p} zużycia', h_goto: 'Pokaż kartę',
+    h_good: 'Robisz dobrze', h_good_hint: 'Te nawyki już oszczędzają tokeny — warto je utrzymać.',
+    h_good_none: 'Jeszcze żaden obszar nie jest oceniony jako „dobrze”. Zacznij od sekcji „Zrób najpierw”.',
+    h_group_bad: 'Źle', h_group_warn: 'Do poprawy', h_group_good: 'Dobrze', h_group_na: 'Bez oceny',
+    h_cost: 'Koszt', h_cost_none: 'nie do policzenia', h_cost_v: '{v} ważonych · {p} zużycia',
+    h_why: 'Dlaczego to ważne', h_seen: 'Co widać', h_do: 'Co zrobić', h_data: 'Pokaż dane',
+    h_copy: 'Kopiuj', h_copied: 'Skopiowano: {v}', h_copy_err: 'Nie udało się skopiować',
+    h_lim_good: 'dobrze {op} {v}', h_lim_bad: 'źle {op} {v}', h_value: 'wartość {v}',
+    h_session: 'sesja {v}', h_view_tool: '{v}: {t}'
+  });
+  Object.assign(D.i18n.en, {
+    h_score: 'Overall score', h_score_hint: 'The average rating of the areas (good = 100, needs work = 50, bad = 0) weighted by what each area costs. Areas without a rating do not count.',
+    h_score_na: 'Too little data to compute the score in this period.',
+    h_band_good: 'good habits', h_band_warn: 'room to improve', h_band_bad: 'a lot to gain',
+    h_areas: '{n} areas rated', h_first: 'Do first',
+    h_first_hint: 'The three areas where changing a habit saves the most.',
+    h_first_none: 'Nothing urgent: no area is rated “bad” or “needs work”.',
+    h_saving: '≈ {v} weighted · {p} of usage', h_goto: 'Show the card',
+    h_good: 'You are doing well', h_good_hint: 'These habits already save tokens — keep them.',
+    h_good_none: 'No area is rated “good” yet. Start with “Do first”.',
+    h_group_bad: 'Bad', h_group_warn: 'Needs work', h_group_good: 'Good', h_group_na: 'Not rated',
+    h_cost: 'Cost', h_cost_none: 'cannot be counted', h_cost_v: '{v} weighted · {p} of usage',
+    h_why: 'Why it matters', h_seen: 'What the data shows', h_do: 'What to do', h_data: 'Show the data',
+    h_copy: 'Copy', h_copied: 'Copied: {v}', h_copy_err: 'Could not copy',
+    h_lim_good: 'good {op} {v}', h_lim_bad: 'bad {op} {v}', h_value: 'value {v}',
+    h_session: 'session {v}', h_view_tool: '{v}: {t}'
+  });
+
+  var GROUPS = ['bad', 'warn', 'good', 'na'];
+
+  function scoreBand(s) { return s >= 75 ? 'good' : s >= 40 ? 'warn' : 'bad'; }
+
+  function metricText(v, unit) {
+    if (v == null) return '—';
+    if (unit === '%') return fmt.num(v, 1) + '%';
+    if (unit === 'tokens') return tok(v);
+    return fmt.int(v);
+  }
+
+  function copyText(s) {
+    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(s);
+    return new Promise(function (ok, fail) {
+      var ta = h('textarea', { readonly: true, style: 'position:fixed;opacity:0' });
+      ta.value = s;
+      document.body.appendChild(ta);
+      ta.select();
+      var done = false;
+      try { done = document.execCommand('copy'); } catch (e) { done = false; }
+      document.body.removeChild(ta);
+      if (done) ok(); else fail();
+    });
+  }
+
+  function codeChip(s) {
+    var btn = h('button.copy', { type: 'button', title: t('h_copy'), 'aria-label': t('h_copy') + ': ' + s,
+      html: D.icon('copy'), onclick: function () {
+        copyText(s).then(function () {
+          btn.innerHTML = D.icon('check'); btn.classList.add('ok');
+          setTimeout(function () { btn.innerHTML = D.icon('copy'); btn.classList.remove('ok'); }, 1500);
+          D.toast(t('h_copied', { v: s }));
+        }, function () { D.toast(t('h_copy_err')); });
+      } });
+    return h('span.cmd', [h('code', s), btn]);
+  }
+
+  /* an action text with its commands (/compact, `head -n`, claude-token-report --x) as copyable code */
+  var CMD_RE = /`([^`]+)`|(^|[\s(„“"'])(\/[a-z][a-z-]*)(?=$|[\s),.;:”"'])|(claude-token-report(?: --?[a-z][\w-]*)+)/g;
+  function richText(s) {
+    var out = [], last = 0, m;
+    CMD_RE.lastIndex = 0;
+    while ((m = CMD_RE.exec(s))) {
+      var start = m.index + (m[2] ? m[2].length : 0), cmd = m[1] || m[3] || m[4];
+      if (start > last) out.push(s.slice(last, start));
+      out.push(codeChip(cmd));
+      last = m.index + m[0].length;
+    }
+    if (last < s.length) out.push(s.slice(last));
+    return out;
+  }
+
+  /* the metric on a bar with the good / needs work / bad zones */
+  function meter(hb) {
+    var th = hb.thresholds || {}, v = hb.metric.value, unit = hb.metric.unit;
+    var g = th.good, b = th.bad, up = !!th.higher_is_better;
+    var lims = [];
+    if (g != null) lims.push(t('h_lim_good', { op: up ? '≥' : '≤', v: metricText(g, unit) }));
+    if (b != null) lims.push(t('h_lim_bad', { op: up ? '<' : '>', v: metricText(b, unit) }));
+    var head = h('div.hm-head', [h('span.hm-val', metricText(v, unit)), h('span.hm-lim', lims.join(' · '))]);
+    if (g == null || b == null || g === b) return h('div.hmeter', [head]);
+    var lo = Math.min(g, b), hi = Math.max(g, b);
+    var max = unit === '%' && up ? 100 : Math.max(hi * 1.5, v != null ? v * 1.08 : 0);
+    if (unit === '%') max = Math.max(Math.min(max, 100), hi * 1.1);
+    function at(x) { return Math.max(0, Math.min(100, 100 * x / max)); }
+    var zones = up ? [['bad', 0, lo], ['warn', lo, hi], ['good', hi, max]]
+      : [['good', 0, lo], ['warn', lo, hi], ['bad', hi, max]];
+    var bar = h('div.hm-bar', { role: 'img', 'aria-label': (v == null ? t('st_na') : t('h_value', { v: metricText(v, unit) })) +
+      '; ' + lims.join('; ') });
+    zones.forEach(function (z) {
+      bar.appendChild(h('span.hz.hz-' + z[0], { style: 'left:' + at(z[1]) + '%;width:' + (at(z[2]) - at(z[1])) + '%' }));
+    });
+    [lo, hi].forEach(function (x) { bar.appendChild(h('span.hm-tick', { style: 'left:' + at(x) + '%' })); });
+    if (v != null) bar.appendChild(h('span.hm-mark.hm-' + hb.status, { style: 'left:' + at(v) + '%' }));
+    var scale = h('div.hm-scale', [h('span', { style: 'left:' + at(lo) + '%' }, metricText(lo, unit)),
+      h('span', { style: 'left:' + at(hi) + '%' }, metricText(hi, unit))]);
+    return h('div.hmeter', [head, bar, scale]);
+  }
+
+  function evidenceLinks(list) {
+    if (!list || !list.length) return null;
+    var links = list.map(function (e) {
+      if (e.session) return h('a.ev', { href: sessionHref(e.session) }, t('h_session', { v: String(e.session).slice(0, 8) }));
+      var extra = {};
+      Object.keys(e).forEach(function (k) { if (k !== 'view') extra[k] = e[k]; });
+      var label = t('v_' + e.view);
+      if (extra.tool) label = t('h_view_tool', { v: label, t: extra.tool });
+      return h('a.ev', { href: D.link(e.view, { extra: extra }) }, label + ' →');
+    });
+    return h('div.hc-ev', [h('span.hc-lbl', t('h_data'))].concat(links));
+  }
+
+  function costText(hb) {
+    if (!hb.cost_weighted) return t('h_cost_none');
+    return t('h_cost_v', { v: tok(hb.cost_weighted), p: fmt.pct(hb.cost_pct) });
+  }
+
+  function habitCard(hb) {
+    return h('article.hcard.hc-' + hb.status, { id: 'habit-' + hb.key }, [
+      h('div.hc-head', [h('h3', hb.title), D.status(hb.status, hb.status_name)]),
+      meter(hb),
+      h('div.hc-cost', [h('span.hc-lbl', t('h_cost')), h('span', costText(hb))]),
+      h('div.hc-sec', [h('div.hc-lbl', t('h_seen')), h('p', hb.verdict)]),
+      hb.actions.length ? h('div.hc-sec', [h('div.hc-lbl', t('h_do')),
+        h('ul.hc-do', hb.actions.map(function (a) { return h('li', richText(a)); }))]) : null,
+      h('details.hc-why', [h('summary', t('h_why')), h('p', hb.why)]),
+      evidenceLinks(hb.evidence)
+    ]);
+  }
+
+  function goCard(key) {
+    var el = document.getElementById('habit-' + key);
+    if (!el) return;
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
+  }
+
+  D.view('habits', {
+    endpoints: ['habits'],
+    render: function (root, data) {
+      var hb = data.habits, list = hb.habits;
+      var counts = {};
+      hb.statuses.forEach(function (s) { counts[s.key] = s.count; });
+      var rated = list.filter(function (x) { return x.status !== 'na'; }).length;
+
+      // header: score gauge, status counts, do first
+      var gauge = box();
+      var scorePanel = D.panel(t('h_score'), { hint: t('h_score_hint') });
+      scorePanel.classList.add('h-score');
+      var chips = h('div.h-counts', GROUPS.filter(function (s) { return s !== 'na' || counts.na; }).map(function (s) {
+        return h('span.h-count', [D.status(s), h('b', fmt.int(counts[s] || 0))]);
+      }));
+      scorePanel.appendChild(h('div.h-gauge', [gauge, h('div', [
+        hb.score == null ? muted(t('h_score_na'))
+          : h('div.h-band.st-' + scoreBand(hb.score), t('h_band_' + scoreBand(hb.score))),
+        h('div.muted', t('h_areas', { n: fmt.int(rated) })), chips])]));
+
+      var first = D.panel(t('h_first'), { hint: t('h_first_hint') });
+      first.classList.add('h-first');
+      if (!hb.do_first.length) first.appendChild(h('div.sig-ok', [D.status(hb.score == null ? 'na' : 'good'),
+        h('span', hb.score == null ? t('o_sig_na') : t('h_first_none'))]));
+      else first.appendChild(h('ol.h-steps', hb.do_first.map(function (s, i) {
+        return h('li', [h('span.h-no', String(i + 1)), h('div', [
+          h('div.sig-head', [h('button.linkish', { type: 'button', title: t('h_goto'),
+            onclick: function () { goCard(s.key); } }, s.title), D.status(s.status)]),
+          s.action ? h('p', richText(s.action)) : null,
+          h('div.h-save', t('h_saving', { v: tok(s.cost_weighted), p: fmt.pct(s.cost_pct) }))])]);
+      })));
+      root.appendChild(h('div.h-top', [scorePanel, first]));
+      if (hb.score != null) {
+        Charts.donut(gauge, [{ label: t('h_score'), value: Math.max(hb.score, 0.5), color: 'var(--' + scoreBand(hb.score) + ')' }],
+          { total: 100, size: 128, thickness: 13, legend: false, aria: t('h_score') + ': ' + hb.score + '/100',
+            center: { value: String(hb.score), label: '/ 100' }, fmt: function () { return hb.score + '/100'; } });
+      }
+
+      // what goes well
+      var goods = list.filter(function (x) { return x.status === 'good'; });
+      var good = D.panel(t('h_good'), { hint: goods.length ? t('h_good_hint') : null });
+      good.classList.add('h-good');
+      if (!goods.length) good.appendChild(muted(t('h_good_none')));
+      else good.appendChild(h('ul.h-goods', goods.map(function (x) {
+        return h('li', [h('span.h-gicon', { html: D.icon('good') }), h('div', [
+          h('button.linkish', { type: 'button', title: t('h_goto'), onclick: function () { goCard(x.key); } }, x.title),
+          h('span.h-gval', metricText(x.metric.value, x.metric.unit)), h('p', x.verdict)])]);
+      })));
+
+      var stack = h('div.stack', [good]);
+      GROUPS.forEach(function (st) {
+        var items = list.filter(function (x) { return x.status === st; });
+        if (!items.length) return;
+        stack.appendChild(h('section.h-group', [
+          h('h2.h-gtitle', [D.status(st, t('h_group_' + st)), h('span.muted', '(' + items.length + ')')]),
+          h('div.hcards', items.map(habitCard))]));
+      });
+      root.appendChild(stack);
+    }
+  });
+
   // ------------------------------------------------------------------ one session (built in step 8)
 
   D.view('session', { endpoints: [], render: function (root) {

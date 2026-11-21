@@ -10,7 +10,7 @@
 | 4 | Karta oceny nawyków (logika: dobrze / do poprawy / źle, koszt, co zrobić) | DONE |
 | 5 | Strona dashboardu: układ, nawigacja, filtry, własne wykresy SVG | DONE |
 | 6 | Widoki eksploracji: przegląd, cache, kontekst, narzędzia, modele i projekty | DONE |
-| 7 | Widok nawyków: karta oceny na stronie | TODO |
+| 7 | Widok nawyków: karta oceny na stronie | DONE |
 | 8 | Sesje: lista i drill-down z osią czasu jednej sesji | TODO |
 | 9 | Trend poprawy: wskaźniki nawyków tydzień po tygodniu | TODO |
 | 10 | Wykresy w czasie w każdej zakładce | TODO |

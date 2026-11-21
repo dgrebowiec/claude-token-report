@@ -305,6 +305,27 @@ danych w tym okresie”. Panele mają krótkie objaśnienie „co to znaczy / co
 | Narzędzia | karty: użycia, tokeny wyników, koszt wyników (% zużycia), szum Bash (%), nieużywane skille; donut udziałów narzędzi (6 największych + „pozostałe”); 10 najdroższych wyników wg `result_cost`; sortowalna tabela wszystkich narzędzi (15 wierszy + „Pokaż wszystkie”); największe pojedyncze wyniki (10 + „Pokaż wszystkie”); szum z Bash (rodziny poleceń, porada `advice()`, największe polecenie, notka); skille używane i nieużywane (po 15) z notką | `/api/tools` |
 | Modele i projekty | modele (ranking + tabela z wagą, notka o nieznanych modelach), projekty (ranking + tabela), subagenci wg typu, sesja główna / subagenci; klik w słupek lub wiersz modelu / projektu ustawia filtr (`Dash.go`), a pasek „Aktywny filtr … Wyczyść filtr” go zdejmuje | `/api/overview` |
 
+### Widok Nawyki
+
+Dane: `/api/habits` (karta z `habits.py`, patrz „Karta nawyków”). Układ od góry:
+
+- **Wynik ogólny** — wskaźnik kołowy 0–100 (`Charts.donut` z `total: 100`), opis pasma (≥ 75 „dobre nawyki”,
+  ≥ 40 „jest co poprawić”, niżej „dużo do zyskania” — tylko podpis na stronie, nie próg z `habits.py`), liczba
+  ocenionych obszarów i liczniki statusów (`statuses`; „brak oceny” tylko gdy > 0). Przy `score: null` — „za mało
+  danych”.
+- **Zrób najpierw** — `do_first` (do 3): tytuł (klik przewija do karty obszaru i ją podświetla), status, pierwsze
+  działanie, szacowana oszczędność w tokenach ważonych i jako % zużycia (`cost_pct`).
+- **Robisz dobrze** — obszary `good` z wartością metryki i werdyktem; gdy żadnego nie ma, zachęta do „Zrób najpierw”.
+- **Karty obszarów** pogrupowane `bad` → `warn` → `good` → `na` (kolejność w grupie jak w `AREA_KEYS`). Karta:
+  tytuł i status (ikona + tekst), metryka (`%` / `tokens` jako k/M / `count`) na pasku ze strefami dobrze / do
+  poprawy / źle i znacznikami granic (`thresholds`, także `higher_is_better`; bez paska, gdy brak jednej granicy),
+  koszt (`cost_weighted` + `cost_pct`, przy 0 „nie do policzenia”), „co widać” (`verdict`), „co zrobić”
+  (`actions`), „dlaczego to ważne” (`why`, zwinięte w `<details>`), „pokaż dane” (`evidence`: widok — z dodatkowymi
+  kluczami, np. `tool`, w parametrach hasha — albo sesja; zawsze z bieżącymi filtrami, `Dash.link`).
+- Polecenia w działaniach (`/compact`, tekst w `` ` ``, `claude-token-report --…`) są wyróżnione jako `code`
+  z przyciskiem „kopiuj” (Clipboard API, zapasowo `execCommand('copy')`, potwierdzenie w toaście) — `richText()`
+  w `views.js`.
+
 Pomocnicze funkcje `views.js`: `sect(title, {help, hint}, kids)` (panel), `grid(...)` (dwie kolumny),
 `split(a, b)` (wykres obok szerszej tabeli), `shortTable(cols, rows, opts, n)` (tabela z przyciskiem
 „Pokaż wszystkie”), `donut()` (tekst zamiast pustego pierścienia), `sessionLink()`, `projectLink()`.
