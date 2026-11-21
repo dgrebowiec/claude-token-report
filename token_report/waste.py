@@ -10,8 +10,8 @@ import collections
 import os
 import re
 from dataclasses import dataclass, field
-from typing import (TYPE_CHECKING, DefaultDict, Dict, Iterable, List, Mapping, NamedTuple,
-                    Set, Tuple)
+from typing import (TYPE_CHECKING, Any, DefaultDict, Dict, Iterable, Iterator, List, Mapping,
+                    NamedTuple, Optional, Set, Tuple)
 
 from .classify import command_family, file_commands, limits_output
 from .i18n import L
@@ -141,35 +141,59 @@ class Waste:
 
 # --------------------------------------------------------------------------- bash noise
 
-def _bash_noise(calls: Iterable["Call"], out: Waste) -> None:
+class ToolResult(NamedTuple):
+    """one tool use of a call, with the estimated size of its result"""
+    call: "Call"
+    tool_id: Any
+    name: str
+    input: Dict[str, Any]
+    tokens: Optional[int]  # None when the transcript has no result for it
+    later: int  # calls after this one in the same conversation file (they re-read the result)
+
+
+def iter_tool_results(calls: Iterable["Call"]) -> Iterator[ToolResult]:
+    """every tool use, conversation file by file in time order"""
     by_file: DefaultDict[Tuple, List["Call"]] = collections.defaultdict(list)
     for call in calls:
         by_file[call.file_key].append(call)
-    families: Dict[str, Family] = {}
     for file_calls in by_file.values():
         file_calls.sort(key=lambda c: c.time)
         for index, call in enumerate(file_calls):
             later = len(file_calls) - index - 1
             for tool_id, (name, tool_input) in call.tools.items():
-                if name != "Bash" or tool_id not in call.result_chars:
-                    continue
-                command = str((tool_input or {}).get("command") or "")
-                tokens = call.result_chars[tool_id] // CHARS_PER_TOKEN
-                out.bash_results += 1
-                out.bash_tokens += tokens
-                fam = families.setdefault(command_family(command), Family(""))
-                fam.runs += 1
-                if tokens < NOISY_TOKENS:
-                    continue
-                fam.noisy += 1
-                if limits_output(command):
-                    continue
-                weighted = tokens * model_weight(call.model) * (W_WRITE_5M + W_CACHE_READ * later)
-                fam.unlimited += 1
-                fam.tokens += tokens
-                fam.weighted += weighted
-                if tokens > fam.biggest:
-                    fam.biggest, fam.example = tokens, command
+                chars = call.result_chars.get(tool_id)
+                yield ToolResult(call, tool_id, name, tool_input or {},
+                                 None if chars is None else chars // CHARS_PER_TOKEN, later)
+
+
+def result_weight(tokens: int, model: str, later: int) -> float:
+    """what a result costs in weighted tokens: written to the cache once, then read again on
+    every later call of the conversation"""
+    return tokens * model_weight(model) * (W_WRITE_5M + W_CACHE_READ * later)
+
+
+def _bash_noise(calls: Iterable["Call"], out: Waste) -> None:
+    families: Dict[str, Family] = {}
+    for res in iter_tool_results(calls):
+        if res.name != "Bash" or res.tokens is None:
+            continue
+        command = str(res.input.get("command") or "")
+        tokens = res.tokens
+        out.bash_results += 1
+        out.bash_tokens += tokens
+        fam = families.setdefault(command_family(command), Family(""))
+        fam.runs += 1
+        if tokens < NOISY_TOKENS:
+            continue
+        fam.noisy += 1
+        if limits_output(command):
+            continue
+        weighted = result_weight(tokens, res.call.model, res.later)
+        fam.unlimited += 1
+        fam.tokens += tokens
+        fam.weighted += weighted
+        if tokens > fam.biggest:
+            fam.biggest, fam.example = tokens, command
     for name, fam in families.items():
         fam.name = name
     reported = [f for f in families.values() if f.unlimited >= MIN_NOISY_RUNS]

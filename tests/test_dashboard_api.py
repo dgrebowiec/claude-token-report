@@ -17,7 +17,7 @@ from token_report.transcripts import load
 OTHER_PROJECT = "-home-user-secretapp"
 OTHER_SESSION = "22222222-aaaa-bbbb-cccc-000000000000"
 OTHER_CWD = "/home/user/secretapp"
-GET_ENDPOINTS = ("meta", "overview", "cache", "context")
+GET_ENDPOINTS = ("meta", "overview", "cache", "context", "tools")
 
 
 def make_two_projects(root):
@@ -117,6 +117,20 @@ class ApiTest(_ServerCase):
         ctx = self.get_json("/api/context")
         self.assertEqual(sum(b["calls"] for b in ctx["by_context"]), stats.n_calls)
         self.assertEqual(ctx["long_context"]["calls"], stats.long_context.calls)
+
+    def test_tools(self):
+        data = self.get_json("/api/tools")
+        rows = {r["key"]: r for r in data["tools"]}
+        self.assertEqual(rows["Read"]["uses"], 4)
+        self.assertEqual(rows["Read"]["sessions"], 2)
+        self.assertEqual(rows["Agent"]["details"], [{"name": "Explore", "uses": 1}])
+        self.assertEqual(data["totals"]["uses"], sum(r["uses"] for r in data["tools"]))
+        self.assertEqual(data["top"][0]["tool"], "Agent")
+        self.assertEqual(data["top"][0]["project"], "/home/user/myproj")
+        data = self.get_json("/api/tools?project=" + OTHER_CWD.replace("/", "%2F"))
+        self.assertEqual([r["key"] for r in data["tools"]], ["Read"])
+        self.assertEqual(data["tools"][0]["uses"], 2)
+        self.get_json("/api/tools?sort=x", status=400)
 
     def test_project_and_model_filters_narrow_data(self):
         data = self.get_json("/api/overview?project=" + OTHER_CWD.replace("/", "%2F"))

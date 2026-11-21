@@ -6,7 +6,7 @@
 |---|------|--------|
 | 1 | Polecenie `dashboard`: lokalny serwer i otwarcie przeglądarki | DONE |
 | 2 | JSON API z filtrami (okres, projekt, model) na istniejących obliczeniach | DONE |
-| 3 | Statystyki użycia narzędzi | TODO |
+| 3 | Statystyki użycia narzędzi | DONE |
 | 4 | Karta oceny nawyków (logika: dobrze / do poprawy / źle, koszt, co zrobić) | TODO |
 | 5 | Strona dashboardu: układ, nawigacja, filtry, własne wykresy SVG | TODO |
 | 6 | Widoki eksploracji: przegląd, cache, kontekst, narzędzia, modele i projekty | TODO |

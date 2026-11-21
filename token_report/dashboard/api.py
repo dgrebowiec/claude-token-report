@@ -21,10 +21,12 @@ from ..pricing import TOKEN_TYPES, type_name
 from ..report_text import cause_name
 from ..stats import (CAUSES, CTX_BUCKETS, GAP_BUCKETS, LONG_CONTEXT, Bucket, Stats, aggregate,
                      cache_hit, ctx_growth, timeline_kind)
+from ..tools_usage import ToolRow, TopResult, tool_totals, tool_usage, top_results
 from ..transcripts import Call, SessionKey, SessionMeta, load
 
 FILTER_KEYS = ("from", "to", "project", "model")
 TOP_FILES = 10  # re-read files listed by /api/cache
+TOP_RESULTS = 20  # largest single tool results listed by /api/tools
 
 
 class FilterError(ValueError):
@@ -67,7 +69,7 @@ class DataStore:
 
     def __init__(self, root: str, days: Optional[int] = None, private: bool = False) -> None:
         self.root, self.days, self.private = root, days, private
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()  # re-entrant: an endpoint builder may call tools()
         self.reload()
 
     # ------------------------------------------------------------------ loading
@@ -91,6 +93,7 @@ class DataStore:
             self.project_of = project_of
             self.loaded_at = datetime.datetime.now().astimezone()
             self._stats: Dict[Filters, Stats] = {}
+            self._tools: Dict[Filters, Tuple[List[ToolRow], List[TopResult]]] = {}
             self.models = collections.Counter(c.model for c in calls)
             self.projects = collections.Counter(project_of[c.session_key] for c in calls)
 
@@ -154,6 +157,20 @@ class DataStore:
                 self._stats[f] = stats
             return stats
 
+    def tools(self, f: Filters) -> Tuple[List[ToolRow], List[TopResult]]:
+        """tool_usage() and top_results() of the filtered calls, cached like stats()"""
+        with self._lock:
+            cached = self._tools.get(f)
+            if cached is not None:
+                return cached
+        calls = self.select(f)
+        with self._lock:  # the Namer is shared and not thread-safe
+            out = self._tools.get(f)
+            if out is None:
+                out = (tool_usage(calls, self.namer), top_results(calls, TOP_RESULTS, self.namer))
+                self._tools[f] = out
+            return out
+
     # ------------------------------------------------------------------ endpoints
 
     def meta(self) -> Dict[str, Any]:
@@ -181,7 +198,7 @@ class DataStore:
         f = self.parse_filters(query)
         stats = self.stats(f)
         with self._lock:
-            out = build(stats, self)
+            out = build(stats, self, f)
         out["filters"] = {"from": f.from_.isoformat() if f.from_ else None,
                           "to": f.to.isoformat() if f.to else None,
                           "project": f.project, "model": f.model}
@@ -219,7 +236,8 @@ def timeline_json(stats: Stats) -> Dict[str, Any]:
     return {"kind": kind, "periods": periods}
 
 
-def overview_json(stats: Stats, store: Optional[DataStore] = None) -> Dict[str, Any]:
+def overview_json(stats: Stats, store: Optional[DataStore] = None,
+                  f: Optional[Filters] = None) -> Dict[str, Any]:
     total = stats.weighted
     return {
         "summary": summary_json(stats),
@@ -235,7 +253,8 @@ def overview_json(stats: Stats, store: Optional[DataStore] = None) -> Dict[str, 
     }
 
 
-def cache_json(stats: Stats, store: Optional[DataStore] = None) -> Dict[str, Any]:
+def cache_json(stats: Stats, store: Optional[DataStore] = None,
+               f: Optional[Filters] = None) -> Dict[str, Any]:
     rb, total = stats.rebuilds, stats.weighted
     project_of = store.project_of if store else {}
     top = []
@@ -268,7 +287,8 @@ def cache_json(stats: Stats, store: Optional[DataStore] = None) -> Dict[str, Any
     }
 
 
-def context_json(stats: Stats, store: Optional[DataStore] = None) -> Dict[str, Any]:
+def context_json(stats: Stats, store: Optional[DataStore] = None,
+                 f: Optional[Filters] = None) -> Dict[str, Any]:
     total = stats.weighted
     buckets = []
     for _, _, name in CTX_BUCKETS:
@@ -293,9 +313,40 @@ def context_json(stats: Stats, store: Optional[DataStore] = None) -> Dict[str, A
     }
 
 
-_ENDPOINTS: Dict[str, Callable[[Stats, DataStore], Dict[str, Any]]] = {
+def _tool_row_json(row: ToolRow, total: float) -> Dict[str, Any]:
+    return {"key": row.key, "name": row.name, "activity": row.activity,
+            "activity_name": activity_name(row.activity), "server": row.server,
+            "uses": row.uses, "sessions": row.sessions, "results": row.results,
+            "tokens": row.tokens, "median": _r(row.median), "max": row.max,
+            "weighted": _r(row.weighted), "share": _r(pct(row.weighted, total), 2),
+            "result_cost": _r(row.result_cost),
+            "details": [{"name": k, "uses": n}
+                        for k, n in sorted(row.details.items(), key=lambda kv: (-kv[1], kv[0]))]}
+
+
+def tools_json(stats: Stats, store: DataStore, f: Optional[Filters] = None) -> Dict[str, Any]:
+    rows, top = store.tools(f or Filters())
+    total = stats.weighted
+    totals = tool_totals(rows)
+    return {
+        "tools": [_tool_row_json(r, total) for r in rows],
+        "totals": {"uses": totals["uses"], "results": totals["results"],
+                   "tokens": totals["tokens"], "result_cost": _r(totals["result_cost"]),
+                   "weighted": _r(totals["weighted"]),
+                   "share": _r(pct(totals["weighted"], total), 2)},
+        "top": [{"tool": t.tool, "name": t.name, "session": t.call.session_key[1],
+                 "project": store.project_of.get(t.call.session_key, ""),
+                 "subagent": t.call.is_subagent,
+                 "time": t.call.time.astimezone().isoformat(timespec="seconds"),
+                 "tokens": t.tokens, "result_cost": _r(t.result_cost),
+                 "input": t.input, "hidden": t.hidden} for t in top],
+    }
+
+
+_ENDPOINTS: Dict[str, Callable[[Stats, DataStore, Filters], Dict[str, Any]]] = {
     "overview": overview_json,
     "cache": cache_json,
     "context": context_json,
+    "tools": tools_json,
 }
 ENDPOINTS: Tuple[str, ...] = tuple(_ENDPOINTS)

@@ -45,3 +45,24 @@ Plan: [dashboard.md](dashboard.md)
 - **Pułapka:** w `Rebuilds.top` jest `file_key` z katalogiem projektu (`-home-user-myproj`) — przy
   `--private` nie wolno go serializować; API zwraca tylko id sesji i nazwę z `Namer`.
 - **Dalej:** krok 3 — statystyki użycia narzędzi (`/api/tools`: wpis w `_ENDPOINTS`).
+
+## 2026-11-21 — Krok 3: Statystyki użycia narzędzi — DONE
+
+- **Zrobiono:** `tool_usage()` (wiersz na narzędzie: użycia, sesje, znane wyniki, suma/mediana/maks.
+  tokenów wyniku, udział w tokenach ważonych wg `call_activities`, koszt wyniku, szczegóły Skill/Agent),
+  `top_results()` z opisem wejścia (`describe_input`, prywatność przez `Namer`), endpoint `GET /api/tools`.
+- **Zmienione pliki:** `token_report/tools_usage.py` — nowy; `token_report/waste.py` — wydzielone
+  `iter_tool_results()` i `result_weight()`, `_bash_noise` na nich; `token_report/dashboard/api.py` —
+  `DataStore.tools(f)` z cache, `tools_json`, `RLock`, buildery dostają `f`; `tests/test_tools_usage.py` —
+  8 testów; `tests/test_dashboard_api.py` — `test_tools`, `tools` w teście prywatności;
+  `docs/references/dashboard.md` — sekcja „Narzędzia”.
+- **Weryfikacja:** `python3 -m unittest` → 147 testów, OK (było 138). `--bash --days 30` na prawdziwych danych:
+  wynik identyczny bajt w bajt przed i po zmianie (`cmp`). `/api/tools` na 7 dniach prawdziwych danych: ok. 1,9 s
+  (z `aggregate()`), 24 narzędzia.
+- **Decyzje / odstępstwa od planu:** sygnatura builderów endpointów to teraz `(stats, store, f)` — `tools_json`
+  potrzebuje filtrów, żeby wybrać wywołania; blokada `DataStore` zmieniona na `RLock`, bo builder działa pod nią
+  i woła `tools()`. Koszt wyniku liczony dla wszystkich wyników (w `--bash` tylko dla długich bez ograniczenia
+  wyjścia). Przy `--private` z wejścia zostaje tylko zanonimizowana nazwa pliku, skill i typ subagenta; wzorce
+  Grep, URL-e i opisy zadań też ukryte (mogą zawierać treść projektu).
+- **Pułapka:** koszt wyniku nie uwzględnia `/compact` — przy długich rozmowach to górne oszacowanie.
+- **Dalej:** krok 4 — karta oceny nawyków.
