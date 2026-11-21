@@ -906,8 +906,8 @@
     s_req: 'Prośby', s_req_sub: '{n} powiadomień', s_cmp: 'Kompaktowania', s_rb: 'Przebudowy cache',
     s_rb_sub: 'nadmiar {v} · {p}', s_rb_none: 'cache działał bez przerw', s_sub: 'Subagenci',
     s_sub_sub: '{p} zużycia', s_dur: 'Czas trwania',
-    s_tl: 'Oś czasu sesji', s_tl_hint: 'Każda kolumna to jedno wywołanie modelu, w kolejności. Linia u góry: kontekst głównej rozmowy (kropki: subagenci); słupki u dołu: tokeny ważone wywołania. Pionowe kreski to przerwy, czerwone znaczniki to przebudowy cache, trójkąty to Twoje prośby, kwadraty kompaktowania.',
-    s_l_ctx: 'kontekst', s_l_sub: 'kontekst subagenta', s_l_w: 'tokeny ważone', s_l_rb: 'przebudowa cache',
+    s_tl: 'Oś czasu sesji', s_tl_hint: 'Oś pozioma to kolejne wywołania modelu (nie równy czas: przerwy są ściśnięte do pionowej kreski z jej długością). Górny wykres: ile tekstu model czytał przy każdym wywołaniu. Niebieska linia to Twoja rozmowa; rośnie powoli przez całą sesję. Pomarańczowe kropki to subagenci: każdy „ząbek” od dołu do góry to jeden subagent, który startuje z małym kontekstem i rośnie, aż skończy pracę. Dolny wykres: koszt każdego wywołania w tokenach ważonych. Czerwone to przebudowy cache (zwykle po przerwie dłuższej niż TTL). Trójkąty między wykresami to Twoje prośby.',
+    s_l_ctx: 'Twoja rozmowa', s_l_sub: 'subagent', s_l_w: 'koszt wywołania (kolor = rodzaj tokenów)', s_l_rb: 'przebudowa cache', s_t_top: 'Kontekst: ile model czyta w wywołaniu', s_t_bot: 'Koszt wywołania (tokeny ważone)', s_thr: 'długa rozmowa',
     s_l_pr: 'prośba', s_l_cmp: 'kompaktowanie', s_l_gap: 'przerwa ≥ 5 min',
     s_tt_ctx: 'kontekst', s_tt_w: 'ważone', s_tt_sub: 'subagent', s_tt_rb: 'przebudowa cache', s_tt_rb_v: '{c}, przerwa {g} min, nadmiar {w}',
     s_tt_tool: 'narzędzie', s_tt_effort: 'effort',
@@ -937,8 +937,8 @@
     s_req: 'Prompts', s_req_sub: '{n} notifications', s_cmp: 'Compactions', s_rb: 'Cache rewrites',
     s_rb_sub: 'extra {v} · {p}', s_rb_none: 'the cache never expired', s_sub: 'Subagents',
     s_sub_sub: '{p} of usage', s_dur: 'Duration',
-    s_tl: 'Session timeline', s_tl_hint: 'Every column is one model call, in order. The line on top: context of the main conversation (dots: subagents); the bars below: weighted tokens of the call. Vertical lines are pauses, red marks cache rewrites, triangles your prompts, squares compactions.',
-    s_l_ctx: 'context', s_l_sub: 'subagent context', s_l_w: 'weighted tokens', s_l_rb: 'cache rewrite',
+    s_tl: 'Session timeline', s_tl_hint: 'The horizontal axis is the model calls in order (not even time: pauses are squeezed into a vertical line with their length). Top chart: how much text the model read on each call. The blue line is your conversation; it grows slowly through the session. Orange dots are subagents: each “tooth” rising from the bottom is one subagent, which starts with a small context and grows until it finishes. Bottom chart: the cost of each call in weighted tokens. Red marks cache rewrites (usually after a pause longer than the TTL). Triangles between the charts are your prompts.',
+    s_l_ctx: 'your conversation', s_l_sub: 'subagent', s_l_w: 'call cost (colour = token type)', s_l_rb: 'cache rewrite', s_t_top: 'Context: what the model reads per call', s_t_bot: 'Call cost (weighted tokens)', s_thr: 'long conversation',
     s_l_pr: 'prompt', s_l_cmp: 'compaction', s_l_gap: 'pause ≥ 5 min',
     s_tt_ctx: 'context', s_tt_w: 'weighted', s_tt_sub: 'subagent', s_tt_rb: 'cache rewrite', s_tt_rb_v: '{c}, pause {g} min, extra {w}',
     s_tt_tool: 'tool', s_tt_effort: 'effort',
@@ -1139,16 +1139,18 @@
     var legend = [
       { label: t('s_l_ctx'), color: 'var(--s1)' },
       { label: t('s_l_sub'), color: 'var(--s4)' },
-      { label: t('s_l_w'), color: stack ? 'var(--s2)' : 'var(--s1)' },
+    ].concat(stack ? [{ label: t('s_l_w'), color: 'var(--s2)' }] : []).concat([
       { label: t('s_l_rb'), color: 'var(--bad)' },
       { label: t('s_l_pr'), color: 'var(--acc)' },
       { label: t('s_l_cmp'), color: 'var(--s5)' },
       { label: t('s_l_gap'), color: 'var(--line2)' }
-    ];
+    ]);
     var p = sect(t('s_tl'), { hint: t('s_tl_hint') }, [el]);
     p.classList.add('tl-panel');
     Charts.timeline(el, d, {
       threshold: s.detail.long_context.threshold, aria: t('s_tl'), legend: legend,
+      thresholdLabel: t('s_thr') + ' ' + tok(s.detail.long_context.threshold),
+      titles: [t('s_t_top'), t('s_t_bot')],
       label: function (i) { return fmt.time(tl[i].time); },
       tip: function (i) { return callTip(tl[i], i); }
     });

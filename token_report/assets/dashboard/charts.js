@@ -6,6 +6,7 @@
  *   Charts.donut(el, [{label, value, color?}], opts)                      donut with legend
  *   Charts.spark(el, values, opts)                                        sparkline
  *   Charts.timeline(el, d, opts)                                          one session, call by call
+ *     (opts.titles: [top pane, bottom pane])
  *
  * Common opts: fmt(v) for values (default Charts.fmtTok), height, empty (text shown when there is
  * nothing to draw), label(i) (axis text of column i), title(i) (tooltip title of column i),
@@ -534,7 +535,7 @@
       if (opts.threshold && ctxMax > opts.threshold * 0.6) ctxMax = Math.max(ctxMax, opts.threshold);
       var yt1 = ticks(ctxMax || 1, 4), yt2 = ticks(wMax || 1, 2);
       var x0 = padLeft(fmt(Math.max(yt1[yt1.length - 1], yt2[yt2.length - 1]))), x1 = W - 8;
-      var top1 = 10, b1 = top1 + H1 - 10, mTop = b1 + 4, top2 = mTop + MR + 4, b2 = top2 + H2;
+      var top1 = opts.titles ? 26 : 10, b1 = top1 + H1 - 10, mTop = b1 + 4, top2 = mTop + MR + 4, b2 = top2 + H2;
       var Htot = b2 + AX;
       var band = (x1 - x0) / n;
       var cx = function (i) { return x0 + (i + 0.5) * band; };
@@ -545,6 +546,12 @@
       var g = svg('g', {}, root);
       axisY(g, yt1, y1, x0, x1, fmt);
       axisY(g, yt2, y2, x0, x1, fmt);
+      if (opts.titles) {  // names of the two panes, so the shared colours are not mixed up
+        [[opts.titles[0], top1 - 12], [opts.titles[1], top2 + 2]].forEach(function (tt) {
+          var te = svg('text', { x: x0 + 4, y: tt[1], 'class': 'tl-title' }, g);
+          te.textContent = tt[0];
+        });
+      }
       // x axis: the label of every ~90 px
       var every = Math.max(1, Math.ceil(n / Math.max(1, Math.floor((x1 - x0) / 90))));
       for (var k = 0; k < n; k += every) {
