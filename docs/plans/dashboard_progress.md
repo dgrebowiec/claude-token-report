@@ -133,3 +133,42 @@ Plan: [dashboard.md](dashboard.md)
   Proces w tle uruchomiony przez `nohup … &` ignoruje SIGINT — zatrzymuj go SIGTERM, a `pkill -f` z nawiasem
   (`[t]oken_report`) i w osobnym wywołaniu, bo inaczej dopasuje własną powłokę.
 - **Dalej:** krok 6 — widoki eksploracji (`Dash.view(...)`, wykresy z `Charts`, `help` już jest w meta).
+
+## 2026-11-21 — Krok 6: Widoki eksploracji: przegląd, cache, kontekst, narzędzia, modele i projekty — DONE
+
+- **Zrobiono:** nowy `views.js` z pięcioma widokami: Przegląd (karty, 3 sygnały z karty nawyków z linkiem do
+  Nawyków, zużycie w czasie wg 5 rodzajów tokenów, ranking czynności, donut główna/subagenci), Cache (karty,
+  skład kontekstu, TTL sesji, przebudowy wg przyczyny i przerwy, najdroższe przebudowy z linkiem do sesji,
+  ponownie czytane pliki, stały narzut), Kontekst (karty, czytanie/reszta wg kubełków, średni koszt wywołania,
+  tabela kubełków z „mało danych”, rozmowy z długim kontekstem z ostrzeżeniem „bez /compact”), Narzędzia
+  (karty, donut udziałów, koszt wyników, sortowalna tabela, największe wyniki, szum Bash, skille), Modele
+  i projekty (ranking + tabela, klik ustawia filtr, „Wyczyść filtr”). Każdy panel ma objaśnienie „co to znaczy /
+  co robić”, „?” z `/api/meta` → `help`. Zaślepka widoku `session`. API: `models[].weight`, `unknown_models`,
+  `context.few_calls`, `context.long_sessions`, `tools.total_weighted`, `tools.bash`, `tools.skills`.
+- **Zmienione pliki:** `token_report/assets/dashboard/views.js` (nowy), `dashboard.js` (Przegląd przeniesiony do
+  `views.js`), `dashboard.css` (panele widoków, sygnały, pasek filtra, `split`), `index.html` (skrypt),
+  `token_report/dashboard/server.py` (`views.js` w `ASSET_TYPES`), `token_report/dashboard/api.py`,
+  `tests/test_dashboard_api.py` (nowe pola + `test_long_sessions`), `docs/references/dashboard.md` (API,
+  sekcja „Widoki”).
+- **Weryfikacja:** `python3 -m unittest` → 173 testy, OK. Przeglądarka (`agent-browser`, prawdziwe dane):
+  5 widoków pl (30 dni) i en `--private` bez błędów w konsoli; pusty okres (2020-01) → „Brak danych w tym
+  okresie” we wszystkich 5; filtry 7 dni oraz „wszystko” + mały projekt — wszystkie widoki się renderują; klik
+  w sesję → `#/session/<id>` (zaślepka), w projekt → filtr projektu, w słupek modelu → filtr modelu;
+  `--private`: nazwy `project-N`, `skill-N`, `agent-N`, bez tematów i przykładowych poleceń; 360 px bez
+  poziomego przewijania strony. Zrzuty (poza repo): `/tmp/claude-1000/dashboard-shots/` —
+  `{overview,cache,context,tools,models}-{pl,en}.png`, `cache-en-mobile.png`.
+- **Zgodność z raportem `--days 30 --full`** (po `POST /api/reload`, ten sam moment): Przegląd — ważone 281.1M,
+  cache 96.7%, opus-5-5 230.6M / 18 029 wywołań, FlowForge 135.2M / 10 439; Cache — 244 przebudowy, nadmiar
+  33.9M (12.1%), zmiana modelu 11× / 973k, ponowne odczyty 483 z 6 512, narzut 48k; Kontekst — 200-300k 2 133
+  wywołań / 37.8M, 300k+ 434 / 11.0M, wzrost ×2.6, długie rozmowy 43 (29 bez /compact); Narzędzia — 16 139
+  wyników Bash, ~179k tokenów szumu (0.3%), cat 21/378, skille 50 / ~7k / 31 nieużywanych; Modele —
+  `wykonawca` 76.6M / 7 716 wywołań / 110k kontekstu. Wszystko zgodne.
+- **Decyzje:** widoki w osobnym `views.js` (patrz „Zmiany planu”). W `--private` nazwy rodzin poleceń Bash
+  zostają (jak w raporcie HTML), ukryty jest tylko przykład polecenia. Długie tabele pokazują 10–15 wierszy
+  z przyciskiem „Pokaż wszystkie”.
+- **Usterka poza zakresem:** karta „Twoje prośby” (`summary.turns`) pokazuje 709, a raport tekstowy „prośby
+  użytkownika” 662 dla tych samych 30 dni — `aggregate()` liczy prośby całych sesji, które mają wywołania
+  w okresie, raport chyba tylko prośby z okresu. Do wyjaśnienia (krok 7/11).
+- **Pułapki:** `agent-browser screenshot <względna ścieżka>` zapisuje względem katalogu demona (trafił do
+  repo) — podawaj ścieżki bezwzględne. Tabele w połówkach siatki potrzebują `min-width:0` (`.grid2 table.tbl`).
+- **Dalej:** krok 7 — widok Nawyki.

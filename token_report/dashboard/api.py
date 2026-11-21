@@ -18,17 +18,19 @@ from ..habits import Habit, habits, habits_json as _card_json
 from ..i18n import L, get_lang
 from ..naming import Namer
 from ..periods import midnight
-from ..pricing import TOKEN_TYPES, type_name
+from ..pricing import TOKEN_TYPES, model_weight, type_name, unknown_models
 from ..report_text import cause_name
-from ..stats import (CAUSES, CTX_BUCKETS, GAP_BUCKETS, LONG_CONTEXT, Bucket, Stats, aggregate,
-                     cache_hit, ctx_growth, timeline_kind)
+from ..stats import (CAUSES, CTX_BUCKETS, FEW_CALLS, GAP_BUCKETS, LONG_CONTEXT, Bucket, Stats,
+                     aggregate, cache_hit, ctx_growth, timeline_kind)
 from ..tooltips import HELP
 from ..tools_usage import ToolRow, TopResult, tool_totals, tool_usage, top_results
 from ..transcripts import Call, SessionKey, SessionMeta, load
+from ..waste import advice, bash_note, skills_note
 
 FILTER_KEYS = ("from", "to", "project", "model")
 TOP_FILES = 10  # re-read files listed by /api/cache
 TOP_RESULTS = 20  # largest single tool results listed by /api/tools
+TOP_LONG_SESSIONS = 15  # sessions with a long context listed by /api/context
 
 
 class FilterError(ValueError):
@@ -263,7 +265,8 @@ def overview_json(stats: Stats, store: Optional[DataStore] = None,
         "tokens": tokens_json(stats),
         "timeline": timeline_json(stats),
         "activities": _ranked(stats.by_activity, total, activity_name),
-        "models": _ranked(stats.by_model, total),
+        "models": [dict(row, weight=model_weight(row["key"])) for row in _ranked(stats.by_model, total)],
+        "unknown_models": sorted(m for m in unknown_models() if m in stats.by_model),
         "projects": _ranked(stats.by_project, total),
         "sides": [dict(_bucket_json(k, side_name(k), b, total), avg_context=int(b.avg_context))
                   for k, b in sorted(stats.by_side.items())],
@@ -320,6 +323,7 @@ def context_json(stats: Stats, store: Optional[DataStore] = None,
     growth = ctx_growth(stats)
     long_w = stats.long_context_weighted()
     return {
+        "few_calls": FEW_CALLS,
         "by_context": buckets,
         "long_buckets_weighted": _r(long_w),
         "long_buckets_pct": _r(pct(long_w, total), 2),
@@ -329,7 +333,23 @@ def context_json(stats: Stats, store: Optional[DataStore] = None,
         "ctx_growth": None if growth is None else {
             "bucket": growth[2], "avg_weighted": _r(growth[0]), "base_avg_weighted": _r(growth[1]),
             "ratio": _r(growth[0] / growth[1], 2) if growth[1] else None},
+        "long_sessions": _long_sessions_json(stats, store),
     }
+
+
+def _long_sessions_json(stats: Stats, store: Optional[DataStore]) -> List[Dict[str, Any]]:
+    """sessions whose main conversation reached LONG_CONTEXT, the costliest of those calls first"""
+    rows = sorted(((k, s) for k, s in stats.by_session.items() if s.long_calls),
+                  key=lambda kv: -kv[1].long_weighted)[:TOP_LONG_SESSIONS]
+    out = []
+    for key, s in rows:
+        meta = store.sessions.get(key) if store else None
+        out.append({"session": key[1], "project": store.project_of.get(key, "") if store else "",
+                    "topic": store.namer.topic(meta.topic if meta else None)[:120] if store else "",
+                    "long_calls": s.long_calls, "long_weighted": _r(s.long_weighted),
+                    "weighted": _r(s.weighted), "max_context": s.max_context,
+                    "compactions": s.compactions})
+    return out
 
 
 def _tool_row_json(row: ToolRow, total: float) -> Dict[str, Any]:
@@ -348,6 +368,7 @@ def tools_json(stats: Stats, store: DataStore, f: Optional[Filters] = None) -> D
     total = stats.weighted
     totals = tool_totals(rows)
     return {
+        "total_weighted": _r(total),
         "tools": [_tool_row_json(r, total) for r in rows],
         "totals": {"uses": totals["uses"], "results": totals["results"],
                    "tokens": totals["tokens"], "result_cost": _r(totals["result_cost"]),
@@ -359,7 +380,38 @@ def tools_json(stats: Stats, store: DataStore, f: Optional[Filters] = None) -> D
                  "time": t.call.time.astimezone().isoformat(timespec="seconds"),
                  "tokens": t.tokens, "result_cost": _r(t.result_cost),
                  "input": t.input, "hidden": t.hidden} for t in top],
+        "bash": bash_json(stats),
+        "skills": skills_json(stats, store),
     }
+
+
+def bash_json(stats: Stats) -> Dict[str, Any]:
+    """Bash noise: long results of commands that did nothing to cut their output (as in the report)"""
+    w = stats.waste
+    return {"results": w.bash_results, "tokens": w.bash_tokens, "noisy_tokens": w.noisy_tokens,
+            "noisy_weighted": _r(w.noisy_weighted),
+            "noisy_pct": _r(pct(w.noisy_weighted, stats.weighted), 2),
+            "families": [{"name": f.name, "runs": f.runs, "noisy": f.noisy, "unlimited": f.unlimited,
+                          "tokens": f.tokens, "weighted": _r(f.weighted), "biggest": f.biggest,
+                          "advice": advice(f.name),
+                          # the command itself can name files of the project
+                          "example": "" if stats.hotspots_hidden else f.example.replace("\n", " ")[:160]}
+                         for f in w.families],
+            "note": bash_note()}
+
+
+def skills_json(stats: Stats, store: DataStore) -> Dict[str, Any]:
+    sk = stats.waste.skills
+    name = store.namer.skill
+    unused = sk.unused()
+    return {"conversations": sk.conversations, "available": len(sk.available),
+            "listing_tokens": sk.listing_tokens(), "unused_count": len(unused),
+            "unused_tokens": sk.unused_tokens(),
+            "used": [{"name": name(r.name), "uses": r.uses, "tokens": r.tokens}
+                     for r in sk.used_rows()],
+            "unused": [{"name": name(r.name), "named_in": r.named_in, "tokens": r.tokens}
+                       for r in unused],
+            "note": skills_note()}
 
 
 def habits_json(stats: Stats, store: DataStore, f: Optional[Filters] = None) -> Dict[str, Any]:

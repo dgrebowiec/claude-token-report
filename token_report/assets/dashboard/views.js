@@ -1,0 +1,558 @@
+/* claude-token-report dashboard: the exploration views (Overview, Cache, Context, Tools,
+ * Models & projects). Each one is registered with Dash.view() and draws the JSON of its
+ * endpoints with the shared helpers of dashboard.js and the charts of charts.js.
+ * Texts of the views extend the dictionary of dashboard.js (Dash.i18n); the "?" help comes
+ * from /api/meta (tooltips.py).
+ */
+(function () {
+  'use strict';
+  var D = window.Dash, h = D.h, t = D.t, fmt = D.fmt;
+
+  Object.assign(D.i18n.pl, {
+    v_session: 'Sesja', show_more: 'Pokaż wszystkie ({n})',
+    // overview
+    o_time: 'Zużycie w czasie', o_time_hint: 'Tokeny ważone w kolejnych dniach (albo tygodniach) według rodzaju. Kliknij pozycję legendy, żeby ukryć serię.',
+    o_act: 'Na co idą tokeny', o_act_hint: 'Czynności, do których model użył narzędzi; udział w tokenach ważonych.',
+    o_side: 'Sesja główna i subagenci', o_side_hint: 'Twoja rozmowa i osobne instancje Claude uruchomione do zadań pobocznych.',
+    o_avgctx: 'średni kontekst {v}',
+    o_sig: 'Najważniejsze sygnały', o_sig_hint: 'Obszary z karty nawyków, które w tym okresie kosztują najwięcej.',
+    o_sig_none: 'Nic pilnego: żaden obszar nie jest oceniony jako „źle” ani „do poprawy”.',
+    o_sig_na: 'Za mało danych, żeby ocenić nawyki w tym okresie.',
+    o_sig_cost: '≈ {v} zużycia', o_sig_all: 'Wszystkie nawyki', o_score: 'wynik {v}/100',
+    t_input: 'Wejście', t_cache_read: 'Odczyt cache', t_cache_write_5m: 'Zapis cache 5 min',
+    t_cache_write_1h: 'Zapis cache 1 h', t_output: 'Wyjście',
+    // cache
+    k_hit_sub: 'kontekstu z taniego odczytu cache', k_rb: 'Przebudowy cache', k_rb_sub: 'w {n} sesjach',
+    k_waste: 'Nadmiar przez przebudowy', k_waste_sub: '{v} ważonych ponad zwykły odczyt',
+    k_rr: 'Ponowne odczyty plików', k_rr_sub: '{a} z {b} odczytów',
+    k_oh: 'Stały narzut', k_oh_sub: '{v} zużycia na jego czytanie w każdym wywołaniu',
+    k_mix: 'Skład kontekstu', k_mix_hint: 'Odczyt z cache waży x0,1 zwykłego wejścia, zapis x1,25 (5 min) albo x2 (1 h). Im większa część z odczytu, tym taniej — powyżej ~90% to dobry wynik. Niski udział oznacza częste zapisy od nowa: przerwy, zmiany modelu, nowe rozmowy.',
+    k_cause: 'Przebudowy według przyczyny', k_cause_hint: 'Przebudowa = cała rozmowa zapisana do cache od nowa. Wywołuje ją przerwa dłuższa niż czas życia cache, zmiana modelu w środku rozmowy albo /compact. Zmiany modelu unikaj w długiej rozmowie.',
+    k_gap: 'Przebudowy według przerwy', k_gap_hint: 'Przerwa przed przebudową. Krótsza niż czas życia cache („< 5 min”, przy cache 1 h także „5-60 min”) to przebudowa bez wygaśnięcia (np. zmiana modelu). Przed dłuższą przerwą dokończ wątek, a po powrocie rozważ /compact albo /clear.',
+    k_ttl: 'Czas życia cache w sesjach', k_ttl_hint: 'Cache 5 min jest tańszy w zapisie, 1 h przeżywa dłuższe przerwy (zapis x2). Przy częstych przerwach 5–60 min cache 1 h zwykle się opłaca.',
+    k_ttl_5m: '5 min', k_ttl_1h: '1 h', k_ttl_mixed: 'mieszany', k_sessions: 'sesje',
+    k_top: 'Najdroższe przebudowy', k_top_hint: 'Pojedyncze zapisy rozmowy od nowa z największym nadmiarem. Kliknij sesję, żeby ją otworzyć.',
+    k_files: 'Najczęściej czytane ponownie', k_files_hint: 'Odczyty (Read) fragmentu pliku, który już był w rozmowie bez zmian. Model ma go w kontekście — powtórka to zwykle zbędny koszt.',
+    k_files_none: 'Brak ponownych odczytów w tym okresie.', k_rb_none: 'Brak przebudów cache w tym okresie.',
+    k_oh_note: 'Stały narzut = mediana kontekstu pierwszego wywołania rozmowy (prompt systemowy, CLAUDE.md, narzędzia, MCP, opisy skilli). Jest czytany przy każdym wywołaniu; zmniejszysz go, wyłączając nieużywane serwery MCP (/mcp) i skracając CLAUDE.md.',
+    col_time: 'czas', col_session: 'sesja', col_project: 'projekt', col_where: 'gdzie', col_ctx: 'kontekst',
+    col_gap: 'przerwa', col_cause: 'przyczyna', col_waste: 'nadmiar', col_file: 'plik', col_count: 'razy',
+    sub: 'subagent', main: 'główna', min: '{v} min',
+    // context
+    x_long: 'Na dużym kontekście', x_long_sub: '{v} ważonych przy kontekście ≥ 200k',
+    x_read: 'Czytanie rozmowy', x_read_sub: 'zużycia to ponowne czytanie rozmowy',
+    x_growth: 'Wzrost kosztu wywołania', x_growth_sub: 'przy {b} wobec 50-100k', x_growth_na: 'za mało danych',
+    x_lc: 'Długie rozmowy', x_lc_sub: '≥ {v}; z nich {n} bez /compact',
+    x_split: 'Zużycie według długości rozmowy', x_split_hint: 'Każde wywołanie czyta całą rozmowę od nowa. Część „czytanie rozmowy” rośnie z długością kontekstu.',
+    x_reading: 'czytanie rozmowy', x_rest: 'reszta (nowe wejście, wyjście, zapis)',
+    x_avg: 'Średni koszt jednego wywołania', x_avg_hint: 'Wywołanie przy długim kontekście waży wielokrotnie więcej niż na początku rozmowy. Nowe, niezwiązane zadanie zaczynaj od /clear, a długą pracę skracaj przez /compact.',
+    x_few: 'mało danych', x_table: 'Kubełki kontekstu',
+    col_calls: 'wywołania', col_raw: 'surowe', col_weighted: 'ważone', col_share: '%', col_avg: 'śr./wyw.',
+    col_reading: 'czytanie/wyw.',
+    x_sess: 'Rozmowy z długim kontekstem', x_sess_hint: 'Rozmowy, których główny kontekst przekroczył {v}, od najdroższych wywołań na takim kontekście. Bez /compact każde kolejne wywołanie czyta całość.',
+    x_sess_none: 'Żadna rozmowa nie urosła do tego rozmiaru.',
+    col_topic: 'temat', col_maxctx: 'maks. ctx', col_long: 'długich wyw.', col_long_w: 'ważone na długim',
+    col_compact: '/compact', compact_no: 'bez /compact', compact_yes: '{n}×',
+    // tools
+    n_uses: 'Użycia narzędzi', n_uses_sub: '{n} narzędzi',
+    n_res: 'Tokeny wyników', n_res_sub: '{n} wyników o znanym rozmiarze',
+    n_cost: 'Koszt wyników', n_cost_sub: '{v} zużycia na zapis i ponowne czytanie wyników',
+    n_noise: 'Szum z Bash', n_noise_sub: 'zużycia to długie wyniki bez ograniczenia',
+    n_skills: 'Nieużywane skille', n_skills_sub: 'z {n} na liście (~{v} tokenów opisów)',
+    n_share: 'Udział narzędzi w zużyciu', n_share_hint: 'Tokeny ważone wywołań, w których model użył narzędzia (przy kilku narzędziach — po równo).',
+    n_other: 'pozostałe',
+    n_costs: 'Najdroższe wyniki narzędzi', n_costs_hint: 'Wynik zostaje w rozmowie: trafia do cache, a potem jest czytany przy każdym kolejnym wywołaniu (do /compact).',
+    n_table: 'Wszystkie narzędzia', n_table_hint: 'Kliknij nagłówek, żeby posortować.',
+    col_tool: 'narzędzie', col_activity: 'czynność', col_uses: 'użycia', col_sessions: 'sesje',
+    col_results: 'wyniki', col_tokens: 'tokeny wyn.', col_median: 'mediana', col_max: 'maks.',
+    col_cost: 'koszt wyn.', col_details: 'szczegóły', col_input: 'wejście',
+    n_top: 'Największe pojedyncze wyniki', n_top_hint: 'Wyniki o największym koszcie. Duże pliki czytaj fragmentami (offset/limit), a wyniki poleceń ograniczaj.',
+    hidden: 'ukryte (--private)',
+    n_bash: 'Szum z poleceń Bash', n_bash_sum: '{r} wyników Bash · ~{t} tokenów w długich wynikach bez ograniczenia · {p} zużycia ({w}) po uwzględnieniu ponownych odczytów',
+    n_bash_none: 'Brak wyników poleceń Bash w tym okresie.', n_bash_fam_none: 'Żaden rodzaj polecenia nie powtarza się z długim wynikiem.',
+    col_cmd: 'polecenie', col_long_n: 'długich', col_of: 'z', col_instead: 'zamiast tego', largest: 'największe',
+    n_sk: 'Skille', n_sk_sum: '{n} skilli na liście · ~{t} tokenów opisów w każdej rozmowie · {u} nieużywanych (~{ut} tokenów)',
+    n_sk_none: 'Brak danych o skillach w tym okresie.', n_used: 'Używane', n_unused: 'Nieużywane',
+    col_skill: 'skill', col_convs: 'rozmowy', col_desc: 'opis (tok.)', col_named: 'wspomniany',
+    // models & projects
+    m_hint: 'Kliknij wiersz albo słupek, żeby ustawić filtr dla całego dashboardu.',
+    m_models: 'Modele', m_projects: 'Projekty', m_agents: 'Subagenci według typu', m_sides: 'Sesja główna i subagenci',
+    m_unknown: 'Nieznane modele liczone z wagą Opus 5: {v}', m_clear: 'Wyczyść filtr',
+    m_active: 'Aktywny filtr: {v}', col_weight: 'waga', col_model: 'model', col_type: 'typ', col_avgctx: 'śr. kontekst',
+    m_agents_none: 'Brak subagentów w tym okresie.'
+  });
+
+  Object.assign(D.i18n.en, {
+    v_session: 'Session', show_more: 'Show all ({n})',
+    o_time: 'Usage over time', o_time_hint: 'Weighted tokens per day (or week) by type. Click a legend item to hide a series.',
+    o_act: 'Where the tokens go', o_act_hint: 'Activities the model used tools for; share of the weighted tokens.',
+    o_side: 'Main session and subagents', o_side_hint: 'Your conversation and the separate Claude instances started for side tasks.',
+    o_avgctx: 'average context {v}',
+    o_sig: 'Top signals', o_sig_hint: 'Areas of the habit card that cost the most in this period.',
+    o_sig_none: 'Nothing urgent: no area is rated “bad” or “needs work”.',
+    o_sig_na: 'Too little data to rate the habits in this period.',
+    o_sig_cost: '≈ {v} of usage', o_sig_all: 'All habits', o_score: 'score {v}/100',
+    t_input: 'Input', t_cache_read: 'Cache read', t_cache_write_5m: 'Cache write 5 min',
+    t_cache_write_1h: 'Cache write 1 h', t_output: 'Output',
+    k_hit_sub: 'of the context from cheap cache reads', k_rb: 'Cache rewrites', k_rb_sub: 'in {n} sessions',
+    k_waste: 'Extra from rewrites', k_waste_sub: '{v} weighted above a plain read',
+    k_rr: 'Repeated file reads', k_rr_sub: '{a} of {b} reads',
+    k_oh: 'Fixed overhead', k_oh_sub: '{v} of usage spent re-reading it on every call',
+    k_mix: 'Context make-up', k_mix_hint: 'A cache read weighs x0.1 of plain input, a write x1.25 (5 min) or x2 (1 h). The bigger the read part, the cheaper — above ~90% is a good result. A low share means frequent rewrites: pauses, model switches, new conversations.',
+    k_cause: 'Rewrites by cause', k_cause_hint: 'A rewrite = the whole conversation written to the cache again. A pause longer than the cache lifetime, a model switch mid-conversation or /compact causes it. Avoid switching models in a long conversation.',
+    k_gap: 'Rewrites by pause', k_gap_hint: 'The pause before the rewrite. Shorter than the cache lifetime (“< 5”, and with the 1-hour cache also “5-60”) is a rewrite that time did not cause (e.g. a model switch). Finish the thread before a long break, and consider /compact or /clear when you return.',
+    k_ttl: 'Cache lifetime of the sessions', k_ttl_hint: 'The 5-minute cache is cheaper to write, the 1-hour one survives longer pauses (write x2). With frequent 5–60 minute pauses the 1-hour cache usually pays off.',
+    k_ttl_5m: '5 min', k_ttl_1h: '1 h', k_ttl_mixed: 'mixed', k_sessions: 'sessions',
+    k_top: 'Costliest rewrites', k_top_hint: 'Single rewrites of the conversation with the most extra. Click a session to open it.',
+    k_files: 'Most re-read files', k_files_hint: 'Reads (Read) of a part of a file that was already in the conversation unchanged. The model has it in context — a repeat is usually wasted.',
+    k_files_none: 'No repeated reads in this period.', k_rb_none: 'No cache rewrites in this period.',
+    k_oh_note: 'Fixed overhead = the median context of a conversation’s first call (system prompt, CLAUDE.md, tools, MCP, skill descriptions). It is read on every call; disable unused MCP servers (/mcp) and shorten CLAUDE.md to cut it.',
+    col_time: 'time', col_session: 'session', col_project: 'project', col_where: 'where', col_ctx: 'context',
+    col_gap: 'pause', col_cause: 'cause', col_waste: 'extra', col_file: 'file', col_count: 'times',
+    sub: 'subagent', main: 'main', min: '{v} min',
+    x_long: 'At a large context', x_long_sub: '{v} weighted at a context ≥ 200k',
+    x_read: 'Reading the conversation', x_read_sub: 'of usage is re-reading the conversation',
+    x_growth: 'Growth of the call cost', x_growth_sub: 'at {b} vs 50-100k', x_growth_na: 'too little data',
+    x_lc: 'Long conversations', x_lc_sub: '≥ {v}; {n} of them never compacted',
+    x_split: 'Usage by conversation length', x_split_hint: 'Every call reads the whole conversation again. The “reading” part grows with the context.',
+    x_reading: 'reading the conversation', x_rest: 'the rest (new input, output, writes)',
+    x_avg: 'Average cost of one call', x_avg_hint: 'A call at a long context weighs many times more than at the start of a conversation. Start unrelated tasks with /clear and shorten long work with /compact.',
+    x_few: 'few calls', x_table: 'Context buckets',
+    col_calls: 'calls', col_raw: 'raw', col_weighted: 'weighted', col_share: '%', col_avg: 'avg/call',
+    col_reading: 'reading/call',
+    x_sess: 'Conversations with a long context', x_sess_hint: 'Conversations whose main context passed {v}, costliest calls at such a context first. Without /compact every later call reads all of it.',
+    x_sess_none: 'No conversation grew to this size.',
+    col_topic: 'topic', col_maxctx: 'max ctx', col_long: 'long calls', col_long_w: 'weighted when long',
+    col_compact: '/compact', compact_no: 'never compacted', compact_yes: '{n}×',
+    n_uses: 'Tool uses', n_uses_sub: '{n} tools',
+    n_res: 'Result tokens', n_res_sub: '{n} results of known size',
+    n_cost: 'Result cost', n_cost_sub: '{v} of usage writing and re-reading results',
+    n_noise: 'Bash noise', n_noise_sub: 'of usage is long results with no limit',
+    n_skills: 'Unused skills', n_skills_sub: 'of {n} listed (~{v} description tokens)',
+    n_share: 'Tool share of usage', n_share_hint: 'Weighted tokens of the calls where the model used the tool (split evenly between several tools).',
+    n_other: 'other',
+    n_costs: 'Costliest tool results', n_costs_hint: 'A result stays in the conversation: it goes to the cache and is then read on every later call (until /compact).',
+    n_table: 'All tools', n_table_hint: 'Click a header to sort.',
+    col_tool: 'tool', col_activity: 'activity', col_uses: 'uses', col_sessions: 'sessions',
+    col_results: 'results', col_tokens: 'result tok.', col_median: 'median', col_max: 'max',
+    col_cost: 'result cost', col_details: 'details', col_input: 'input',
+    n_top: 'Largest single results', n_top_hint: 'The results that cost the most. Read large files in parts (offset/limit) and cut command output.',
+    hidden: 'hidden (--private)',
+    n_bash: 'Bash noise', n_bash_sum: '{r} Bash results · ~{t} tokens in long unlimited results · {p} of usage ({w}) counting the re-reads',
+    n_bash_none: 'No Bash results in this period.', n_bash_fam_none: 'No kind of command repeats with a long result.',
+    col_cmd: 'command', col_long_n: 'long', col_of: 'of', col_instead: 'instead', largest: 'largest',
+    n_sk: 'Skills', n_sk_sum: '{n} skills listed · ~{t} description tokens in every conversation · {u} unused (~{ut} tokens)',
+    n_sk_none: 'No skill data in this period.', n_used: 'Used', n_unused: 'Unused',
+    col_skill: 'skill', col_convs: 'convs', col_desc: 'descr. tok.', col_named: 'named',
+    m_hint: 'Click a row or a bar to set the filter for the whole dashboard.',
+    m_models: 'Models', m_projects: 'Projects', m_agents: 'Subagents by type', m_sides: 'Main session and subagents',
+    m_unknown: 'Unknown models weighted as Opus 5: {v}', m_clear: 'Clear filter',
+    m_active: 'Active filter: {v}', col_weight: 'weight', col_model: 'model', col_type: 'type', col_avgctx: 'avg context',
+    m_agents_none: 'No subagents in this period.'
+  });
+
+  // ------------------------------------------------------------------ shared pieces
+
+  var TYPE_COLORS = { input: 'var(--s1)', cache_read: 'var(--s2)', cache_write_5m: 'var(--s3)',
+    cache_write_1h: 'var(--s5)', output: 'var(--s4)' };
+
+  /* a panel with a chart / table / text; kids may contain null */
+  function sect(title, opts, kids) {
+    var p = D.panel(title, opts);
+    (kids || []).forEach(function (k) { if (k) p.appendChild(k); });
+    return p;
+  }
+  function grid() { return h('div.grid2.gap', Array.prototype.slice.call(arguments)); }
+  /* a chart next to a wider table */
+  function split(a, b) { return h('div.split', [a, b]); }
+  function box() { return h('div'); }
+  function note(text) { return h('p.note', text); }
+  function muted(text) { return h('p.muted', text); }
+  /* a sortable table showing the first `n` rows, with a button for the rest */
+  function shortTable(cols, rows, opts, n) {
+    var wrap = h('div');
+    function draw(all) {
+      wrap.textContent = '';
+      wrap.appendChild(D.table(cols, rows, Object.assign({}, opts, { limit: all ? null : n })));
+      if (!all && rows.length > n) {
+        wrap.appendChild(h('button.btn.more-btn', { type: 'button', onclick: function () { draw(true); } },
+          t('show_more', { n: fmt.int(rows.length) })));
+      }
+    }
+    draw(false);
+    return wrap;
+  }
+  function pctOf(a, b) { return b ? 100 * a / b : 0; }
+  /* a donut, or a short text when every value is zero */
+  function donut(el, items, opts, emptyText) {
+    if (!items.some(function (x) { return x.value > 0; })) { el.appendChild(muted(emptyText || t('no_data'))); return; }
+    Charts.donut(el, items, opts);
+  }
+
+  /* where the session view lives (built in a later step) */
+  function sessionHref(id) { return D.link('session', { arg: id }); }
+  function sessionLink(id) {
+    return h('a.m', { href: sessionHref(id), onclick: function (e) { e.stopPropagation(); } }, String(id).slice(0, 8));
+  }
+  /* a project name that sets the project filter */
+  function projectLink(name) {
+    if (!name) return '';
+    return h('a', { href: D.link(D.route.view, { project: name }), title: name,
+      onclick: function (e) { e.stopPropagation(); } }, name);
+  }
+  function periodLabels(tl) {
+    return tl.periods.map(function (p) { return /^\d{4}-\d{2}-\d{2}$/.test(p.key) ? fmt.date(p.key) : p.label; });
+  }
+  function tok(v) { return fmt.tok(v); }
+  function pct2(v) { return fmt.pct(v, 1); }
+  function sharePct(v) { return v == null ? '—' : fmt.pct(v, 1); }
+
+  // ------------------------------------------------------------------ Overview
+
+  function signals(hb) {
+    var p = D.panel(t('o_sig'), { hint: t('o_sig_hint') });
+    if (hb.score != null) p.querySelector('h2').appendChild(h('span.pill', t('o_score', { v: hb.score })));
+    if (hb.score == null) p.appendChild(muted(t('o_sig_na')));
+    else if (!hb.do_first.length) p.appendChild(h('div.sig-ok', [D.status('good'), h('span', t('o_sig_none'))]));
+    else {
+      var ul = h('ul.sigs');
+      hb.do_first.forEach(function (s) {
+        ul.appendChild(h('li', [
+          h('div.sig-head', [D.status(s.status), h('b', s.title), h('span.sig-cost', t('o_sig_cost', { v: fmt.pct(s.cost_pct) }))]),
+          s.action ? h('p', s.action) : null]));
+      });
+      p.appendChild(ul);
+    }
+    p.appendChild(h('a.more', { href: D.link('habits') }, t('o_sig_all') + ' →'));
+    return p;
+  }
+
+  D.view('overview', {
+    endpoints: ['overview', 'habits'],
+    render: function (root, data) {
+      var o = data.overview, s = o.summary;
+      var per = o.timeline.periods, labels = periodLabels(o.timeline);
+      var spark = box();
+      var cards = h('div.cards.ov');
+      cards.appendChild(D.card({ cls: 'hero', label: t('c_weighted'), help: 'weighted', value: tok(s.weighted),
+        sub: t('per_day', { v: tok(s.active_days ? s.weighted / s.active_days : 0) }), viz: spark }));
+      var ring = box();
+      cards.appendChild(D.card({ label: t('c_hit'), help: 'hit', value: s.cache_hit == null ? '—' : fmt.num(s.cache_hit),
+        unit: s.cache_hit == null ? null : '%', sub: t('hit_good'), corner: ring }));
+      cards.appendChild(D.card({ label: t('c_calls'), help: 'calls', value: fmt.int(s.calls),
+        sub: t('per_call', { v: tok(s.calls ? s.weighted / s.calls : 0) }) }));
+      cards.appendChild(D.card({ label: t('c_sessions'), help: 'side', value: fmt.int(s.sessions),
+        sub: s.subagents ? t('subagents', { n: fmt.int(s.subagents) }) : null }));
+      cards.appendChild(D.card({ label: t('c_turns'), value: fmt.int(s.turns),
+        sub: s.turns ? t('per_turn', { v: fmt.num(s.calls / s.turns, 1) }) : null }));
+      cards.appendChild(D.card({ label: t('c_raw'), help: 'raw', value: tok(s.raw), sub: t('raw_sub') }));
+      cards.appendChild(D.card({ label: t('c_days'), value: fmt.int(s.active_days),
+        sub: s.first_day ? t('range_sub', { a: fmt.date(s.first_day), b: fmt.date(s.last_day) }) : null }));
+      root.appendChild(cards);
+      Charts.spark(spark, per.map(function (p) { return p.weighted; }), { labels: labels, height: 46 });
+      if (s.cache_hit != null) {
+        Charts.donut(ring, [{ label: t('hit_good'), value: s.cache_hit, color: 'var(--s3)' }],
+          { total: 100, size: 50, thickness: 7, legend: false, center: { value: '' },
+            fmt: function (v) { return fmt.pct(v); } });
+      }
+
+      var time = box();
+      var types = o.tokens.filter(function (x) { return x.weighted > 0; });
+      var act = box(), sides = box();
+      root.appendChild(h('div.stack', [
+        data.habits ? signals(data.habits) : null,
+        sect(t('o_time'), { help: 'time', hint: t('o_time_hint') }, [time]),
+        grid(sect(t('o_act'), { help: 'activity', hint: t('o_act_hint') }, [act]),
+          sect(t('o_side'), { help: 'side', hint: t('o_side_hint') }, [sides,
+            note(o.sides.map(function (x) { return x.name + ': ' + t('o_avgctx', { v: tok(x.avg_context) }); }).join(' · '))]))
+      ]));
+      Charts.stacked(time, { labels: labels, series: types.map(function (x) {
+        return { name: t('t_' + x.key), color: TYPE_COLORS[x.key],
+          values: per.map(function (p) { return p.weighted_by_type[x.key] || 0; }) };
+      }) }, { title: function (i) { return per[i].label; }, aria: t('o_time'), totalLabel: t('total') });
+      Charts.bars(act, o.activities.map(function (a) {
+        return { label: a.name, value: a.weighted, sub: fmt.pct(a.share) };
+      }), { limit: 10 });
+      donut(sides, o.sides.map(function (x, i) {
+        return { label: x.name, value: x.weighted, color: i ? 'var(--s4)' : 'var(--s1)' };
+      }), { aria: t('o_side') });
+    }
+  });
+
+  // ------------------------------------------------------------------ Cache
+
+  D.view('cache', {
+    endpoints: ['cache'],
+    render: function (root, data) {
+      var c = data.cache, rb = c.rebuilds, rr = c.rereads, oh = c.overhead;
+      var ring = box();
+      root.appendChild(h('div.cards', [
+        D.card({ cls: 'hero', label: t('c_hit'), help: 'hit', value: c.cache_hit == null ? '—' : fmt.num(c.cache_hit),
+          unit: c.cache_hit == null ? null : '%', sub: t('k_hit_sub'), corner: ring }),
+        D.card({ label: t('k_rb'), help: 'rebuild', value: fmt.int(rb.count), sub: t('k_rb_sub', { n: fmt.int(rb.sessions) }) }),
+        D.card({ label: t('k_waste'), help: 'waste', value: fmt.num(rb.waste_pct), unit: '%',
+          sub: t('k_waste_sub', { v: tok(rb.waste) }) }),
+        D.card({ label: t('k_rr'), help: 'reread', value: fmt.num(rr.pct, 0), unit: '%',
+          sub: t('k_rr_sub', { a: fmt.int(rr.repeats), b: fmt.int(rr.reads) }) }),
+        D.card({ label: t('k_oh'), value: tok(oh.tokens), sub: t('k_oh_sub', { v: fmt.pct(oh.pct) }) })
+      ]));
+      if (c.cache_hit != null) {
+        Charts.donut(ring, [{ label: t('hit_good'), value: c.cache_hit, color: 'var(--s3)' }],
+          { total: 100, size: 50, thickness: 7, legend: false, center: { value: '' }, fmt: pct2 });
+      }
+      var mix = box(), cause = box(), gap = box(), ttl = box(), files = box();
+      var topRows = rb.top.map(function (e) { return Object.assign({}, e, { when: e.time }); });
+      root.appendChild(h('div.stack', [
+        grid(
+          sect(t('k_mix'), { help: 'types', hint: t('k_mix_hint') }, [mix]),
+          sect(t('k_ttl'), { hint: t('k_ttl_hint') }, [ttl])),
+        grid(
+          sect(t('k_cause'), { help: 'rebuild', hint: t('k_cause_hint') }, [cause]),
+          sect(t('k_gap'), { hint: t('k_gap_hint') }, [gap])),
+        sect(t('k_top'), { help: 'waste', hint: t('k_top_hint') }, [rb.top.length ? D.table([
+          { key: 'when', label: t('col_time'), cls: 'nw', fmt: function (v) { return fmt.datetime(v); } },
+          { key: 'session', label: t('col_session'), fmt: function (v) { return sessionLink(v); }, sort: false },
+          { key: 'project', label: t('col_project'), fmt: function (v) { return projectLink(v); }, cls: 't' },
+          { key: 'subagent', label: t('col_where'), fmt: function (v) { return v ? t('sub') : t('main'); } },
+          { key: 'context', label: t('col_ctx'), num: true, fmt: tok },
+          { key: 'gap_minutes', label: t('col_gap'), num: true, fmt: function (v) { return t('min', { v: fmt.num(v, 0) }); } },
+          { key: 'cause_name', label: t('col_cause') },
+          { key: 'waste', label: t('col_waste'), num: true, fmt: tok }
+        ], topRows, { sort: 'waste' }) : muted(t('k_rb_none'))]),
+        sect(t('k_files'), { help: 'reread', hint: t('k_files_hint') }, [files]),
+        note(t('k_oh_note'))
+      ]));
+      var ctxTypes = ['cache_read', 'cache_write_5m', 'cache_write_1h', 'input'];
+      donut(mix, ctxTypes.map(function (k) {
+        return { label: t('t_' + k), value: c.tokens[k] || 0, color: TYPE_COLORS[k] };
+      }), { aria: t('k_mix') });
+      donut(ttl, ['5m', '1h', 'mixed'].map(function (k, i) {
+        return { label: t('k_ttl_' + k), value: c.ttl_sessions[k] || 0, color: ['var(--s2)', 'var(--s3)', 'var(--s5)'][i] };
+      }), { fmt: fmt.int, centerLabel: t('k_sessions'), legendValue: function (x) { return fmt.int(x.value); }, aria: t('k_ttl') });
+      Charts.bars(cause, rb.by_cause.map(function (x) {
+        return { label: x.name, value: x.count, sub: tok(x.waste) };
+      }), { fmt: fmt.int, empty: t('k_rb_none') });
+      Charts.bars(gap, rb.by_gap.map(function (x) {
+        return { label: t('min', { v: x.key }), value: x.count };
+      }), { fmt: fmt.int, color: 'var(--s5)', empty: t('k_rb_none') });
+      Charts.bars(files, rr.files.map(function (x) {
+        return { label: x.name, value: x.count };
+      }), { fmt: function (v) { return fmt.int(v) + '×'; }, color: 'var(--s4)', empty: t('k_files_none') });
+    }
+  });
+
+  // ------------------------------------------------------------------ Context
+
+  D.view('context', {
+    endpoints: ['context'],
+    render: function (root, data) {
+      var c = data.context, lc = c.long_context, g = c.ctx_growth;
+      var tw = 0, tr = 0;
+      c.by_context.forEach(function (b) { tw += b.weighted; tr += b.reading; });
+      root.appendChild(h('div.cards', [
+        D.card({ cls: 'hero', label: t('x_long'), help: 'length', value: fmt.num(c.long_buckets_pct), unit: '%',
+          sub: t('x_long_sub', { v: tok(c.long_buckets_weighted) }) }),
+        D.card({ label: t('x_read'), help: 'reading', value: fmt.num(pctOf(tr, tw)), unit: '%', sub: t('x_read_sub') }),
+        D.card({ label: t('x_growth'), help: 'avgcall', value: g && g.ratio != null ? '×' + fmt.num(g.ratio) : '—',
+          sub: g ? t('x_growth_sub', { b: g.bucket }) : t('x_growth_na') }),
+        D.card({ label: t('x_lc'), help: 'maxctx', value: fmt.int(lc.sessions),
+          sub: t('x_lc_sub', { v: tok(lc.threshold), n: fmt.int(lc.uncompacted_sessions) }) })
+      ]));
+      function name(b) { return b.calls && b.calls < c.few_calls ? b.key + ' (' + t('x_few') + ')' : b.key; }
+      var used = c.by_context.filter(function (b) { return b.calls; });
+      var split = box(), avg = box();
+      root.appendChild(h('div.stack', [
+        grid(
+          sect(t('x_split'), { help: 'reading', hint: t('x_split_hint') }, [split]),
+          sect(t('x_avg'), { help: 'avgcall', hint: t('x_avg_hint') }, [avg])),
+        sect(t('x_table'), { help: 'length' }, [D.table([
+          { key: 'key', label: t('col_ctx'), sort: false, fmt: function (v, r) { return name(r); } },
+          { key: 'calls', label: t('col_calls'), num: true, fmt: fmt.int },
+          { key: 'raw', label: t('col_raw'), num: true, fmt: tok },
+          { key: 'weighted', label: t('col_weighted'), num: true, fmt: tok, help: 'weighted' },
+          { key: 'share', label: t('col_share'), num: true, fmt: sharePct },
+          { key: 'avg_weighted', label: t('col_avg'), num: true, fmt: tok, help: 'avgcall' },
+          { key: 'reading_call', label: t('col_reading'), num: true, fmt: tok, help: 'reading',
+            value: function (r) { return r.calls ? r.reading / r.calls : 0; } }
+        ], used)]),
+        sect(t('x_sess'), { help: 'maxctx', hint: t('x_sess_hint', { v: tok(lc.threshold) }) }, [c.long_sessions.length ? D.table([
+          { key: 'session', label: t('col_session'), fmt: function (v) { return sessionLink(v); }, sort: false },
+          { key: 'project', label: t('col_project'), fmt: function (v) { return projectLink(v); }, cls: 't' },
+          // --private hides the topics: no empty column then
+          c.long_sessions.some(function (x) { return x.topic; }) ? { key: 'topic', label: t('col_topic'), cls: 't tt' } : null,
+          { key: 'max_context', label: t('col_maxctx'), num: true, fmt: tok },
+          { key: 'long_calls', label: t('col_long'), num: true, fmt: fmt.int },
+          { key: 'long_weighted', label: t('col_long_w'), num: true, fmt: tok },
+          { key: 'compactions', label: t('col_compact'), num: true, fmt: function (v) {
+            return v ? t('compact_yes', { n: v }) : D.status('warn', t('compact_no')); } }
+        ].filter(Boolean), c.long_sessions, { sort: 'long_weighted', onRow: function (r) { location.hash = sessionHref(r.session); } })
+          : muted(t('x_sess_none'))])
+      ]));
+      Charts.stacked(split, { labels: used.map(function (b) { return b.key; }), series: [
+        { name: t('x_reading'), color: 'var(--s2)', values: used.map(function (b) { return b.reading; }) },
+        { name: t('x_rest'), color: 'var(--s4)', values: used.map(function (b) { return Math.max(0, b.weighted - b.reading); }) }
+      ] }, { title: function (i) { return name(used[i]); }, aria: t('x_split'), totalLabel: t('total'), height: 220 });
+      Charts.bars(avg, used.map(function (b) {
+        return { label: name(b), value: b.avg_weighted, sub: t('calls_n', { n: fmt.int(b.calls) }) };
+      }), { color: 'var(--s3)' });
+    }
+  });
+
+  // ------------------------------------------------------------------ Tools
+
+  function details(list) {
+    if (!list || !list.length) return '';
+    var s = list.slice(0, 3).map(function (d) { return d.name + ' ×' + d.uses; }).join(', ');
+    return list.length > 3 ? s + ', …' : s;
+  }
+
+  function bashSection(b) {
+    if (!b.results) return sect(t('n_bash'), { help: 'bashnoise' }, [muted(t('n_bash_none'))]);
+    var kids = [h('p.sum', t('n_bash_sum', { r: fmt.int(b.results), t: tok(b.noisy_tokens),
+      p: fmt.pct(b.noisy_pct), w: tok(b.noisy_weighted) }))];
+    if (!b.families.length) kids.push(muted(t('n_bash_fam_none')));
+    else kids.push(D.table([
+      { key: 'name', label: t('col_cmd'), cls: 'm' },
+      { key: 'unlimited', label: t('col_long_n'), num: true, fmt: fmt.int },
+      { key: 'runs', label: t('col_of'), num: true, fmt: fmt.int },
+      { key: 'tokens', label: t('col_tokens'), num: true, fmt: tok },
+      { key: 'weighted', label: t('col_weighted'), num: true, fmt: tok, help: 'weighted' },
+      { key: 'biggest', label: t('col_max'), num: true, fmt: tok },
+      { key: 'advice', label: t('col_instead'), sort: false, cls: 'w', fmt: function (v, r) {
+        return h('span', [v, r.example ? h('small.ex', t('largest') + ': ' + r.example) : null]); } }
+    ], b.families, { sort: 'weighted' }));
+    kids.push(note(b.note));
+    return sect(t('n_bash'), { help: 'bashnoise' }, kids);
+  }
+
+  function skillsSection(sk) {
+    if (!sk.conversations && !sk.used.length) return sect(t('n_sk'), { help: 'skills' }, [muted(t('n_sk_none'))]);
+    var kids = [];
+    if (sk.conversations) kids.push(h('p.sum', t('n_sk_sum', { n: fmt.int(sk.available), t: tok(sk.listing_tokens),
+      u: fmt.int(sk.unused_count), ut: tok(sk.unused_tokens) })));
+    var used = sk.used.length ? h('div', [h('h3', t('n_used')), shortTable([
+      { key: 'name', label: t('col_skill'), cls: 'm t' },
+      { key: 'uses', label: t('col_convs'), num: true, fmt: fmt.int },
+      { key: 'tokens', label: t('col_desc'), num: true, fmt: function (v) { return v ? fmt.int(v) : '–'; } }
+    ], sk.used, { sort: 'uses' }, 15)]) : null;
+    var unused = sk.unused.length ? h('div', [h('h3', t('n_unused')), shortTable([
+      { key: 'name', label: t('col_skill'), cls: 'm t' },
+      { key: 'named_in', label: t('col_named'), num: true, fmt: function (v) { return v ? fmt.int(v) : '–'; } },
+      { key: 'tokens', label: t('col_desc'), num: true, fmt: fmt.int }
+    ], sk.unused, { sort: 'named_in' }, 15)]) : null;
+    kids.push(grid(used, unused));
+    kids.push(note(sk.note));
+    return sect(t('n_sk'), { help: 'skills' }, kids);
+  }
+
+  D.view('tools', {
+    endpoints: ['tools'],
+    render: function (root, data) {
+      var d = data.tools, tt = d.totals, total = d.total_weighted;
+      root.appendChild(h('div.cards', [
+        D.card({ cls: 'hero', label: t('n_uses'), help: 'uses', value: fmt.int(tt.uses), sub: t('n_uses_sub', { n: fmt.int(d.tools.length) }) }),
+        D.card({ label: t('n_res'), value: tok(tt.tokens), sub: t('n_res_sub', { n: fmt.int(tt.results) }) }),
+        D.card({ label: t('n_cost'), value: fmt.num(pctOf(tt.result_cost, total)), unit: '%', sub: t('n_cost_sub', { v: tok(tt.result_cost) }) }),
+        D.card({ label: t('n_noise'), help: 'bashnoise', value: fmt.num(d.bash.noisy_pct), unit: '%', sub: t('n_noise_sub') }),
+        D.card({ label: t('n_skills'), help: 'skills', value: fmt.int(d.skills.unused_count),
+          sub: t('n_skills_sub', { n: fmt.int(d.skills.available), v: tok(d.skills.unused_tokens) }) })
+      ]));
+      var share = box(), costs = box();
+      root.appendChild(h('div.stack', [
+        grid(
+          sect(t('n_share'), { help: 'activity', hint: t('n_share_hint') }, [share]),
+          sect(t('n_costs'), { hint: t('n_costs_hint') }, [costs])),
+        sect(t('n_table'), { hint: t('n_table_hint') }, [shortTable([
+          { key: 'name', label: t('col_tool'), cls: 'm' },
+          { key: 'activity_name', label: t('col_activity') },
+          { key: 'uses', label: t('col_uses'), num: true, fmt: fmt.int, help: 'uses' },
+          { key: 'sessions', label: t('col_sessions'), num: true, fmt: fmt.int },
+          { key: 'results', label: t('col_results'), num: true, fmt: fmt.int },
+          { key: 'tokens', label: t('col_tokens'), num: true, fmt: tok },
+          { key: 'median', label: t('col_median'), num: true, fmt: tok },
+          { key: 'max', label: t('col_max'), num: true, fmt: tok },
+          { key: 'weighted', label: t('col_weighted'), num: true, fmt: tok, help: 'weighted' },
+          { key: 'share', label: t('col_share'), num: true, fmt: sharePct },
+          { key: 'result_cost', label: t('col_cost'), num: true, fmt: tok },
+          { key: 'details', label: t('col_details'), sort: false, cls: 't', fmt: details }
+        ], d.tools, { sort: 'weighted' }, 15)]),
+        sect(t('n_top'), { hint: t('n_top_hint') }, [d.top.length ? shortTable([
+          { key: 'name', label: t('col_tool'), cls: 'm' },
+          { key: 'input', label: t('col_input'), cls: 't', fmt: function (v, r) { return r.hidden ? t('hidden') : v; } },
+          { key: 'session', label: t('col_session'), sort: false, fmt: function (v) { return sessionLink(v); } },
+          { key: 'project', label: t('col_project'), cls: 't', fmt: function (v) { return projectLink(v); } },
+          { key: 'time', label: t('col_time'), cls: 'nw', fmt: function (v) { return fmt.datetime(v); } },
+          { key: 'tokens', label: t('col_tokens'), num: true, fmt: tok },
+          { key: 'result_cost', label: t('col_cost'), num: true, fmt: tok }
+        ], d.top, { sort: 'result_cost' }, 10) : muted(t('no_data'))]),
+        bashSection(d.bash),
+        skillsSection(d.skills)
+      ]));
+      var bySh = d.tools.slice().sort(function (a, b) { return b.weighted - a.weighted; });
+      var head = bySh.slice(0, 6), rest = bySh.slice(6).reduce(function (a, r) { return a + r.weighted; }, 0);
+      var items = head.map(function (r, i) { return { label: r.name, value: r.weighted, color: Charts.color(i) }; });
+      if (rest > 0) items.push({ label: t('n_other'), value: rest, color: 'var(--mut)' });
+      donut(share, items, { aria: t('n_share'), legendValue: function (x) { return fmt.pct(pctOf(x.value, total)); } });
+      Charts.bars(costs, d.tools.slice().sort(function (a, b) { return b.result_cost - a.result_cost; }).map(function (r) {
+        return { label: r.name, value: r.result_cost, sub: fmt.pct(pctOf(r.result_cost, total)) };
+      }), { limit: 10, color: 'var(--s4)' });
+    }
+  });
+
+  // ------------------------------------------------------------------ Models & projects
+
+  function filterBar(kind, value) {
+    if (!value) return null;
+    var ch = {}; ch[kind] = null;
+    return h('div.active-filter', [h('span', t('m_active', { v: value })),
+      h('button.btn', { type: 'button', onclick: function () { D.go(ch); } }, t('m_clear'))]);
+  }
+
+  function rankTable(rows, firstCol, extra, onRow) {
+    return D.table([firstCol].concat(extra || [], [
+      { key: 'calls', label: t('col_calls'), num: true, fmt: fmt.int, help: 'calls' },
+      { key: 'raw', label: t('col_raw'), num: true, fmt: tok, help: 'raw' },
+      { key: 'weighted', label: t('col_weighted'), num: true, fmt: tok, help: 'weighted' },
+      { key: 'share', label: t('col_share'), num: true, fmt: sharePct }
+    ]), rows, { sort: 'weighted', onRow: onRow });
+  }
+
+  D.view('models', {
+    endpoints: ['overview'],
+    render: function (root, data, ctx) {
+      var o = data.overview, r = ctx.route;
+      var mb = box(), pb = box(), sides = box();
+      var setModel = function (x) { D.go({ model: x.key }); };
+      var setProject = function (x) { D.go({ project: x.key }); };
+      root.appendChild(h('div.stack', [
+        h('p.hint.top-hint', t('m_hint')),
+        sect(t('m_models'), { help: 'models' }, [filterBar('model', r.model), split(mb, rankTable(o.models,
+            { key: 'name', label: t('col_model'), cls: 'm' },
+            [{ key: 'weight', label: t('col_weight'), num: true, help: 'mweight', fmt: function (v) { return 'x' + String(+(+v).toPrecision(2)); } }],
+            setModel)),
+          o.unknown_models.length ? note(t('m_unknown', { v: o.unknown_models.join(', ') })) : null]),
+        sect(t('m_projects'), { help: 'projects' }, [filterBar('project', r.project), split(pb, rankTable(o.projects,
+          { key: 'name', label: t('col_project'), cls: 't' }, null, setProject))]),
+        sect(t('m_agents'), { help: 'agents' }, [o.agent_types.length ? rankTable(o.agent_types,
+          { key: 'name', label: t('col_type'), cls: 'm' },
+          [{ key: 'avg_context', label: t('col_avgctx'), num: true, fmt: tok }]) : muted(t('m_agents_none'))]),
+        sect(t('m_sides'), { help: 'side' }, [split(sides, rankTable(o.sides,
+          { key: 'name', label: t('col_where') },
+          [{ key: 'avg_context', label: t('col_avgctx'), num: true, fmt: tok }]))])
+      ]));
+      Charts.bars(mb, o.models.map(function (x) { return { key: x.key, label: x.name, value: x.weighted, sub: fmt.pct(x.share) }; }),
+        { limit: 8, onClick: setModel });
+      Charts.bars(pb, o.projects.map(function (x) { return { key: x.key, label: x.name, value: x.weighted, sub: fmt.pct(x.share) }; }),
+        { limit: 8, onClick: setProject, color: 'var(--s2)' });
+      donut(sides, o.sides.map(function (x, i) {
+        return { label: x.name, value: x.weighted, color: i ? 'var(--s4)' : 'var(--s1)' };
+      }), { aria: t('m_sides') });
+    }
+  });
+
+  // ------------------------------------------------------------------ one session (built in step 8)
+
+  D.view('session', { endpoints: [], render: function (root) {
+    root.appendChild(D.stateBox('soon', t('soon_title'), t('soon_text')));
+  } });
+})();

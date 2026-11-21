@@ -9,7 +9,7 @@
 | 3 | Statystyki użycia narzędzi | DONE |
 | 4 | Karta oceny nawyków (logika: dobrze / do poprawy / źle, koszt, co zrobić) | DONE |
 | 5 | Strona dashboardu: układ, nawigacja, filtry, własne wykresy SVG | DONE |
-| 6 | Widoki eksploracji: przegląd, cache, kontekst, narzędzia, modele i projekty | TODO |
+| 6 | Widoki eksploracji: przegląd, cache, kontekst, narzędzia, modele i projekty | DONE |
 | 7 | Widok nawyków: karta oceny na stronie | TODO |
 | 8 | Sesje: lista i drill-down z osią czasu jednej sesji | TODO |
 | 9 | Trend poprawy: wskaźniki nawyków tydzień po tygodniu | TODO |
@@ -470,5 +470,8 @@ Plan jest skończony, gdy:
   ich brakuje”) i nie ma progu liczbowego.
 - 2026-11-21 (krok 5): `help` (teksty „?” z `tooltips.py`) w `/api/meta` dodane w kroku 5 zamiast 6 —
   potrzebne już kartom Przeglądu; krok 6 pkt 6 jest przez to częściowo zrobiony (zostaje użycie w widokach).
+- 2026-11-21 (krok 6): widoki są w nowym pliku `token_report/assets/dashboard/views.js` (na białej liście,
+  ładowany po `dashboard.js`), a nie w `dashboard.js` — ten miałby ponad 1300 linii. Odnośniki do sesji
+  prowadzą na `#/session/<id>` (zaślepka „w przygotowaniu” do kroku 8; adres w `sessionHref()`).
 
 ## Otwarte pytania

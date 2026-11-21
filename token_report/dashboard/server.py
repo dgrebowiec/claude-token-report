@@ -31,6 +31,7 @@ ASSET_TYPES = {
     "dashboard.css": "text/css; charset=utf-8",
     "charts.js": "text/javascript; charset=utf-8",
     "dashboard.js": "text/javascript; charset=utf-8",
+    "views.js": "text/javascript; charset=utf-8",
 }
 
 

@@ -5,6 +5,7 @@
  *   Dash.view(key, {endpoints: ['overview'], render(root, data, ctx), skeleton(root)?, allowEmpty?})
  * and gets the JSON of its endpoints (fetched with the current filters) in `data`.
  * Shared helpers: Dash.h, Dash.t, Dash.fmt, Dash.table, Dash.help, Dash.status, Dash.link, Dash.go.
+ * The views are registered by views.js, loaded after this file.
  */
 (function () {
   'use strict';
@@ -617,44 +618,14 @@
 
   function view(key, def) { VIEWS[key] = def; }
 
-  /* placeholders until the later steps fill the views in */
+  /* placeholders for the views that views.js does not fill in (yet) */
   NAV.forEach(function (key) {
     view(key, { endpoints: [], render: function (root) {
       root.appendChild(stateBox('soon', t('soon_title'), t('soon_text')));
     } });
   });
 
-  view('overview', {
-    endpoints: ['overview'],
-    render: function (root, data) {
-      var o = data.overview, s = o.summary;
-      var per = o.timeline.periods;
-      var labels = per.map(function (p) { return o.timeline.kind === 'day' ? fmt.date(p.key) : p.label; });
-      var spark = h('div');
-      var cards = h('div.cards.ov');
-      cards.appendChild(card({ cls: 'hero', label: t('c_weighted'), help: 'weighted', value: fmt.tok(s.weighted),
-        sub: t('per_day', { v: fmt.tok(s.active_days ? s.weighted / s.active_days : 0) }), viz: spark }));
-      var ring = h('div');
-      cards.appendChild(card({ label: t('c_hit'), help: 'hit', value: s.cache_hit == null ? '—' : fmt.num(s.cache_hit),
-        unit: s.cache_hit == null ? null : '%', sub: t('hit_good'), corner: ring }));
-      cards.appendChild(card({ label: t('c_calls'), help: 'calls', value: fmt.int(s.calls),
-        sub: t('per_call', { v: fmt.tok(s.calls ? s.weighted / s.calls : 0) }) }));
-      cards.appendChild(card({ label: t('c_sessions'), help: 'side', value: fmt.int(s.sessions),
-        sub: s.subagents ? t('subagents', { n: fmt.int(s.subagents) }) : null }));
-      cards.appendChild(card({ label: t('c_turns'), value: fmt.int(s.turns),
-        sub: s.turns ? t('per_turn', { v: fmt.num(s.calls / s.turns, 1) }) : null }));
-      cards.appendChild(card({ label: t('c_raw'), help: 'raw', value: fmt.tok(s.raw), sub: t('raw_sub') }));
-      cards.appendChild(card({ label: t('c_days'), value: fmt.int(s.active_days),
-        sub: s.first_day ? t('range_sub', { a: fmt.date(s.first_day), b: fmt.date(s.last_day) }) : null }));
-      root.appendChild(cards);
-      Charts.spark(spark, per.map(function (p) { return p.weighted; }), { labels: labels, height: 46 });
-      if (s.cache_hit != null) {
-        Charts.donut(ring, [{ label: t('hit_good'), value: s.cache_hit, color: 'var(--s3)' }],
-          { total: 100, size: 50, thickness: 7, legend: false, center: { value: '' },
-            fmt: function (v) { return fmt.pct(v); } });
-      }
-    }
-  });
+  /* the views themselves are in views.js */
 
   // ------------------------------------------------------------------ start
 

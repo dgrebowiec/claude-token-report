@@ -97,8 +97,9 @@ i `empty` (`true`, gdy filtr nie objął żadnego wywołania — liczby są wted
   `first_day`, `last_day`, `active_days`); `tokens [{key, name, tokens, weighted, share}]` dla
   `TOKEN_TYPES`; `timeline {kind: day|week, periods [{key: data poniedziałku/dnia, label, weighted, raw,
   calls, weighted_by_type}]}` (`kind` wg `timeline_kind()`); `activities`, `models`, `projects`
-  `[{key, name, weighted, raw, calls, share}]` malejąco; `sides` (`main`/`sub`, z `avg_context`);
-  `agent_types` (z `avg_context`).
+  `[{key, name, weighted, raw, calls, share}]` malejąco (`models` także z `weight` — waga modelu
+  z `pricing.model_weight()`); `unknown_models` (modele spoza cennika liczone z wagą Opus 5); `sides`
+  (`main`/`sub`, z `avg_context`); `agent_types` (z `avg_context`).
 - `/api/cache`: `cache_hit`, `tokens` (surowe wg rodzaju), `rebuilds {count, waste, waste_pct,
   by_cause [{key, name, count, waste}], by_gap [{key, count}], top [{waste, time, session, project,
   subagent, context, gap_minutes, cause, cause_name}], sessions}`, `ttl_sessions {5m, 1h, mixed}`,
@@ -106,7 +107,12 @@ i `empty` (`true`, gdy filtr nie objął żadnego wywołania — liczby są wted
 - `/api/context`: `by_context [{key, calls, weighted, raw, reading, avg_weighted, share}]` dla
   `CTX_BUCKETS`; `long_buckets_weighted`, `long_buckets_pct` (kubełki 200k+); `long_context {threshold,
   calls, weighted, pct, sessions, uncompacted_sessions}`; `ctx_growth` (`null` przy za małej liczbie
-  wywołań, inaczej `{bucket, avg_weighted, base_avg_weighted, ratio}`).
+  wywołań, inaczej `{bucket, avg_weighted, base_avg_weighted, ratio}`); `few_calls` (`FEW_CALLS` — kubełki
+  z mniejszą liczbą wywołań strona oznacza „mało danych”); `long_sessions` — do 15 sesji, których główna
+  rozmowa doszła do `LONG_CONTEXT`, malejąco wg `long_weighted`: `{session, project, topic, long_calls,
+  long_weighted, weighted, max_context, compactions}` (`topic` = pierwsza prośba, 120 znaków; pusty przy
+  `--private`).
+- `/api/tools` i `/api/habits` — sekcje „Narzędzia” i „Karta nawyków” niżej.
 
 **Prywatność.** Przy `--private` nazwy projektów, plików i typów subagentów idą przez `Namer`; w `top`
 przebudów jest tylko id sesji i nazwa projektu z `Namer` (nigdy katalog projektu z `file_key`), a treść
@@ -143,6 +149,15 @@ wywołań w pliku)`. To ta sama funkcja (`waste.result_weight()`, iteracja `wast
 używa analiza szumu poleceń Bash (`--bash`); dla Bash różnica jest tylko taka, że `--bash` liczy koszt wyłącznie
 długich wyników bez ograniczenia wyjścia, a `/api/tools` — wszystkich. Kompaktowanie nie jest uwzględnione,
 więc przy długich rozmowach z `/compact` to górne oszacowanie.
+
+Dalej `total_weighted` (tokeny ważone filtra, mianownik udziałów na stronie), `bash` i `skills` — te same dane
+co sekcje `--bash` i `--skills` raportu (`stats.waste`):
+- `bash {results, tokens, noisy_tokens, noisy_weighted, noisy_pct, families [{name, runs, noisy, unlimited,
+  tokens, weighted, biggest, advice, example}], note}` — `advice` z `waste.advice()`, `example` (największe
+  polecenie bez ograniczenia, 160 znaków) jest puste przy `--private`, `note` = `waste.bash_note()`;
+- `skills {conversations, available, listing_tokens, unused_count, unused_tokens, used [{name, uses, tokens}],
+  unused [{name, named_in, tokens}], note}` — nazwy przez `Namer.skill` (`skill-N` przy `--private`),
+  `note` = `waste.skills_note()`.
 
 **Największe wyniki** (`top`, 20 pozycji): `{tool, name, session, project, subagent, time, tokens,
 result_cost, input, hidden}`. `input` to krótki opis wejścia: ścieżka pliku (z `~` zamiast katalogu
@@ -221,7 +236,8 @@ Pliki w `token_report/assets/dashboard/` (wszystkie na białej liście `ASSET_TY
 | `index.html` | szkielet: pasek boczny (`#nav`, `#side-foot`), górny pasek (`#title`, `#filters`), treść widoku (`#view`), `#tip`, `#toast`; mały skrypt w `<head>` ustawia zapamiętany motyw przed pierwszym malowaniem |
 | `dashboard.css` | motywy, układ, karty, panele, tabele, statusy, wykresy, stany (ładowanie, błąd, brak danych) |
 | `charts.js` | `window.Charts` — własne wykresy SVG i wspólny tooltip |
-| `dashboard.js` | `window.Dash` — słownik pl/en, routing, filtry, API, tabele, widoki |
+| `dashboard.js` | `window.Dash` — słownik pl/en, routing, filtry, API, tabele, karty, zaślepki widoków |
+| `views.js` | widoki eksploracji (Przegląd, Cache, Kontekst, Narzędzia, Modele i projekty) i zaślepka `session`; dopisuje swoje teksty do `Dash.i18n`; ładowany po `dashboard.js` |
 
 **Układ.** Pasek boczny z widokami: Przegląd, Nawyki, Cache, Kontekst, Narzędzia, Modele i projekty, Sesje,
 Trend; na dole tryb prywatny (gdy `--private`), czas wczytania, liczba wywołań i zakres (`--days`), wersja.
@@ -273,15 +289,30 @@ value}], foot: [etykieta, wartość]}`; zawartość zawsze przez `textContent`).
 `aria-sort`), kolumna `{key, label, num?, fmt(v, row)?, value(row)?, help?, sort: false?, cls?}`; `onRow`
 robi wiersze klikalne (także Enter).
 
-**Widok Przegląd** (na razie same karty): tokeny ważone (ze sparkline osi czasu i średnią na aktywny dzień),
-trafienie cache (pierścień), wywołania (średnio na wywołanie), sesje (+ subagenci), Twoje prośby (wywołania
-na prośbę), tokeny surowe, aktywne dni (zakres) — dane z `/api/overview` → `summary` i `timeline`.
-Pozostałe widoki pokazują „w przygotowaniu” do kroków 6–9.
+## Widoki
 
-**Dodanie widoku:** w `dashboard.js` `view('<klucz>', {endpoints: ['cache'], render(root, data, ctx),
+Każdy widok pobiera swoje endpointy z bieżącymi filtrami; przy `empty: true` zamiast wykresów jest stan „Brak
+danych w tym okresie”. Panele mają krótkie objaśnienie „co to znaczy / co robić” (teksty w `views.js`), a znaki
+„?” — teksty z `tooltips.py` (`/api/meta` → `help`). Odnośniki do sesji prowadzą na `#/session/<id>`
+(z zachowaniem filtrów; widok sesji powstaje w kroku 8, do tego czasu „w przygotowaniu”) — funkcja
+`sessionHref()` w `views.js`. Nazwa projektu w tabelach to link, który ustawia filtr projektu w bieżącym widoku.
+
+| widok | co pokazuje | dane |
+|---|---|---|
+| Przegląd | karty (tokeny ważone ze sparkline, trafienie cache, wywołania, sesje + subagenci, prośby, tokeny surowe, aktywne dni); „Najważniejsze sygnały” — do 3 obszarów z karty nawyków (`do_first`: status, koszt w % zużycia, pierwsze działanie, wynik ogólny, link do Nawyków); zużycie w czasie (słupki skumulowane wg 5 rodzajów tokenów); ranking czynności (10); donut sesja główna / subagenci ze średnim kontekstem | `/api/overview`, `/api/habits` |
+| Cache | karty: trafienie cache, przebudowy (w ilu sesjach), nadmiar przez przebudowy (% i tokeny), ponowne odczyty plików, stały narzut; donut składu kontekstu (odczyt / zapis 5 min / zapis 1 h / wejście); donut TTL sesji (5 min / 1 h / mieszany); przebudowy wg przyczyny (liczba + nadmiar) i wg przerwy; tabela najdroższych przebudów (czas, sesja, projekt, gdzie, kontekst, przerwa, przyczyna, nadmiar); top 10 ponownie czytanych plików; notka o stałym narzucie | `/api/cache` |
+| Kontekst | karty: udział kubełków ≥ 200k, udział czytania rozmowy (`Σ reading / Σ weighted`), wzrost kosztu wywołania (`ctx_growth`), długie rozmowy (≥ 150k) i ile bez `/compact`; słupki kubełków z podziałem czytanie / reszta; średni koszt wywołania na kubełek; tabela kubełków (z oznaczeniem „mało danych” poniżej `few_calls`); tabela rozmów z długim kontekstem (sesja, projekt, temat — kolumna znika przy `--private`, maks. kontekst, długie wywołania, ich koszt, `/compact` albo ostrzeżenie „bez /compact”) | `/api/context` |
+| Narzędzia | karty: użycia, tokeny wyników, koszt wyników (% zużycia), szum Bash (%), nieużywane skille; donut udziałów narzędzi (6 największych + „pozostałe”); 10 najdroższych wyników wg `result_cost`; sortowalna tabela wszystkich narzędzi (15 wierszy + „Pokaż wszystkie”); największe pojedyncze wyniki (10 + „Pokaż wszystkie”); szum z Bash (rodziny poleceń, porada `advice()`, największe polecenie, notka); skille używane i nieużywane (po 15) z notką | `/api/tools` |
+| Modele i projekty | modele (ranking + tabela z wagą, notka o nieznanych modelach), projekty (ranking + tabela), subagenci wg typu, sesja główna / subagenci; klik w słupek lub wiersz modelu / projektu ustawia filtr (`Dash.go`), a pasek „Aktywny filtr … Wyczyść filtr” go zdejmuje | `/api/overview` |
+
+Pomocnicze funkcje `views.js`: `sect(title, {help, hint}, kids)` (panel), `grid(...)` (dwie kolumny),
+`split(a, b)` (wykres obok szerszej tabeli), `shortTable(cols, rows, opts, n)` (tabela z przyciskiem
+„Pokaż wszystkie”), `donut()` (tekst zamiast pustego pierścienia), `sessionLink()`, `projectLink()`.
+
+**Dodanie widoku:** w `views.js` `Dash.view('<klucz>', {endpoints: ['cache'], render(root, data, ctx),
 skeleton?(root), allowEmpty?, params?(endpoint, ctx)})` — `data.cache` to JSON endpointu pobrany z bieżącymi
-filtrami, `ctx` ma `route`, `filters`, `meta`, `arg`, `extra`; nazwa w `I18N` jako `v_<klucz>`, ikona w `P`
-i klucz w `NAV`. Odnośnik z zachowaniem filtrów: `Dash.link('session', {arg: id})`, zmiana filtra:
+filtrami, `ctx` ma `route`, `filters`, `meta`, `arg`, `extra`; nazwa jako `v_<klucz>` (w `I18N` albo `Dash.i18n`), a dla widoku w menu
+także ikona w `P` i klucz w `NAV` (`dashboard.js`). Odnośnik z zachowaniem filtrów: `Dash.link('session', {arg: id})`, zmiana filtra:
 `Dash.go({project: 'x'})`. **Dodanie wykresu:** funkcja w `charts.js` wg wzoru `stacked()` (rysowanie w
 `draw()`, `mount(el, draw)` dla przerysowania, `tip` do tooltipu), eksport w `window.Charts`.
 
@@ -298,7 +329,7 @@ i klucz w `NAV`. Odnośnik z zachowaniem filtrów: `Dash.link('session', {arg: i
   `iter_tool_results()` i `result_weight()`.
 - `token_report/habits.py` — karta nawyków (`Habit`, `habits()`, `habit_score()`, `habits_json()`);
   progi „źle” i zdania porad z `tips.py`.
-- `token_report/assets/dashboard/` — pliki strony (`index.html`, `dashboard.css`, `charts.js`, `dashboard.js`; sekcja „Strona”); w `pyproject.toml` objęte
+- `token_report/assets/dashboard/` — pliki strony (`index.html`, `dashboard.css`, `charts.js`, `dashboard.js`, `views.js`; sekcje „Strona” i „Widoki”); w `pyproject.toml` objęte
   `package-data` (`assets/dashboard/*`), a pakiet `token_report.dashboard` jest na liście `packages`.
 - Testy: `tests/test_dashboard_server.py`, `tests/test_dashboard_api.py`, `tests/test_tools_usage.py`,
   `tests/test_habits.py`.

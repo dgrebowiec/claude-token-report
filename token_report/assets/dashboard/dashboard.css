@@ -125,6 +125,37 @@ padding:18px 20px;min-width:0}
 .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:14px}
 .note{color:var(--mut);font-size:12.5px;margin:16px 0 0}
 
+/* views: sections, signals, notes */
+.stack{display:flex;flex-direction:column;gap:14px;margin-top:14px}
+.grid2.gap>*,.split>*{min-width:0}
+.split{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:18px;align-items:start}
+@media (max-width:1100px){.split{grid-template-columns:minmax(0,1fr)}}
+.panel h3{font-size:13px;color:var(--mut);font-weight:600;margin:14px 0 8px}
+.panel .tbl-wrap+.note,.panel .chart+.note{margin-top:10px}
+.muted{color:var(--mut);font-size:13px;margin:6px 0}
+.sum{font-size:13px;margin:0 0 12px}
+.top-hint{color:var(--mut);font-size:12.5px;margin:0}
+.pill{margin-left:auto;font-size:12px;font-weight:600;color:var(--mut);border:1px solid var(--line);
+border-radius:999px;padding:2px 9px}
+.sigs{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.sigs li{border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.sigs p{margin:6px 0 0;font-size:13px;color:var(--mut)}
+.sig-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.sig-cost{margin-left:auto;font-size:12.5px;color:var(--mut);font-variant-numeric:tabular-nums}
+.sig-ok{display:flex;align-items:center;gap:10px;font-size:13px}
+a.more{display:inline-block;margin-top:12px;font-size:13px;font-weight:600}
+.active-filter{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:13px;margin:0 0 12px;
+padding:8px 10px;border-radius:9px;background:var(--sel)}
+.active-filter .btn{margin-left:auto}
+.tbl td.m{white-space:nowrap}
+.tbl .tt{max-width:240px}
+.tbl td.nw{white-space:nowrap}
+.grid2 table.tbl,.split table.tbl{min-width:0}
+.more-btn{margin-top:10px}
+.tbl td.w{min-width:240px;white-space:normal}
+.tbl small.ex{display:block;color:var(--mut);font-family:ui-monospace,Menlo,monospace;font-size:11.5px;
+margin-top:3px;word-break:break-all}
+
 /* ------------------------------------------------------------------ states */
 .state{display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;
 padding:56px 24px;border:1px dashed var(--line2);border-radius:var(--r);background:var(--card);color:var(--mut)}

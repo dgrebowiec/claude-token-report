@@ -12,7 +12,7 @@ from token_report.dashboard import api
 from token_report.dashboard import server as dash
 from token_report.habits import AREA_KEYS
 from token_report.naming import Namer
-from token_report.stats import aggregate
+from token_report.stats import FEW_CALLS, SessionStats, Stats, aggregate
 from token_report.tooltips import HELP
 from token_report.transcripts import load
 
@@ -102,6 +102,8 @@ class ApiTest(_ServerCase):
         self.assertEqual({m["key"]: m["calls"] for m in data["models"]},
                          {k: b.calls for k, b in stats.by_model.items()})
         self.assertEqual({p["key"] for p in data["sides"]}, {"main", "sub"})
+        self.assertEqual({m["key"]: m["weight"] for m in data["models"]}["claude-opus-5"], 1)
+        self.assertEqual(data["unknown_models"], [])
         act = data["activities"][0]
         self.assertEqual(set(act), {"key", "name", "weighted", "raw", "calls", "share"})
         self.assertFalse(data["empty"])
@@ -121,6 +123,20 @@ class ApiTest(_ServerCase):
         ctx = self.get_json("/api/context")
         self.assertEqual(sum(b["calls"] for b in ctx["by_context"]), stats.n_calls)
         self.assertEqual(ctx["long_context"]["calls"], stats.long_context.calls)
+        self.assertEqual(ctx["long_sessions"], [])  # no conversation reached LONG_CONTEXT
+        self.assertEqual(ctx["few_calls"], FEW_CALLS)
+
+    def test_long_sessions(self):
+        stats = Stats()
+        stats.by_session[("p", "short")] = SessionStats(weighted=10, calls=3)
+        stats.by_session[("p", "a")] = SessionStats(weighted=500, long_calls=2, long_weighted=300,
+                                                     max_context=170_000)
+        stats.by_session[("p", "b")] = SessionStats(weighted=900, long_calls=1, long_weighted=400,
+                                                     max_context=160_000, compactions=1)
+        rows = api.context_json(stats)["long_sessions"]
+        self.assertEqual([r["session"] for r in rows], ["b", "a"])  # costliest long calls first
+        self.assertEqual((rows[1]["long_calls"], rows[1]["compactions"], rows[1]["max_context"]),
+                         (2, 0, 170_000))
 
     def test_tools(self):
         data = self.get_json("/api/tools")
@@ -135,6 +151,16 @@ class ApiTest(_ServerCase):
         self.assertEqual([r["key"] for r in data["tools"]], ["Read"])
         self.assertEqual(data["tools"][0]["uses"], 2)
         self.get_json("/api/tools?sort=x", status=400)
+        data = self.get_json("/api/tools")
+        calls, sessions = load(self.root, None, None)
+        waste = aggregate(calls, sessions, Namer(False)).waste
+        self.assertEqual(data["bash"]["results"], waste.bash_results)
+        self.assertEqual(len(data["bash"]["families"]), len(waste.families))
+        self.assertTrue(data["bash"]["note"])
+        self.assertEqual(data["skills"]["available"], len(waste.skills.available))
+        self.assertEqual(set(data["skills"]), {"conversations", "available", "listing_tokens",
+                                               "unused_count", "unused_tokens", "used", "unused",
+                                               "note"})
 
     def test_habits(self):
         data = self.get_json("/api/habits")
