@@ -72,7 +72,8 @@ def build_parser() -> argparse.ArgumentParser:
             "  %(prog)s -l pl --full                  wszystkie elementy, długie tabele\n"
             "  %(prog)s -l pl --session 1a2b3c        szczegóły jednej sesji (id lub prefiks)\n"
             "  %(prog)s -l pl --html raport.html --daily --private   HTML do udostępnienia\n"
-            "  %(prog)s -l pl --short --diff --dry-run   co pokaże raport, bez czytania transkryptów\n\n"
+            "  %(prog)s -l pl --short --diff --dry-run   co pokaże raport, bez czytania transkryptów\n"
+            "  %(prog)s dashboard -l pl               interaktywny dashboard w przeglądarce\n\n"
             "jak łączą się opcje (okres, zakres, elementy, długość tabel, --diff/--daily):\n"
             "  1. sprzeczne opcje to błąd, np. --short --full, --session --diff, --list --bash\n"
             "  2. --short, --full albo --only zastępują zestaw zapisany przez --configure\n"
@@ -97,6 +98,7 @@ def build_parser() -> argparse.ArgumentParser:
             "  %(prog)s --session 1a2b3c              one session in detail (id or prefix)\n"
             "  %(prog)s --html report.html --daily --private   shareable HTML\n"
             "  %(prog)s --short --diff --dry-run      what the report would show, nothing read\n"
+            "  %(prog)s dashboard                     interactive dashboard in the browser\n"
             "  %(prog)s -l pl                         Polish output\n\n"
             "how the options combine (period, scope, elements, table length, --diff/--daily):\n"
             "  1. conflicting options are an error, e.g. --short --full, --session --diff, --list --bash\n"
@@ -299,6 +301,10 @@ def _dry_run(args: argparse.Namespace, plan: ReportPlan, window: Window, root: s
 
 def main(argv: Optional[Sequence[str]] = None) -> None:
     argv = sys.argv[1:] if argv is None else list(argv)
+    if argv and argv[0] == "dashboard":  # a separate command with its own options
+        from .dashboard import server
+        server.main(argv[1:])
+        return
     i18n.set_lang(i18n.detect_lang(argv))  # an invalid value is reported by argparse below
     ap = build_parser()
     args = ap.parse_args(argv)

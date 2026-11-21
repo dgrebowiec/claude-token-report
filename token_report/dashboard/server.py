@@ -1,0 +1,156 @@
+"""`claude-token-report dashboard`: a small HTTP server on 127.0.0.1 that serves the dashboard page.
+
+The transcripts hold the content of conversations, so the server binds only to the loopback
+address; there is no option to listen anywhere else.
+"""
+from __future__ import annotations
+
+import argparse
+import errno
+import json
+import os
+import sys
+import webbrowser
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Optional, Sequence
+
+from .. import __version__, i18n
+from ..i18n import L
+from ..transcripts import default_root
+
+HOST = "127.0.0.1"
+ASSETS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                      "assets", "dashboard")
+
+# the only files /assets/<name> serves; anything else is a 404, so no path can leave the folder
+ASSET_TYPES = {
+    "index.html": "text/html; charset=utf-8",
+}
+
+
+def _prog_name() -> str:
+    name = os.path.basename(sys.argv[0])
+    base = "python3 -m token_report" if name == "__main__.py" else name or "claude-token-report"
+    return base + " dashboard"
+
+
+def build_parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(
+        prog=_prog_name(),
+        description=L(
+            "Interaktywny dashboard w przeglądarce. Lokalny serwer na 127.0.0.1 działa, dopóki\n"
+            "polecenie jest uruchomione (Ctrl+C kończy). Niczego nie wysyła, nie zużywa tokenów.",
+            "Interactive dashboard in the browser. A local server on 127.0.0.1 runs as long as\n"
+            "the command does (Ctrl+C stops it). Sends nothing, uses no tokens."),
+        formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--port", type=int, default=0, metavar="N",
+                    help=L("port serwera (domyślnie 0, czyli dowolny wolny)",
+                           "server port (default 0: any free port)"))
+    ap.add_argument("--no-browser", action="store_true",
+                    help=L("nie otwieraj przeglądarki, tylko wypisz adres",
+                           "don't open the browser, only print the address"))
+    ap.add_argument("--days", type=int, metavar="N",
+                    help=L("wczytaj tylko ostatnie N dni (domyślnie cała historia)",
+                           "load only the last N days (default: the whole history)"))
+    ap.add_argument("--dir", metavar=L("KATALOG", "DIR"),
+                    help=L("katalog transkryptów (domyślnie ~/.claude/projects)",
+                           "transcripts dir (default ~/.claude/projects)"))
+    ap.add_argument("--private", action="store_true",
+                    help=L("ukryj nazwy projektów i treść próśb", "hide project names and prompt text"))
+    ap.add_argument("-l", "--lang", choices=i18n.SUPPORTED, default="en",
+                    help=L("język: en (domyślnie) albo pl", "language: en (default) or pl"))
+    return ap
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "claude-token-report"
+    sys_version = ""
+
+    def log_message(self, format: str, *args: object) -> None:  # noqa: A002 — stdlib signature
+        pass  # keep the terminal quiet; errors are answered to the browser
+
+    def _send(self, status: int, body: bytes, ctype: str) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def _json(self, data: object, status: int = HTTPStatus.OK) -> None:
+        self._send(status, json.dumps(data, ensure_ascii=False).encode("utf-8"),
+                   "application/json; charset=utf-8")
+
+    def _not_found(self) -> None:
+        self._json({"error": "not found"}, HTTPStatus.NOT_FOUND)
+
+    def _asset(self, name: str) -> None:
+        ctype = ASSET_TYPES.get(name)
+        if ctype is None:
+            self._not_found()
+            return
+        with open(os.path.join(ASSETS, name), "rb") as f:
+            body = f.read()
+        if name == "index.html":
+            body = (body.decode("utf-8")
+                    .replace("{{lang}}", self.server.lang)  # type: ignore[attr-defined]
+                    .replace("{{loading}}", L("ładowanie…", "loading…"))
+                    .encode("utf-8"))
+        self._send(HTTPStatus.OK, body, ctype)
+
+    def do_GET(self) -> None:  # noqa: N802 — stdlib naming
+        path = self.path.split("?", 1)[0]
+        if path in ("/", "/index.html"):
+            self._asset("index.html")
+        elif path.startswith("/assets/"):
+            self._asset(path[len("/assets/"):])
+        elif path == "/api/ping":
+            self._json({"ok": True, "version": __version__})
+        else:
+            self._not_found()
+
+    do_HEAD = do_GET
+
+
+class DashboardServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, port: int, *, root: str, days: Optional[int] = None,
+                 private: bool = False, lang: str = "en") -> None:
+        self.root, self.days, self.private, self.lang = root, days, private, lang
+        super().__init__((HOST, port), Handler)
+
+    @property
+    def url(self) -> str:
+        return f"http://{HOST}:{self.server_address[1]}/"
+
+
+def main(argv: Optional[Sequence[str]] = None) -> None:
+    argv = sys.argv[2:] if argv is None else list(argv)
+    i18n.set_lang(i18n.detect_lang(argv))
+    args = build_parser().parse_args(argv)
+    root = args.dir or default_root()
+    if not os.path.isdir(root):
+        sys.exit(L(f"brak katalogu {root} — czy Claude Code był tu używany? (--dir)",
+                   f"no directory {root} — has Claude Code been used here? (--dir)"))
+    try:
+        server = DashboardServer(args.port, root=root, days=args.days,
+                                 private=args.private, lang=args.lang)
+    except OSError as e:
+        if e.errno == errno.EADDRINUSE:
+            sys.exit(L(f"port {args.port} jest zajęty — wybierz inny (--port) albo pomiń --port",
+                       f"port {args.port} is in use — pick another (--port) or leave --port out"))
+        sys.exit(L(f"nie udało się uruchomić serwera: {e}", f"could not start the server: {e}"))
+    url = server.url
+    print(L(f"dashboard: {url}  (Ctrl+C kończy)", f"dashboard: {url}  (Ctrl+C stops)"), flush=True)
+    if not args.no_browser:
+        webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print(L("\nzatrzymano", "\nstopped"))
+    finally:
+        server.server_close()
