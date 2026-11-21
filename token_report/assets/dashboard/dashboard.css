@@ -221,6 +221,33 @@ font-size:12.5px;font-weight:600;white-space:nowrap}
 .tr-foot a.ev{font-weight:600;text-decoration:none}
 .tr-foot a.ev:hover{text-decoration:underline}
 
+/* ------------------------------------------------------------------ efficiency */
+.w-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 14px}
+.w-bar .muted{margin:0}
+.w-bar .seg{flex-wrap:wrap}
+.w-ctl{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:4px 0 14px}
+.w-ctl label{display:flex;align-items:center;gap:8px;margin:0}
+.w-cmp{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:14px;align-items:stretch}
+.w-side{border:1px solid var(--line);border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;gap:4px;min-width:0}
+.w-side-h{display:flex;flex-direction:column;gap:2px;margin-bottom:6px}
+.w-side-h b{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut)}
+.w-big{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.w-n{font-size:30px;font-weight:650;line-height:1.15;font-variant-numeric:tabular-nums}
+.w-pu .w-n{font-size:24px}
+.w-pu{margin-top:8px}
+.w-l{color:var(--mut);font-size:13px}
+.w-row{font-size:13px;font-variant-numeric:tabular-nums}
+.w-chg{font-size:12.5px;font-weight:650;padding:1px 8px;border-radius:999px;background:var(--nabg);color:var(--na);font-variant-numeric:tabular-nums}
+.w-chg.good{color:var(--good);background:var(--goodbg)}
+.w-chg.bad{color:var(--bad);background:var(--badbg)}
+.w-unc{margin-top:6px;font-size:12px;color:var(--warn)}
+.w-arrow{align-self:center;font-size:22px;color:var(--faint)}
+.w-verdict{margin:14px 0 0;font-size:14px;font-weight:600;padding:10px 14px;border-radius:10px;background:var(--nabg);color:var(--fg)}
+.w-verdict.good{background:var(--goodbg);color:var(--good)}
+.w-verdict.bad{background:var(--badbg);color:var(--bad)}
+.w-warn{margin:0 0 12px;font-size:13px;color:var(--warn)}
+@media (max-width:700px){.w-cmp{grid-template-columns:minmax(0,1fr)}.w-arrow{transform:rotate(90deg);justify-self:center}}
+
 /* ------------------------------------------------------------------ habits view */
 .h-top{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:14px;align-items:stretch}
 .h-gauge{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
@@ -348,6 +375,8 @@ display:flex;justify-content:space-between;gap:12px;font-weight:600}
 .chart.hovering .col.hot{opacity:1}
 .chart .hit{fill:transparent;cursor:crosshair}
 .chart .guide{stroke:var(--faint);stroke-dasharray:3 3}
+.chart .mark{stroke:var(--fg);stroke-width:1.4;stroke-dasharray:5 4;opacity:.55}
+.chart .mark-t{fill:var(--mut);font-size:11px;font-weight:600}
 .chart .dot{stroke:var(--card);stroke-width:2}
 .chart-empty{display:grid;place-items:center;min-height:120px;color:var(--faint);font-size:13px;
 border:1px dashed var(--line2);border-radius:10px}

@@ -31,6 +31,7 @@ from ..tools_usage import (ToolRow, TopResult, describe_input, iter_tool_weights
                            tool_totals, tool_usage, top_results)
 from ..transcripts import Call, SessionKey, SessionMeta, load
 from ..waste import advice, bash_note, iter_tool_results, skills_note
+from .. import work as _work
 
 FILTER_KEYS = ("from", "to", "project", "model")
 TOP_FILES = 10  # re-read files listed by /api/cache
@@ -118,6 +119,7 @@ class DataStore:
             self._session_json: Dict[SessionKey, Dict[str, Any]] = {}
             self._trends: Dict[Filters, Dict[str, Any]] = {}
             self._series: Dict[Tuple[str, Filters], Dict[str, Any]] = {}
+            self._work: Dict[Tuple[Filters, Optional[datetime.date]], Dict[str, Any]] = {}
             # cards of finished weeks survive a reload: their calls do not change any more
             self._weeks: Dict[tuple, _trends.WeekCard] = getattr(self, "_weeks", {})
             self.models = collections.Counter(c.model for c in calls)
@@ -384,6 +386,31 @@ class DataStore:
                 self._weeks[key] = card
         return card
 
+    # ------------------------------------------------------------------ work
+
+    def work(self, query: Mapping[str, Sequence[str]]) -> Dict[str, Any]:
+        """the JSON of /api/work: work done for the tokens, over time and before / after `split`
+        (a date; without it the period is cut in half), cached per filter set and split"""
+        f = self.parse_filters(query, extra=("split",))
+        raw = _one(query, "split")
+        split = _parse_date("split", raw) if raw else None
+        return self.work_of(f, split)
+
+    def work_of(self, f: Filters, split: Optional[datetime.date] = None) -> Dict[str, Any]:
+        stats = self.stats(f)
+        with self._lock:
+            cached = self._work.get((f, split))
+            if cached is not None:
+                return cached
+            sessions, first = self.sessions, self.calls[0].time.astimezone().date() if self.calls else None
+        calls = self.select(f)
+        out = work_json(stats, calls, sessions, f, split, first)
+        out["filters"] = _filters_json(f)
+        out["empty"] = stats.n_calls == 0
+        with self._lock:
+            self._work[(f, split)] = out
+        return out
+
     # ------------------------------------------------------------------ endpoints
 
     def meta(self) -> Dict[str, Any]:
@@ -603,6 +630,95 @@ def sessions_series(stats: Stats, rows: Sequence[Mapping[str, Any]]) -> Dict[str
                      median_weighted=_rounded([statistics.median(x) if x else None for x in per]))
 
 
+# --------------------------------------------------------------------------- work for the tokens
+
+def _measures_json() -> List[Dict[str, str]]:
+    return [{"key": m, "name": _work.measure_name(m), "unit": _work.measure_unit(m),
+             "definition": _work.measure_definition(m)} for m in _work.MEASURES]
+
+
+def _part_json(first: datetime.date, last: datetime.date, units: Sequence[_work.Unit],
+               calls: Sequence[Call]) -> Dict[str, Any]:
+    """one side of the before / after comparison: [first, last] in local calendar days"""
+    days = max(0, (last - first).days + 1)
+    weighted = sum(c.weighted for c in calls)
+    work = _work.totals(units)
+    return {
+        "from": first.isoformat(), "to": last.isoformat(), "days": days,
+        "active_days": len({c.time.astimezone().date() for c in calls}),
+        "calls": len(calls), "weighted": _r(weighted),
+        "weighted_per_day": _r(weighted / days) if days else None,
+        "work": work,
+        "work_per_day": {m: (_r(n / days, 2) if days else None) for m, n in work.items()},
+        "per_unit": {m: _rounded([_work.per_unit(weighted, n)])[0] for m, n in work.items()},
+        "per_mtok": {m: _rounded([_work.per_mtok(weighted, n)], 2)[0] for m, n in work.items()},
+        "uncertain": {m: n < _work.FEW_UNITS for m, n in work.items()},
+    }
+
+
+def work_json(stats: Stats, calls: List[Call], sessions: Mapping[SessionKey, SessionMeta],
+              f: Filters, split: Optional[datetime.date],
+              data_start: Optional[datetime.date]) -> Dict[str, Any]:
+    """totals, series (the overview axis) and the before / after comparison of the work"""
+    units = _work.work_units(calls, sessions)
+    work = _work.totals(units)
+    weighted = stats.weighted
+    axis = Axis(stats)
+    per_bucket = {m: [0] * len(axis) for m in _work.MEASURES}
+    for u in units:
+        per_bucket[u.measure][axis.index(u.time)] += u.amount
+    tokens = [p.weighted for p in axis.periods]
+    series = axis.json(
+        weighted=_rounded(tokens),
+        work=per_bucket,
+        per_unit={m: _rounded([_work.per_unit(w, n) for w, n in zip(tokens, v)])
+                  for m, v in per_bucket.items()})
+
+    compare = None
+    if calls:
+        today = datetime.date.today()
+        last_call = calls[-1].time.astimezone().date()
+        first = f.from_ or data_start or calls[0].time.astimezone().date()
+        if data_start and first < data_start:
+            first = data_start  # no days before the data begins
+        last = f.to or max(today, last_call)
+        auto = split is None
+        cut = split
+        if cut is None and last > first:  # halves of the period, the later one a day longer
+            cut = first + datetime.timedelta(days=((last - first).days + 1) // 2)
+        if cut is not None:
+            day = lambda t: t.astimezone().date()  # noqa: E731
+            before = _part_json(first, min(last, cut - datetime.timedelta(days=1)),
+                                [u for u in units if day(u.time) < cut],
+                                [c for c in calls if day(c.time) < cut])
+            after = _part_json(max(first, cut), last, [u for u in units if day(u.time) >= cut],
+                               [c for c in calls if day(c.time) >= cut])
+            change = {}
+            for m in _work.MEASURES:
+                change[m] = {
+                    "work_per_day": _rounded([_work.change_pct(before["work_per_day"][m],
+                                                               after["work_per_day"][m])])[0],
+                    "per_unit": _rounded([_work.change_pct(before["per_unit"][m],
+                                                           after["per_unit"][m])])[0],
+                }
+            compare = {"split": cut.isoformat(), "auto": auto,
+                       "outside": not first < cut <= last,
+                       "before": before, "after": after, "change": change,
+                       "weighted_per_day": _rounded([_work.change_pct(before["weighted_per_day"],
+                                                                      after["weighted_per_day"])])[0]}
+    return {
+        "measures": _measures_json(),
+        "limits": _work.limits(),
+        "few_units": _work.FEW_UNITS,
+        "totals": work,
+        "weighted": _r(weighted),
+        "per_unit": {m: _rounded([_work.per_unit(weighted, n)])[0] for m, n in work.items()},
+        "per_mtok": {m: _rounded([_work.per_mtok(weighted, n)], 2)[0] for m, n in work.items()},
+        "series": series,
+        "compare": compare,
+    }
+
+
 def overview_json(stats: Stats, store: Optional[DataStore] = None,
                   f: Optional[Filters] = None) -> Dict[str, Any]:
     total = stats.weighted
@@ -610,8 +726,13 @@ def overview_json(stats: Stats, store: Optional[DataStore] = None,
     if store is not None:
         series = store.series("models", f or Filters(),
                               lambda st, calls: models_series(st, calls, store.project_of))
+    work = None
+    if store is not None:
+        w = store.work_of(f or Filters())
+        work = {"tasks": w["totals"]["tasks"], "per_task": w["per_unit"]["tasks"]}
     return {
         "series": series,
+        "work": work,
         "summary": summary_json(stats),
         "tokens": tokens_json(stats),
         "timeline": timeline_json(stats),

@@ -10,6 +10,8 @@
  * Common opts: fmt(v) for values (default Charts.fmtTok), height, empty (text shown when there is
  * nothing to draw), label(i) (axis text of column i), title(i) (tooltip title of column i),
  * onClick(i | item). Every chart redraws itself when its container changes width.
+ * stacked and line also take marker: {index, label} (a dashed vertical line before column index);
+ * stacked takes line: {name, values, color?, fmt?} drawn over the bars on its own right axis.
  * Charts.tip.show(x, y, content) / hide() is the shared tooltip, also used for the "?" marks.
  */
 (function () {
@@ -164,6 +166,16 @@
 
   function padLeft(maxLabel) { return Math.max(34, 8 + 6.4 * String(maxLabel).length); }
 
+  /* a dashed vertical line at x with a short label at the top (e.g. a "before / after" date) */
+  function marker(g, m, x, yTop, yb) {
+    if (!m || m.index == null || m.index < 0) return;
+    svg('line', { x1: x, x2: x, y1: yTop - 4, y2: yb, 'class': 'mark' }, g);
+    if (m.label) {
+      var t = svg('text', { x: x + 4, y: yTop + 6, 'class': 'mark-t' }, g);
+      t.textContent = m.label;
+    }
+  }
+
   // ------------------------------------------------------------------ stacked bars over time
 
   function stacked(el, data, opts) {
@@ -186,7 +198,12 @@
         return series.reduce(function (a, s, k) { return a + (hidden[k] ? 0 : (+s.values[i] || 0)); }, 0);
       });
       var yt = ticks(Math.max.apply(null, sums) || 1, H < 180 ? 3 : 4);
-      var x0 = padLeft(fmt(yt[yt.length - 1])), x1 = W - 6, yTop = 10, yb = H - 24;
+      var ln = opts.line && !lineHidden ? opts.line : null, lfmt = (opts.line && opts.line.fmt) || fmtTok;
+      var lmax = 0;
+      if (ln) ln.values.forEach(function (v) { if (v != null && v > lmax) lmax = v; });
+      var lt = ln ? ticks(lmax || 1, yt.length - 1) : null;
+      var x0 = padLeft(fmt(yt[yt.length - 1])), yTop = 10, yb = H - 24;
+      var x1 = ln ? W - padLeft(lfmt(lt[lt.length - 1])) : W - 6;
       var band = (x1 - x0) / n, bw = Math.max(1, Math.min(48, band * (n > 40 ? 0.86 : 0.7)));
       var top = yt[yt.length - 1];
       var y = function (v) { return yb - (v / top) * (yb - yTop); };
@@ -196,6 +213,15 @@
       var g = svg('g', {}, root);
       axisY(g, yt, y, x0, x1, fmt);
       axisX(g, n, x, band, yb, label, x1 - x0);
+      var ly = null;
+      if (ln) { // the right axis: its own ticks, no grid lines
+        var ltop = lt[lt.length - 1];
+        ly = function (v) { return yb - (v / ltop) * (yb - yTop); };
+        lt.forEach(function (v) {
+          var tx = svg('text', { x: x1 + 8, y: ly(v) + 4, 'text-anchor': 'start', 'class': 'ax ax-r' }, g);
+          tx.textContent = lfmt(v);
+        });
+      }
       var cols = [];
       for (var i = 0; i < n; i++) {
         var col = svg('g', { 'class': 'col' }, g), acc = 0, lastK = -1;
@@ -217,6 +243,20 @@
         });
         cols.push(col);
       }
+      var lcolor = (opts.line && opts.line.color) || 'var(--fg)';
+      if (ln) {
+        var d = '', on = false;
+        ln.values.forEach(function (v, i) {
+          if (v == null) { on = false; return; }
+          d += (on ? 'L' : 'M') + (x(i) + band / 2).toFixed(1) + ',' + ly(v).toFixed(1);
+          on = true;
+        });
+        svg('path', { d: d, style: 'fill:none;stroke:' + lcolor + ';stroke-width:2.2;stroke-linejoin:round;stroke-linecap:round' }, g);
+        if (n <= 40) ln.values.forEach(function (v, i) {
+          if (v != null) svg('circle', { cx: x(i) + band / 2, cy: ly(v), r: 2.6, style: 'fill:' + lcolor }, g);
+        });
+      }
+      marker(g, opts.marker, opts.marker ? x(opts.marker.index) : 0, yTop, yb);
       var hit = svg('rect', { x: x0, y: yTop, width: x1 - x0, height: yb - yTop, 'class': 'hit' }, root);
       var hot = -1;
       columns(el, hit, n, function (i, ev) {
@@ -227,17 +267,27 @@
           if (!hidden[k]) rows.push({ color: colors[k], label: s.name, value: fmt(+s.values[i] || 0) });
         });
         rows.reverse();
+        if (ln) rows.push({ color: lcolor, label: ln.name, value: ln.values[i] == null ? '—' : lfmt(ln.values[i]) });
         tip.show(ev.clientX, hit.getBoundingClientRect().top, { title: title(i), rows: rows,
-          foot: [opts.totalLabel || 'Σ', fmt(sums[i])] });
+          foot: opts.totalLabel === false ? null : [opts.totalLabel || 'Σ', fmt(sums[i])] });
       }, function () { if (hot >= 0) cols[hot].classList.remove('hot'); hot = -1; },
       opts.onClick || null);
-      if (opts.legend !== false && series.length > 1) {
-        legend(el, series.map(function (s, k) {
+      if (opts.legend !== false && (series.length > 1 || opts.line)) {
+        var items = series.map(function (s, k) {
           var t = s.values.reduce(function (a, v) { return a + (+v || 0); }, 0);
           return { label: s.name, color: colors[k], value: opts.legendTotals === false ? null : fmt(t) };
-        }), hidden, draw);
+        });
+        var flags = hidden.slice();
+        if (opts.line) { items.push({ label: opts.line.name, color: lcolor }); flags.push(lineHidden); }
+        legend(el, items, flags, function () {
+          for (var k = 0; k < hidden.length; k++) hidden[k] = flags[k];
+          if (opts.line) lineHidden = flags[hidden.length];
+          if (hidden.every(Boolean)) hidden[0] = false; // keep the bars
+          draw();
+        });
       }
     }
+    var lineHidden = false;
     mount(el, draw);
   }
 
@@ -295,6 +345,7 @@
           if (v != null) svg('circle', { cx: cx(i), cy: y(v), r: 2.6, style: 'fill:' + colors[k] }, g);
         });
       });
+      marker(g, opts.marker, opts.marker ? x0 + opts.marker.index * band : 0, yTop, yb);
       var guide = svg('line', { y1: yTop, y2: yb, 'class': 'guide', visibility: 'hidden' }, g);
       var dots = svg('g', {}, g);
       var hit = svg('rect', { x: x0, y: yTop, width: x1 - x0, height: yb - yTop, 'class': 'hit' }, root);

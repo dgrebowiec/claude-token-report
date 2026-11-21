@@ -267,3 +267,26 @@ Plan: [dashboard.md](dashboard.md)
   wyszukiwanie i stronicowanie (pokazuje okres). Narzędzia jako tokeny ważone (skumulowane), nie % — sumy
   dają się sprawdzić z tabelą.
 - **Dalej:** krok 11 — efektywność.
+
+## 2026-11-21 — Krok 11: Efektywność: ile pracy za tokeny, w czasie i przed/po zmianie — DONE
+
+- **Zrobiono:** nowy moduł `token_report/work.py` (miary: zadania, commity, zmienione linie, edytowane pliki,
+  sesje z efektem; definicje i ograniczenia w `L()`), `DataStore.work()` / `work_of()` + `work_json()` w `api.py`
+  (cache na filtr i `split`), trasa `GET /api/work` w `server.py`, pole `work` w `/api/overview`. Strona: zakładka
+  **Efektywność** (`#/work`, po Nawykach) — przełącznik miary, karty, panel „Przed / po” z polem daty
+  (`localStorage` `ctr-work-split` + `split` w hashu), werdykt, wykres praca (słupki) + tokeny (prawa oś),
+  wykres tokenów na jednostkę, tabela wszystkich miar; karta „Tokeny na zadanie” w Przeglądzie. `charts.js`:
+  `opts.marker` (stacked, line) i `opts.line` (stacked, druga oś) zamiast osobnego wykresu.
+- **Weryfikacja:** `python3 -m unittest` → 198 testów, OK (nowy `tests/test_work.py`: commit liczony, `--amend`
+  i `grep "git commit"` nie, linie z Edit/Write, prośba bez edycji nie jest zadaniem, commit subagenta, podział
+  `split` liczy obie części, połowy okresu bez `split`, 400 na złą datę, `--private` bez ścieżek, karta Przeglądu).
+  Przeglądarka (`agent-browser`, serwery 8821 pl i 8822 en `--private`): 30 dni pl, zmiana daty podziału (hash
+  i `localStorage`), miara commity z zapamiętaną datą, cała historia en przy 360 px (oś tygodniowa, bez poziomego
+  przewijania, brak `/home/` w treści), karta w Przeglądzie; brak błędów w konsoli. Zrzuty (poza repo):
+  `/tmp/claude-1000/dashboard-shots/{work-pl,work-pl-commits-split,work-en-private-all-360,work-overview-card-pl,work-overview-card-en}.png`.
+- **Commity za 7 dni:** API 21; ręcznie (skrypt po `.jsonl`, Bash z „git commit” bez `--amend`, unikalne id) 22,
+  z czego 1 to `grep "git commit"` — po odjęciu 21, zgodnie.
+- **Decyzje:** zadanie i sesja z efektem są liczone w chwili pierwszej zmiany (zawsze w osi filtra); średnie
+  dzienne na dni kalendarzowe części, okres do `to` albo dziś; bez daty — połowy okresu; „bez zmian” dla tokenów
+  na jednostkę w ±5%. Na 30 dniach właściciela: przed 139 zadań / 680k tok. na zadanie, po 144 / 1,3M (+94%).
+- **Dalej:** krok 12 — README.

@@ -120,6 +120,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(store.sessions_list(params))
             elif name == "trends":
                 self._json(store.trends(params))
+            elif name == "work":
+                self._json(store.work(params))
             elif name.startswith("session/"):
                 ident = unquote(name[len("session/"):])
                 try:
@@ -153,7 +155,7 @@ class Handler(BaseHTTPRequestHandler):
             self._asset(path[len("/assets/"):])
         elif path == "/api/ping":
             self._json({"ok": True, "version": __version__})
-        elif path.startswith("/api/") and path[len("/api/"):] in ("meta", "sessions", "trends") + ENDPOINTS:
+        elif path.startswith("/api/") and path[len("/api/"):] in ("meta", "sessions", "trends", "work") + ENDPOINTS:
             self._api(path[len("/api/"):], parts.query)
         elif path.startswith("/api/session/") and len(path) > len("/api/session/"):
             self._api(path[len("/api/"):], parts.query)

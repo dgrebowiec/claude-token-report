@@ -322,6 +322,10 @@
         sub: s.subagents ? t('subagents', { n: fmt.int(s.subagents) }) : null }));
       cards.appendChild(D.card({ label: t('c_turns'), value: fmt.int(s.turns),
         sub: s.turns ? t('per_turn', { v: fmt.num(s.calls / s.turns, 1) }) : null }));
+      if (o.work) {
+        cards.appendChild(D.card({ label: t('o_work'), value: o.work.per_task == null ? '—' : tok(o.work.per_task),
+          sub: h('a', { href: D.link('work') }, t('o_work_sub', { n: fmt.int(o.work.tasks) })) }));
+      }
       cards.appendChild(D.card({ label: t('c_raw'), help: 'raw', value: tok(s.raw), sub: t('raw_sub') }));
       cards.appendChild(D.card({ label: t('c_days'), value: fmt.int(s.active_days),
         sub: s.first_day ? t('range_sub', { a: fmt.date(s.first_day), b: fmt.date(s.last_day) }) : null }));
@@ -1400,4 +1404,194 @@
       root.appendChild(stack);
     }
   });
+
+  // ------------------------------------------------------------------ Efficiency
+
+  Object.assign(D.i18n.pl, {
+    w_measure: 'Miara pracy', w_per: 'Tokeny na {u}', w_per_sub: '{n} · {name} za {v} tokenów ważonych',
+    w_total: 'Wykonana praca', w_total_sub: '{name} w wybranym okresie', w_mtok: 'Praca na 1M tokenów', w_mtok_sub: '{name} na milion tokenów ważonych (więcej = lepiej)',
+    w_tok: 'Tokeny ważone', w_tok_sub: 'całe zużycie okresu, także bez efektu',
+    w_time: 'Praca i tokeny w czasie', w_time_hint: 'Słupki: wykonana praca ({name}), linia: tokeny ważone (prawa oś). Gdy słupki rosną szybciej niż linia, za te same tokeny robisz więcej.',
+    w_tokens: 'tokeny ważone', w_cost: 'Tokeny na {u} w czasie', w_cost_hint: 'Ile tokenów ważonych przypadło na jedną jednostkę pracy w danym dniu (tygodniu). Niżej = lepiej. Dni bez pracy nie mają punktu.',
+    w_split: 'podział', w_cmp: 'Przed / po', w_cmp_hint: 'Porównanie dziennych średnich przed wybraną datą i od niej. Ustaw datę zmiany (np. optymalizacji CLAUDE.md, nowego nawyku) — zostanie zapamiętana w tej przeglądarce.',
+    w_cmp_auto: 'Bez wybranej daty porównuję pierwszą i drugą połowę okresu.', w_date: 'Data zmiany', w_half: 'Połowa okresu',
+    w_before: 'Przed', w_after: 'Po', w_range: '{a} – {b} · {d} dni', w_days_active: '{n} aktywnych',
+    w_per_day: '{v} dziennie', w_tok_day: 'tokeny: {v} dziennie',
+    w_line_better: 'Na jedną jednostkę pracy ({u}) zużywasz teraz o {v} mniej tokenów — dobra zmiana.',
+    w_line_worse: 'Na jedną jednostkę pracy ({u}) zużywasz teraz o {v} więcej tokenów.',
+    w_line_same: 'Tokeny na jednostkę pracy ({u}) prawie się nie zmieniły ({v}).',
+    w_line_na: 'Za mało pracy w jednej z części, żeby policzyć tokeny na jednostkę.',
+    w_uncertain: 'niepewne: mniej niż {n} jednostek w części', w_outside: 'Data podziału jest poza wybranym okresem — jedna część jest pusta. Wybierz datę w okresie albo dłuższy okres.',
+    w_all: 'Wszystkie miary', w_all_hint: 'Ta sama data podziału dla każdej miary. Zmiana tokenów na jednostkę: ujemna = taniej.',
+    col_measure: 'miara', col_before: 'przed', col_after: 'po', col_day_ch: 'zmiana dziennie', col_pu_b: 'tok./jedn. przed', col_pu_a: 'tok./jedn. po', col_pu_ch: 'zmiana tok./jedn.',
+    w_limits: 'Ograniczenia', o_work: 'Tokeny na zadanie', o_work_sub: '{n} zadań · Efektywność →'
+  });
+  Object.assign(D.i18n.en, {
+    w_measure: 'Measure of work', w_per: 'Tokens per {u}', w_per_sub: '{n} · {name} for {v} weighted tokens',
+    w_total: 'Work done', w_total_sub: '{name} in the chosen period', w_mtok: 'Work per 1M tokens', w_mtok_sub: '{name} per million weighted tokens (more = better)',
+    w_tok: 'Weighted tokens', w_tok_sub: 'all usage of the period, with no effect too',
+    w_time: 'Work and tokens over time', w_time_hint: 'Bars: work done ({name}), line: weighted tokens (right axis). When the bars grow faster than the line, you get more done for the same tokens.',
+    w_tokens: 'weighted tokens', w_cost: 'Tokens per {u} over time', w_cost_hint: 'Weighted tokens per unit of work on the day (week). Lower = better. Days without work have no point.',
+    w_split: 'split', w_cmp: 'Before / after', w_cmp_hint: 'Daily averages before the chosen date and from it on. Set the date of a change (e.g. a CLAUDE.md optimisation, a new habit) — this browser remembers it.',
+    w_cmp_auto: 'With no date chosen, the first and second half of the period are compared.', w_date: 'Date of the change', w_half: 'Half of the period',
+    w_before: 'Before', w_after: 'After', w_range: '{a} – {b} · {d} days', w_days_active: '{n} active',
+    w_per_day: '{v} a day', w_tok_day: 'tokens: {v} a day',
+    w_line_better: 'One unit of work ({u}) now takes {v} fewer tokens — a good change.',
+    w_line_worse: 'One unit of work ({u}) now takes {v} more tokens.',
+    w_line_same: 'Tokens per unit of work ({u}) hardly changed ({v}).',
+    w_line_na: 'Too little work in one of the parts to compute tokens per unit.',
+    w_uncertain: 'uncertain: fewer than {n} units in a part', w_outside: 'The split date is outside the chosen period — one part is empty. Pick a date inside the period or a longer period.',
+    w_all: 'All measures', w_all_hint: 'The same split date for every measure. Change of tokens per unit: negative = cheaper.',
+    col_measure: 'measure', col_before: 'before', col_after: 'after', col_day_ch: 'change a day', col_pu_b: 'tok./unit before', col_pu_a: 'tok./unit after', col_pu_ch: 'change tok./unit',
+    w_limits: 'Limitations', o_work: 'Tokens per task', o_work_sub: '{n} tasks · Efficiency →'
+  });
+
+  var WORK_SPLIT_KEY = 'ctr-work-split';
+  var WORK_MEASURES = ['tasks', 'commits', 'lines', 'files', 'sessions'];
+  var SAME_PCT = 5; // a change of tokens per unit within ±5% is "no change"
+
+  function storedSplit() { try { return localStorage.getItem(WORK_SPLIT_KEY); } catch (e) { return null; } }
+  function saveSplit(v) {
+    try { if (v) localStorage.setItem(WORK_SPLIT_KEY, v); else localStorage.removeItem(WORK_SPLIT_KEY); } catch (e) { /* private browsing */ }
+  }
+  function workSplit(ctx) {
+    var v = ctx.extra.split != null ? ctx.extra.split : storedSplit();
+    return /^\d{4}-\d{2}-\d{2}$/.test(v || '') ? v : null;
+  }
+  function workMeasure(ctx) { return WORK_MEASURES.indexOf(ctx.extra.m) >= 0 ? ctx.extra.m : 'tasks'; }
+  function chgText(v) { return v == null ? '—' : (v > 0 ? '+' : v < 0 ? '−' : '±') + fmt.num(Math.abs(v), Math.abs(v) < 10 ? 1 : 0) + '%'; }
+  function perDay(v) { return v == null ? '—' : fmt.num(v, v < 10 ? 1 : 0); }
+  function axisNum(v) { return v === Math.round(v) ? fmt.tok(v) : fmt.num(v, 1); }
+  /* the column the split date starts (by week: the week it falls in); -1 = no marker */
+  function splitIndex(keys, kind, split) {
+    for (var i = 0; i < keys.length; i++) {
+      if (kind === 'week' ? split < addDays(keys[i], 7) : keys[i] >= split) return i;
+    }
+    return keys.length;
+  }
+  function addDays(iso, n) {
+    var p = iso.split('-');
+    return fmtIso(new Date(+p[0], +p[1] - 1, +p[2] + n));
+  }
+  function fmtIso(d) {
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+  function chgBadge(v, lowerIsBetter) {
+    if (v == null) return null;
+    var good = lowerIsBetter ? v < -SAME_PCT : v > SAME_PCT, bad = lowerIsBetter ? v > SAME_PCT : v < -SAME_PCT;
+    return h('span.w-chg' + (good ? '.good' : bad ? '.bad' : ''), chgText(v));
+  }
+  function puText(v) { return v == null ? '—' : v < 10000 ? fmt.int(v) : tok(v); }
+  function qTip(text) { return h('button.q', { type: 'button', 'aria-label': t('explain'), 'data-tip': text }, '?'); }
+
+  function workSide(label, part, m, me, few, change) {
+    var unc = part.uncertain[m];
+    return h('div.w-side', [
+      h('div.w-side-h', [h('b', label), h('span.muted-s', t('w_range', { a: fmt.date(part.from), b: fmt.date(part.to), d: part.days }) +
+        ' · ' + t('w_days_active', { n: part.active_days }))]),
+      h('div.w-big', [h('span.w-n', fmt.int(part.work[m])), h('span.w-l', me.name),
+        change ? chgBadge(change.work_per_day, false) : null]),
+      h('div.w-row', t('w_per_day', { v: perDay(part.work_per_day[m]) })),
+      h('div.w-big.w-pu', [h('span.w-n', puText(part.per_unit[m])),
+        h('span.w-l', t('w_per', { u: me.unit }).toLowerCase()), change ? chgBadge(change.per_unit, true) : null]),
+      h('div.w-row.muted-s', t('w_tok_day', { v: part.weighted_per_day == null ? '—' : tok(part.weighted_per_day) })),
+      unc ? h('div.w-unc', t('w_uncertain', { n: few })) : null
+    ]);
+  }
+
+  D.view('work', {
+    endpoints: ['work'],
+    params: function (ep, ctx) { var s = workSplit(ctx); return s ? { split: s } : {}; },
+    render: function (root, data, ctx) {
+      var w = data.work, m = workMeasure(ctx), s = w.series, c = w.compare;
+      var ms = {}; w.measures.forEach(function (x) { ms[x.key] = x; });
+      var me = ms[m], unit = me.unit;
+      function setExtra(ch) { D.go({ extra: Object.assign({}, ctx.extra, ch) }); }
+
+      // measure switch
+      var seg = h('div.seg', { role: 'group', 'aria-label': t('w_measure') });
+      w.measures.forEach(function (x) {
+        seg.appendChild(h('button', { type: 'button', 'aria-pressed': x.key === m ? 'true' : 'false',
+          onclick: function () { setExtra({ m: x.key === 'tasks' ? null : x.key }); } }, x.name));
+      });
+      root.appendChild(h('div.w-bar', [h('span.muted', t('w_measure') + ':'), seg, qTip(me.definition)]));
+
+      root.appendChild(h('div.cards', [
+        D.card({ cls: 'hero', label: t('w_per', { u: unit }), value: puText(w.per_unit[m]),
+          sub: t('w_per_sub', { n: fmt.int(w.totals[m]), name: me.name, v: tok(w.weighted) }) }),
+        D.card({ label: t('w_total'), value: fmt.int(w.totals[m]), sub: t('w_total_sub', { name: me.name }) }),
+        D.card({ label: t('w_mtok'), value: w.per_mtok[m] == null ? '—' : fmt.num(w.per_mtok[m], w.per_mtok[m] < 10 ? 1 : 0),
+          sub: t('w_mtok_sub', { name: me.name }) }),
+        D.card({ label: t('w_tok'), help: 'weighted', value: tok(w.weighted), sub: t('w_tok_sub') })
+      ]));
+
+      var stack = h('div.stack');
+      root.appendChild(stack);
+
+      // before / after first: the comparison is what the view is for
+      var cmp = D.panel(t('w_cmp'), { hint: t('w_cmp_hint') });
+      var stored = workSplit(ctx);
+      var date = h('input.ctl', { type: 'date', 'aria-label': t('w_date'), value: c ? c.split : (stored || ''),
+        min: ctx.meta.range && ctx.meta.range.from, max: addDays(fmtIso(new Date()), 0) });
+      date.addEventListener('change', function () {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date.value)) return;
+        saveSplit(date.value);
+        setExtra({ split: date.value });
+      });
+      var half = h('button.btn', { type: 'button', disabled: !stored, onclick: function () {
+        saveSplit(null);
+        setExtra({ split: null });
+      } }, t('w_half'));
+      cmp.appendChild(h('div.w-ctl', [h('label.muted', [t('w_date') + ' ', date]), half,
+        c && c.auto ? h('span.muted-s', t('w_cmp_auto')) : null]));
+      if (c) {
+        var ch = c.change[m];
+        if (c.outside) cmp.appendChild(h('p.w-warn', t('w_outside')));
+        cmp.appendChild(h('div.w-cmp', [workSide(t('w_before'), c.before, m, me, w.few_units),
+          h('div.w-arrow', { 'aria-hidden': 'true' }, '→'),
+          workSide(t('w_after'), c.after, m, me, w.few_units, ch)]));
+        var pu = ch.per_unit, key = pu == null ? 'w_line_na' : pu < -SAME_PCT ? 'w_line_better' : pu > SAME_PCT ? 'w_line_worse' : 'w_line_same';
+        cmp.appendChild(h('p.w-verdict.' + (key === 'w_line_better' ? 'good' : key === 'w_line_worse' ? 'bad' : 'na'),
+          t(key, { u: unit, v: pu == null ? '' : fmt.num(Math.abs(pu), 0) + '%' }) +
+          (c.before.uncertain[m] || c.after.uncertain[m] ? ' (' + t('w_uncertain', { n: w.few_units }) + ')' : '')));
+      } else cmp.appendChild(muted(t('ot_empty')));
+      stack.appendChild(cmp);
+
+      // over time
+      var labels = s.keys.map(function (k) { return fmt.date(k); });
+      var title = function (i) { return s.kind === 'week' ? t('ot_week', { v: fmt.date(s.keys[i]) }) : s.labels[i]; };
+      var mark = c && !c.outside ? { index: splitIndex(s.keys, s.kind, c.split), label: t('w_split') + ' ' + fmt.date(c.split) } : null;
+      var timeBox = box(), costBox = box();
+      stack.appendChild(sect(t('w_time'), { hint: t('w_time_hint', { name: me.name }) }, [timeBox,
+        note(t(s.kind === 'week' ? 'ot_by_week' : 'ot_by_day'))]));
+      stack.appendChild(sect(t('w_cost', { u: unit }), { hint: t('w_cost_hint') }, [costBox]));
+
+      // every measure with the same split
+      if (c) {
+        var rows = w.measures.map(function (x) {
+          return { key: x.key, name: x.name, before: c.before.work[x.key], after: c.after.work[x.key],
+            day_ch: c.change[x.key].work_per_day, pu_b: c.before.per_unit[x.key], pu_a: c.after.per_unit[x.key],
+            pu_ch: c.change[x.key].per_unit, unc: c.before.uncertain[x.key] || c.after.uncertain[x.key] };
+        });
+        stack.appendChild(sect(t('w_all'), { hint: t('w_all_hint') }, [D.table([
+          { key: 'name', label: t('col_measure'), fmt: function (v, r) { return r.unc ? v + ' *' : v; } },
+          { key: 'before', label: t('col_before'), num: true, fmt: fmt.int },
+          { key: 'after', label: t('col_after'), num: true, fmt: fmt.int },
+          { key: 'day_ch', label: t('col_day_ch'), num: true, fmt: chgText },
+          { key: 'pu_b', label: t('col_pu_b'), num: true, fmt: puText },
+          { key: 'pu_a', label: t('col_pu_a'), num: true, fmt: puText },
+          { key: 'pu_ch', label: t('col_pu_ch'), num: true, fmt: chgText }
+        ], rows, { onRow: function (r) { setExtra({ m: r.key === 'tasks' ? null : r.key }); } }),
+        rows.some(function (r) { return r.unc; }) ? note('* ' + t('w_uncertain', { n: w.few_units })) : null,
+        h('p.note', [h('b', t('w_limits') + ': '), w.limits])]));
+      }
+
+      Charts.stacked(timeBox, { labels: labels, series: [{ name: me.name, values: s.work[m], color: 'var(--s3)' }] },
+        { height: 240, title: title, fmt: axisNum, totalLabel: false, marker: mark, aria: t('w_time'), empty: t('ot_empty'),
+          line: { name: t('w_tokens'), values: s.weighted, color: 'var(--s2)' } });
+      Charts.line(costBox, { labels: labels, series: [{ name: t('w_per', { u: unit }), values: s.per_unit[m], color: 'var(--s1)' }] },
+        { height: 200, title: title, marker: mark, aria: t('w_cost', { u: unit }), empty: t('ot_empty') });
+    }
+  });
+
 })();

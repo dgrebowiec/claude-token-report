@@ -15,7 +15,7 @@
   var I18N = {
     pl: {
       v_overview: 'Przegląd', v_habits: 'Nawyki', v_cache: 'Cache', v_context: 'Kontekst',
-      v_tools: 'Narzędzia', v_models: 'Modele i projekty', v_sessions: 'Sesje', v_trend: 'Trend',
+      v_tools: 'Narzędzia', v_models: 'Modele i projekty', v_sessions: 'Sesje', v_trend: 'Trend', v_work: 'Efektywność',
       p_7d: '7 dni', p_30d: '30 dni', p_all: 'Wszystko', p_custom: 'Zakres',
       period: 'Okres', from: 'od', to: 'do', all_projects: 'Wszystkie projekty', all_models: 'Wszystkie modele',
       project: 'Projekt', model: 'Model',
@@ -39,7 +39,7 @@
     },
     en: {
       v_overview: 'Overview', v_habits: 'Habits', v_cache: 'Cache', v_context: 'Context',
-      v_tools: 'Tools', v_models: 'Models & projects', v_sessions: 'Sessions', v_trend: 'Trend',
+      v_tools: 'Tools', v_models: 'Models & projects', v_sessions: 'Sessions', v_trend: 'Trend', v_work: 'Efficiency',
       p_7d: '7 days', p_30d: '30 days', p_all: 'All', p_custom: 'Range',
       period: 'Period', from: 'from', to: 'to', all_projects: 'All projects', all_models: 'All models',
       project: 'Project', model: 'Model',
@@ -129,6 +129,7 @@
     models: '<path d="M12 2l9 5-9 5-9-5z"/><path d="M3 12l9 5 9-5"/><path d="M3 17l9 5 9-5"/>',
     sessions: '<path d="M8 6h13M8 12h13M8 18h13"/><circle cx="3.5" cy="6" r="1"/><circle cx="3.5" cy="12" r="1"/><circle cx="3.5" cy="18" r="1"/>',
     trend: '<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>',
+    work: '<path d="M4 20h16"/><rect x="5" y="11" width="3" height="6" rx="1"/><rect x="10.5" y="7" width="3" height="10" rx="1"/><path d="M16 15l2.5-8 2.5 3"/>',
     reload: '<path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/>',
     sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
     moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
@@ -154,7 +155,7 @@
 
   // ------------------------------------------------------------------ state and routing
 
-  var NAV = ['overview', 'habits', 'cache', 'context', 'tools', 'models', 'sessions', 'trend'];
+  var NAV = ['overview', 'habits', 'work', 'cache', 'context', 'tools', 'models', 'sessions', 'trend'];
   var PERIODS = ['7d', '30d', 'all', 'custom'];
   var DEFAULT_PERIOD = '30d';
   var VIEWS = {};

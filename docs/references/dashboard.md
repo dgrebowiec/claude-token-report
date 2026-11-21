@@ -59,6 +59,7 @@ nie odczyta danych z API).
 | `GET /api/sessions?…` | lista sesji z filtrami, wyszukiwaniem, sortowaniem i stronicowaniem (sekcja „Sesje”) |
 | `GET /api/session/<id>` | jedna sesja: szczegóły, oś czasu, narzędzia, karta nawyków; 404 bez dopasowania (sekcja „Sesje”) |
 | `GET /api/trends?…` | karta nawyków tydzień po tygodniu i porównanie ostatnich tygodni z wcześniejszymi (sekcja „Trend”) |
+| `GET /api/work?…[&split=RRRR-MM-DD]` | praca wykonana za tokeny: sumy, seria w czasie, porównanie przed / po (sekcja „Efektywność”) |
 | `POST /api/reload` | wczytuje transkrypty od nowa, zwraca to co `/api/meta` |
 
 ## API
@@ -355,6 +356,65 @@ dobra zmiana / gorsza zmiana / bez zmian” — najpierw pogorszenia, potem popr
 wartością, statusem, plakietką zmiany i sparkline w kolorze zmiany (zielony / czerwony / niebieski), link „Karta →”
 do widoku Nawyki; notka o pominiętych obszarach. Style w `dashboard.css` (sekcja „trend view”).
 
+## Efektywność
+
+Odpowiada na pytanie „ile pracy zrobiłem za te tokeny”, bo sam spadek tokenów nie mówi, czy to oszczędność,
+czy po prostu mniej pracy.
+
+**Miary** (`token_report/work.py`, liczone na wywołaniach z filtrów, sesja główna i subagenci razem):
+
+| klucz | miara | definicja |
+|---|---|---|
+| `tasks` | zadania | prośba użytkownika (`Prompt.kind == "prompt"`), po której w tej samej sesji, przed następną prośbą, była co najmniej jedna edycja albo commit; liczona w chwili pierwszej takiej zmiany |
+| `commits` | commity | segmenty polecenia Bash (podział po `&&`, `\|\|`, `;`, `\|`, nowej linii) zaczynające się od `git … commit` (także `git -C <dir>`, zmienne środowiska przed), bez `--amend` (`count_commits()`) |
+| `lines` | zmienione linie | linie `new_string` (Edit, każdy wpis MultiEdit), `content` (Write), `new_source` (NotebookEdit) — zapisany tekst, nie różnica |
+| `files` | edytowane pliki | różne ścieżki edytowane danego (lokalnego) dnia; ten sam plik w dwa dni liczy się dwa razy |
+| `sessions` | sesje z efektem | sesje z co najmniej jedną edycją albo commitem; liczone przy pierwszej zmianie |
+
+**Ograniczenia** (`work.limits()`, pokazywane na stronie): liczy się tylko praca widoczna w transkryptach Claude
+Code (praca ręczna i poza Claude nie wchodzi); duże i małe zadanie liczą się tak samo; linie to zapisany tekst,
+nie jakość; nieudany commit albo nieudana edycja też się liczą (wynik narzędzia nie jest sprawdzany); wynik przy
+mniej niż `FEW_UNITS` = 5 jednostkach w części porównania jest oznaczony jako niepewny.
+
+**API** — `GET /api/work` z filtrami okresu, projektu i modelu oraz opcjonalnym `split=RRRR-MM-DD` (inna data
+albo nieznany parametr → 400). Odpowiedź (cache na filtr i `split` do `reload()`):
+
+```
+{"measures": [{"key", "name", "unit", "definition"}], "limits", "few_units",
+ "totals": {miara: n}, "weighted", "per_unit": {miara: tokeny ważone na jednostkę | null},
+ "per_mtok": {miara: jednostki na 1M tokenów ważonych | null},
+ "series": {"kind", "keys", "labels", "weighted": [...], "work": {miara: [...]}, "per_unit": {miara: [...]}},
+ "compare": {"split", "auto", "outside", "weighted_per_day": zmiana %,
+             "before"/"after": {"from", "to", "days", "active_days", "calls", "weighted", "weighted_per_day",
+                                "work", "work_per_day", "per_unit", "per_mtok", "uncertain"},
+             "change": {miara: {"work_per_day": %, "per_unit": %}}} | null,
+ "filters", "empty"}
+```
+
+Oś serii jest ta sama co w Przeglądzie (`Axis`: dni albo tygodnie). Okres porównania: od `from` (albo początku
+danych) do `to` (albo dziś); bez `split` dzielony na połowy (druga o dzień dłuższa przy nieparzystej liczbie dni),
+`auto: true`. „Przed” to dni < `split`, „po” — od `split`. Średnie dzienne liczone na dni kalendarzowe części
+(`active_days` dla informacji); tokeny części to wszystkie wywołania części, także bez efektu. `outside: true`, gdy
+`split` leży poza okresem (jedna część pusta). Odpowiedź nie zawiera ścieżek plików ani treści poleceń, więc
+`--private` niczego nie musi ukrywać. `/api/overview` ma pole `work: {tasks, per_task}` (karta „Tokeny na zadanie”
+w Przeglądzie z odnośnikiem do Efektywności).
+
+**Widok Efektywność** (`#/work`, w menu po Nawykach): przełącznik miary (`?m=commits|lines|files|sessions`,
+domyślnie zadania) z „?” definicji; karty: tokeny na jednostkę, wykonana praca, praca na 1M tokenów, tokeny
+ważone; panel **Przed / po** — pole daty zmiany (zapisane w `localStorage` pod `ctr-work-split` i w hashu jako
+`split`), przycisk „Połowa okresu” (kasuje datę), dwie karty „Przed” / „Po” (zakres, dni, praca i praca dziennie,
+tokeny na jednostkę, tokeny dziennie; po stronie „Po” plakietki zmiany: praca dziennie — wzrost zielony,
+tokeny na jednostkę — spadek zielony, ±5% szare) i werdykt jednym zdaniem; wykres **Praca i tokeny w czasie**
+(słupki pracy + linia tokenów na prawej osi, `Charts.stacked` z `opts.line`); wykres **Tokeny na jednostkę
+w czasie** (niżej = lepiej); na obu przerywana pionowa kreska daty podziału (`opts.marker`, przy osi tygodniowej
+przed tygodniem, w którym wypada data); tabela **Wszystkie miary** (przed, po, zmiana dziennie, tokeny na
+jednostkę przed / po / zmiana; klik w wiersz zmienia miarę; „*” = niepewne) i ograniczenia.
+
+**Sprawdzenie liczby commitów** (2026-11-21, ostatnie 7 dni): `/api/work?from=2026-11-15` → 21 commitów;
+ręcznie (skrypt po surowych `.jsonl`: `tool_use` Bash z „git commit”, bez `--amend`, unikalne id) — 22, z czego
+jedno trafienie to polecenie `grep "git commit"` (nie commit), więc zgodnie 21. Czas `/api/work` dla całej
+historii ~1,5 s ponad gotowe `aggregate()` filtra.
+
 ## Strona
 
 Pliki w `token_report/assets/dashboard/` (wszystkie na białej liście `ASSET_TYPES`, bez CDN i bibliotek):
@@ -365,9 +425,9 @@ Pliki w `token_report/assets/dashboard/` (wszystkie na białej liście `ASSET_TY
 | `dashboard.css` | motywy, układ, karty, panele, tabele, statusy, wykresy, stany (ładowanie, błąd, brak danych) |
 | `charts.js` | `window.Charts` — własne wykresy SVG i wspólny tooltip |
 | `dashboard.js` | `window.Dash` — słownik pl/en, routing, filtry, API, tabele, karty, zaślepki widoków |
-| `views.js` | widoki (Przegląd, Nawyki, Cache, Kontekst, Narzędzia, Modele i projekty, Sesje, sesja); dopisuje swoje teksty do `Dash.i18n`; ładowany po `dashboard.js` |
+| `views.js` | widoki (Przegląd, Nawyki, Efektywność, Cache, Kontekst, Narzędzia, Modele i projekty, Sesje, sesja); dopisuje swoje teksty do `Dash.i18n`; ładowany po `dashboard.js` |
 
-**Układ.** Pasek boczny z widokami: Przegląd, Nawyki, Cache, Kontekst, Narzędzia, Modele i projekty, Sesje,
+**Układ.** Pasek boczny z widokami: Przegląd, Nawyki, Efektywność, Cache, Kontekst, Narzędzia, Modele i projekty, Sesje,
 Trend; na dole tryb prywatny (gdy `--private`), czas wczytania, liczba wywołań i zakres (`--days`), wersja.
 Górny pasek: tytuł widoku, okres (7 dni / 30 dni / wszystko / własny zakres z dwoma polami daty), projekt,
 model (listy z `/api/meta`), „Odśwież” (`POST /api/reload`, potem nowe `meta` i ponowne pobranie widoku)
@@ -406,6 +466,8 @@ wartości, `opts.empty` to tekst przy braku danych):
 |---|---|
 | `Charts.stacked(el, {labels, series: [{name, values, color?}]}, opts)` | słupki skumulowane w czasie; tooltip z wartościami serii i sumą, legenda z sumami (klik ukrywa serię), `opts.label(i)` / `opts.title(i)` / `opts.onClick(i)` |
 | `Charts.line(el, {labels, series}, opts)` | linie (`null` = przerwa), `opts.area`, `opts.yMax`, `opts.bands [{from, to, color}]` (np. pasy progów), prowadnica i tooltip |
+| `opts.marker {index, label}` (stacked, line) | przerywana pionowa kreska przed kolumną `index` z podpisem (data podziału w Efektywności) |
+| `opts.line {name, values, color?, fmt?}` (stacked) | linia na słupkach z własną prawą osią; w tooltipie i legendzie (klik ukrywa); `opts.totalLabel: false` usuwa sumę z tooltipu |
 | `Charts.bars(el, [{label, value, color?, sub?}], opts)` | poziomy ranking (wiersze HTML), `opts.onClick(item)` — klik / Enter, `opts.limit`, `opts.tip(item)` |
 | `Charts.donut(el, [{label, value, color?}], opts)` | donut z legendą i %, `opts.total` (np. 100 — reszta pierścienia pusta), `opts.center {value, label}`, `opts.size` |
 | `Charts.spark(el, values, opts)` | sparkline; z `opts.labels` tooltip punktu |
@@ -426,7 +488,7 @@ Nawyki, Sesje) prowadzą na `#/session/<id>` z zachowaniem filtrów — funkcja 
 
 | widok | co pokazuje | dane |
 |---|---|---|
-| Przegląd | karty (tokeny ważone ze sparkline, trafienie cache, wywołania, sesje + subagenci, prośby, tokeny surowe, aktywne dni); „Najważniejsze sygnały” — do 3 obszarów z karty nawyków (`do_first`: status, koszt w % zużycia, pierwsze działanie, wynik ogólny, link do Nawyków); zużycie w czasie (słupki skumulowane wg 5 rodzajów tokenów); ranking czynności (10); donut sesja główna / subagenci ze średnim kontekstem | `/api/overview`, `/api/habits` |
+| Przegląd | karty (tokeny ważone ze sparkline, trafienie cache, wywołania, sesje + subagenci, prośby, tokeny na zadanie z odnośnikiem do Efektywności, tokeny surowe, aktywne dni); „Najważniejsze sygnały” — do 3 obszarów z karty nawyków (`do_first`: status, koszt w % zużycia, pierwsze działanie, wynik ogólny, link do Nawyków); zużycie w czasie (słupki skumulowane wg 5 rodzajów tokenów); ranking czynności (10); donut sesja główna / subagenci ze średnim kontekstem | `/api/overview`, `/api/habits` |
 | Cache | karty: trafienie cache, przebudowy (w ilu sesjach), nadmiar przez przebudowy (% i tokeny), ponowne odczyty plików, stały narzut; donut składu kontekstu (odczyt / zapis 5 min / zapis 1 h / wejście); donut TTL sesji (5 min / 1 h / mieszany); przebudowy wg przyczyny (liczba + nadmiar) i wg przerwy; tabela najdroższych przebudów (czas, sesja, projekt, gdzie, kontekst, przerwa, przyczyna, nadmiar); top 10 ponownie czytanych plików; notka o stałym narzucie | `/api/cache` |
 | Kontekst | karty: udział kubełków ≥ 200k, udział czytania rozmowy (`Σ reading / Σ weighted`), wzrost kosztu wywołania (`ctx_growth`), długie rozmowy (≥ 150k) i ile bez `/compact`; słupki kubełków z podziałem czytanie / reszta; średni koszt wywołania na kubełek; tabela kubełków (z oznaczeniem „mało danych” poniżej `few_calls`); tabela rozmów z długim kontekstem (sesja, projekt, temat — kolumna znika przy `--private`, maks. kontekst, długie wywołania, ich koszt, `/compact` albo ostrzeżenie „bez /compact”) | `/api/context` |
 | Narzędzia | karty: użycia, tokeny wyników, koszt wyników (% zużycia), szum Bash (%), nieużywane skille; donut udziałów narzędzi (6 największych + „pozostałe”); 10 najdroższych wyników wg `result_cost`; sortowalna tabela wszystkich narzędzi (15 wierszy + „Pokaż wszystkie”); największe pojedyncze wyniki (10 + „Pokaż wszystkie”); szum z Bash (rodziny poleceń, porada `advice()`, największe polecenie, notka); skille używane i nieużywane (po 15) z notką | `/api/tools` |
@@ -494,9 +556,11 @@ także ikona w `P` i klucz w `NAV` (`dashboard.js`). Odnośnik z zachowaniem fil
   `iter_tool_results()` i `result_weight()`.
 - `token_report/dashboard/trends.py` — trend nawyków (`split_weeks()`, `card_of()`, `WeekCard`,
   `compare_windows()`, `change()`, `trends_json()`).
+- `token_report/work.py` — miary pracy (`MEASURES`, `call_work()`, `count_commits()`, `work_units()`,
+  `totals()`, `per_unit()`, `per_mtok()`, `change_pct()`, `limits()`); JSON w `api.work_json()`.
 - `token_report/habits.py` — karta nawyków (`Habit`, `habits()`, `habit_score()`, `habits_json()`);
   progi „źle” i zdania porad z `tips.py`.
 - `token_report/assets/dashboard/` — pliki strony (`index.html`, `dashboard.css`, `charts.js`, `dashboard.js`, `views.js`; sekcje „Strona” i „Widoki”); w `pyproject.toml` objęte
   `package-data` (`assets/dashboard/*`), a pakiet `token_report.dashboard` jest na liście `packages`.
 - Testy: `tests/test_dashboard_server.py`, `tests/test_dashboard_api.py`, `tests/test_tools_usage.py`,
-  `tests/test_habits.py`, `tests/test_trends.py`.
+  `tests/test_habits.py`, `tests/test_trends.py`, `tests/test_work.py`.

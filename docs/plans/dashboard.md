@@ -14,7 +14,7 @@
 | 8 | Sesje: lista i drill-down z osią czasu jednej sesji | DONE |
 | 9 | Trend poprawy: wskaźniki nawyków tydzień po tygodniu | DONE |
 | 10 | Wykresy w czasie w każdej zakładce | DONE |
-| 11 | Efektywność: ile pracy za tokeny, w czasie i przed/po zmianie | TODO |
+| 11 | Efektywność: ile pracy za tokeny, w czasie i przed/po zmianie | DONE |
 | 12 | README i dokumentacja dashboardu | TODO |
 | 13 | Weryfikacja końcowa | TODO |
 
