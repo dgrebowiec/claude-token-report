@@ -7,7 +7,7 @@
 | 1 | Polecenie `dashboard`: lokalny serwer i otwarcie przeglądarki | DONE |
 | 2 | JSON API z filtrami (okres, projekt, model) na istniejących obliczeniach | DONE |
 | 3 | Statystyki użycia narzędzi | DONE |
-| 4 | Karta oceny nawyków (logika: dobrze / do poprawy / źle, koszt, co zrobić) | TODO |
+| 4 | Karta oceny nawyków (logika: dobrze / do poprawy / źle, koszt, co zrobić) | DONE |
 | 5 | Strona dashboardu: układ, nawigacja, filtry, własne wykresy SVG | TODO |
 | 6 | Widoki eksploracji: przegląd, cache, kontekst, narzędzia, modele i projekty | TODO |
 | 7 | Widok nawyków: karta oceny na stronie | TODO |
@@ -465,5 +465,8 @@ Plan jest skończony, gdy:
 
 - 2026-11-21 (krok 2): serwer sprawdza nagłówek `Host` (tylko `127.0.0.1:<port>` / `localhost:<port>`,
   inaczej 403) — ochrona przed DNS rebinding, dopełnia założenie „tylko localhost”.
+- 2026-11-21 (krok 4): mapa projektu ocenia „źle” tylko za CLAUDE.md > 200 linii; rzeczy szukane
+  w kilku rozmowach i duży plik to „do poprawy”, bo porada w `tips.py` sama jest warunkowa („jeśli naprawdę
+  ich brakuje”) i nie ma progu liczbowego.
 
 ## Otwarte pytania

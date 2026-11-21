@@ -28,6 +28,84 @@ NOISE_PCT = 1  # weighted percent of usage in long unlimited shell results
 UNUSED_SKILLS_MIN, UNUSED_SKILL_SHARE = 5, 0.5  # skills listed / share of them never used
 
 
+# --------------------------------------------------------------------------- shared advice
+# sentences used both by tips() and by the habit card (habits.py), so the two never drift apart
+
+def action_long_context() -> str:
+    return L("Nowe, niezwiązane zadanie zaczynaj od /clear, a długą pracę skracaj przez /compact.",
+             "Start unrelated tasks with /clear and shorten long work with /compact.")
+
+
+def action_cache() -> str:
+    return L("Przed dłuższą przerwą dokończ wątek, a po powrocie do starej rozmowy rozważ "
+             "/compact albo /clear.",
+             "Finish the thread before a long break, and consider /compact or /clear when you "
+             "return to an old conversation.")
+
+
+def action_explore() -> str:
+    return L("Wskazuj w prośbie konkretne pliki lub funkcje, opisz strukturę projektu w "
+             "CLAUDE.md, a szerokie przeszukiwanie zlecaj subagentowi (np. „użyj subagenta, "
+             "żeby znalazł…”).",
+             "Name concrete files or functions in your request, describe the project layout in "
+             "CLAUDE.md, and hand broad searches to a subagent (e.g. \"use a subagent to find…\").")
+
+
+def subagent_note() -> str:
+    return L("Jego robocze odczyty nie trafiają do głównej rozmowy, wraca tylko wynik.",
+             "Its working reads stay out of the main conversation; only the result comes back.")
+
+
+def action_output() -> str:
+    return L("Niższy poziom effort albo prośba o zwięzłe odpowiedzi to zmniejszy.",
+             "A lower effort level or asking for concise answers reduces it.")
+
+
+def action_model() -> str:
+    return L("Tańszy model (np. Sonnet) obciąża limit kilka razy słabiej, więc do prostych zadań "
+             "warto go wybrać przez /model.",
+             "A cheaper model (e.g. Sonnet) uses the limit several times slower, so pick it via "
+             "/model for simple tasks.")
+
+
+def action_bash_rule() -> str:
+    return L("Regułę „ogranicz wyjście poleceń” możesz wpisać do CLAUDE.md albo skilla.",
+             "You can put a rule 'limit command output' in CLAUDE.md or a skill.")
+
+
+def action_unused_skills() -> str:
+    return L("Usuń lub wyłącz te, których nie potrzebujesz (w projekcie albo w ~/.claude/skills).",
+             "Remove or disable the ones you don't need (in the project or in ~/.claude/skills).")
+
+
+def action_named_skill(skill: str) -> str:
+    short = skill.split(":")[-1]
+    return L(f"Jeśli pasował, poproś o niego wprost (/{short}) albo popraw jego opis, żeby Claude "
+             f"go rozpoznawał.",
+             f"If it fitted, ask for it explicitly (/{short}) or improve its description so "
+             f"Claude recognises it.")
+
+
+def action_project_map() -> str:
+    """without the final punctuation: tips() goes on after it"""
+    return L("Jeśli naprawdę ich brakuje, krótka mapa projektu oszczędzi to szukanie",
+             "If they really are missing, a short project map saves that search")
+
+
+def action_large_file() -> str:
+    return L("Tak duży plik Claude czyta kawałkami, szukając właściwego miejsca; podział na "
+             "mniejsze pliki albo opis jego części w CLAUDE.md skraca te poszukiwania.",
+             "Claude reads a file this big in pieces, looking for the right place; splitting it "
+             "or describing its parts in CLAUDE.md shortens that search.")
+
+
+def action_long_instructions() -> str:
+    return L("Wskazówki dla jednej części kodu przenieś do .claude/rules/ z polem paths:, a "
+             "procedury do skilli.",
+             "Move guidance for one part of the code to .claude/rules/ with a paths: field, and "
+             "procedures to skills.")
+
+
 def tips(stats: Stats, ctx: Optional["ReportContext"] = None) -> List[str]:
     """ctx says which sections the report shows: a tip about a hidden one ends with the flag"""
     def hint(section: str, flag: str) -> str:
@@ -44,35 +122,28 @@ def tips(stats: Stats, ctx: Optional["ReportContext"] = None) -> List[str]:
         out.append(L(
             f"Długie rozmowy: wywołania przy kontekście powyżej 200k to {long_ctx:.0f}% "
             f"zużycia, a każde takie wywołanie obciąża limit mocniej niż przy krótkiej rozmowie"
-            f"{ratio}. Nowe, niezwiązane zadanie zaczynaj od /clear, a długą pracę skracaj "
-            f"przez /compact.{hint('cache', '--cache')}",
+            f"{ratio}. {action_long_context()}{hint('cache', '--cache')}",
             f"Long conversations: calls with more than 200k of context are {long_ctx:.0f}% "
             f"of usage, and each of them weighs more than a call in a short conversation"
-            f"{ratio}. Start unrelated tasks with /clear and shorten long work with /compact.{hint('cache', '--cache')}"))
+            f"{ratio}. {action_long_context()}{hint('cache', '--cache')}"))
 
     rb = stats.rebuilds
     if rb.count and pct(rb.waste, total) > REBUILD_WASTE_PCT:
         out.append(L(
             f"Wygasły cache: {rb.count} razy cała rozmowa była zapisywana od nowa (zwykle po "
             f"przerwie dłuższej niż czas życia cache: 5 minut lub godzina). To {pct(rb.waste, total):.0f}% zużycia, którego "
-            f"dało się uniknąć. Przed dłuższą przerwą dokończ wątek, a po powrocie do starej "
-            f"rozmowy rozważ /compact albo /clear.{hint('cache', '--cache')}",
+            f"dało się uniknąć. {action_cache()}{hint('cache', '--cache')}",
             f"Expired cache: {rb.count} times the whole conversation was written again (usually "
             f"after a break of more than the cache lifetime: 5 minutes or an hour). That is {pct(rb.waste, total):.0f}% of "
-            f"usage that could have been avoided. Finish the thread before a long break, and "
-            f"consider /compact or /clear when you return to an old conversation.{hint('cache', '--cache')}"))
+            f"usage that could have been avoided. {action_cache()}{hint('cache', '--cache')}"))
 
     explore = sum(stats.by_activity[k].weighted for k in EXPLORE_KEYS if k in stats.by_activity)
     if pct(explore, total) > EXPLORE_PCT:
         out.append(L(
-            f"Szukanie i czytanie kodu to {pct(explore, total):.0f}% zużycia. Wskazuj w prośbie "
-            f"konkretne pliki lub funkcje, opisz strukturę projektu w CLAUDE.md, a szerokie "
-            f"przeszukiwanie zlecaj subagentowi (np. „użyj subagenta, żeby znalazł…”). Jego "
-            f"robocze odczyty nie trafiają do głównej rozmowy, wraca tylko wynik.",
-            f"Searching and reading code is {pct(explore, total):.0f}% of usage. Name concrete "
-            f"files or functions in your request, describe the project layout in CLAUDE.md, "
-            f"and hand broad searches to a subagent (e.g. \"use a subagent to find…\"). Its "
-            f"working reads stay out of the main conversation; only the result comes back."))
+            f"Szukanie i czytanie kodu to {pct(explore, total):.0f}% zużycia. "
+            f"{action_explore()} {subagent_note()}",
+            f"Searching and reading code is {pct(explore, total):.0f}% of usage. "
+            f"{action_explore()} {subagent_note()}"))
 
     out.extend(_hotspot_tips(stats, compact=ctx is not None and not ctx.has("map")))
     out.extend(_waste_tips(stats, total, hint))
@@ -88,22 +159,18 @@ def tips(stats: Stats, ctx: Optional["ReportContext"] = None) -> List[str]:
     output_share = pct(stats.weighted_by_type["output"], total)
     if output_share > OUTPUT_PCT:
         out.append(L(
-            f"Odpowiedzi modelu (tekst, kod, myślenie) to {output_share:.0f}% zużycia. Niższy "
-            f"poziom effort albo prośba o zwięzłe odpowiedzi to zmniejszy.",
-            f"Model output (text, code, thinking) is {output_share:.0f}% of usage. A lower effort "
-            f"level or asking for concise answers reduces it."))
+            f"Odpowiedzi modelu (tekst, kod, myślenie) to {output_share:.0f}% zużycia. "
+            f"{action_output()}",
+            f"Model output (text, code, thinking) is {output_share:.0f}% of usage. "
+            f"{action_output()}"))
 
     if stats.by_model:
         top_model, top = max(stats.by_model.items(), key=lambda kv: kv[1].weighted)
         share = pct(top.weighted, total)
         if model_weight(top_model) >= EXPENSIVE_MODEL_WEIGHT and share > TOP_MODEL_PCT:
             out.append(L(
-                f"{share:.0f}% zużycia to {top_model}. Tańszy model (np. Sonnet) "
-                f"obciąża limit kilka razy słabiej, więc do prostych zadań warto go wybrać "
-                f"przez /model.",
-                f"{share:.0f}% of usage is {top_model}. A cheaper model (e.g. "
-                f"Sonnet) uses the limit several times slower, so pick it via /model for simple "
-                f"tasks."))
+                f"{share:.0f}% zużycia to {top_model}. {action_model()}",
+                f"{share:.0f}% of usage is {top_model}. {action_model()}"))
 
     if not out:
         out.append(L("Nic nie odstaje — rozkład zużycia wygląda zdrowo.",
@@ -120,11 +187,11 @@ def _hotspot_tips(stats: Stats, compact: bool = False) -> List[str]:
             examples = ", ".join(f"{os.path.basename(i.name)} ({i.uses}×)" for i, _ in found[:3])
             out.append(L(
                 f"Claude w kilku rozmowach szukał tych samych rzeczy, np. {examples}, a raport "
-                f"nie znalazł ich w CLAUDE.md. Jeśli naprawdę ich brakuje, krótka mapa projektu "
-                f"oszczędzi to szukanie. Szczegóły i szkic: --project-map.",
+                f"nie znalazł ich w CLAUDE.md. {action_project_map()}. Szczegóły i szkic: "
+                f"--project-map.",
                 f"Claude looked up the same things in several conversations, e.g. {examples}, "
-                f"and the report did not find them in CLAUDE.md. If they really are missing, a "
-                f"short project map saves that search. Details and a draft: --project-map."))
+                f"and the report did not find them in CLAUDE.md. {action_project_map()}. "
+                f"Details and a draft: --project-map."))
         stats_projects = []
     else:
         stats_projects = stats.hotspots[:HOTSPOT_TIP_PROJECTS]
@@ -140,11 +207,11 @@ def _hotspot_tips(stats: Stats, compact: bool = False) -> List[str]:
                  else L("projekt nie ma CLAUDE.md (/init)", "the project has no CLAUDE.md (/init)"))
         out.append(L(
             f"{name}: Claude w kilku rozmowach szukał tych samych rzeczy, np. {examples}, a "
-            f"{where}. Jeśli naprawdę ich brakuje, krótka mapa projektu oszczędzi to szukanie — "
-            f"szkic i ograniczenia sprawdzania są w sekcji MAPA PROJEKTU.",
+            f"{where}. {action_project_map()} — szkic i ograniczenia sprawdzania są w sekcji "
+            f"MAPA PROJEKTU.",
             f"{name}: Claude looked up the same things in several conversations, e.g. "
-            f"{examples}, and {where}. If they really are missing, a short project map saves "
-            f"that search — the PROJECT MAP section has a draft and the limits of the check."))
+            f"{examples}, and {where}. {action_project_map()} — the PROJECT MAP section has a "
+            f"draft and the limits of the check."))
 
     large = [(i, p) for p in stats.hotspots for i in p.files if (i.lines or 0) >= LARGE_FILE]
     if large:
@@ -152,21 +219,17 @@ def _hotspot_tips(stats: Stats, compact: bool = False) -> List[str]:
         name = f"{os.path.basename(item.name)} ({os.path.basename(project.root)})"
         out.append(L(
             f"{name} ma {item.lines} linii i był czytany {item.uses} razy w {item.sessions} "
-            f"rozmowach. Tak duży plik Claude czyta kawałkami, szukając właściwego miejsca; "
-            f"podział na mniejsze pliki albo opis jego części w CLAUDE.md skraca te poszukiwania.",
+            f"rozmowach. {action_large_file()}",
             f"{name} has {item.lines} lines and was read {item.uses} times in {item.sessions} "
-            f"conversations. Claude reads a file this big in pieces, looking for the right "
-            f"place; splitting it or describing its parts in CLAUDE.md shortens that search."))
+            f"conversations. {action_large_file()}"))
 
     for project in stats.hotspots:
         for f in project.long_instructions():
             out.append(L(
                 f"{f.name} w {home_relative(project.root)} ma {f.lines} linii, a ładuje się w "
-                f"każdej rozmowie (zalecane < {LONG_INSTRUCTIONS}). Wskazówki dla jednej części "
-                f"kodu przenieś do .claude/rules/ z polem paths:, a procedury do skilli.",
+                f"każdej rozmowie (zalecane < {LONG_INSTRUCTIONS}). {action_long_instructions()}",
                 f"{f.name} in {home_relative(project.root)} has {f.lines} lines and loads in "
-                f"every conversation (advised < {LONG_INSTRUCTIONS}). Move guidance for one part "
-                f"of the code to .claude/rules/ with a paths: field, and procedures to skills."))
+                f"every conversation (advised < {LONG_INSTRUCTIONS}). {action_long_instructions()}"))
     return out
 
 
@@ -179,12 +242,11 @@ def _waste_tips(stats: Stats, total: float, hint) -> List[str]:
             f"Długie wyniki poleceń Bash bez ograniczenia to {pct(w.noisy_weighted, total):.1f}% "
             f"zużycia (ok. {w.noisy_tokens // 1000}k tokenów, czytane ponownie przy każdym "
             f"kolejnym wywołaniu). Najwięcej: {top.name} ({top.unlimited}×) — {advice(top.name)}. "
-            f"Regułę „ogranicz wyjście poleceń” możesz wpisać do CLAUDE.md albo skilla."
-            f"{hint('bash', '--bash')}",
+            f"{action_bash_rule()}{hint('bash', '--bash')}",
             f"Long Bash results with no limit are {pct(w.noisy_weighted, total):.1f}% of usage "
             f"(about {w.noisy_tokens // 1000}k tokens, re-read on every following call). The "
-            f"biggest: {top.name} ({top.unlimited}×) — {advice(top.name)}. You can put a rule "
-            f"'limit command output' in CLAUDE.md or a skill.{hint('bash', '--bash')}"))
+            f"biggest: {top.name} ({top.unlimited}×) — {advice(top.name)}. "
+            f"{action_bash_rule()}{hint('bash', '--bash')}"))
 
     sk = w.skills
     unused = sk.unused()
@@ -193,20 +255,16 @@ def _waste_tips(stats: Stats, total: float, hint) -> List[str]:
         out.append(L(
             f"{len(unused)} z {len(sk.available)} skilli nie zostało ani razu użytych, a ich "
             f"opisy (ok. {sk.unused_tokens() // 1000 or 1}k tokenów) trafiają do każdej rozmowy. "
-            f"Usuń lub wyłącz te, których nie potrzebujesz (w projekcie albo w ~/.claude/skills)."
-            f"{hint('skills', '--skills')}",
+            f"{action_unused_skills()}{hint('skills', '--skills')}",
             f"{len(unused)} of {len(sk.available)} skills were never used, and their descriptions "
             f"(about {sk.unused_tokens() // 1000 or 1}k tokens) go into every conversation. "
-            f"Remove or disable the ones you don't need (in the project or in ~/.claude/skills)."
-            f"{hint('skills', '--skills')}"))
+            f"{action_unused_skills()}{hint('skills', '--skills')}"))
     named = [r for r in unused if r.named_in]
     if named:
         top = max(named, key=lambda r: r.named_in)
         out.append(L(
             f"Skill „{top.name}” był wspomniany w {top.named_in} rozmowach (w prośbie, poleceniu "
-            f"lub przez typ pliku), a nie został wywołany. Jeśli pasował, poproś o niego wprost "
-            f"(/{top.name.split(':')[-1]}) albo popraw jego opis, żeby Claude go rozpoznawał.",
+            f"lub przez typ pliku), a nie został wywołany. {action_named_skill(top.name)}",
             f"The skill '{top.name}' was named in {top.named_in} conversations (in a request, a "
-            f"command or by file type) and was not invoked. If it fitted, ask for it explicitly "
-            f"(/{top.name.split(':')[-1]}) or improve its description so Claude recognises it."))
+            f"command or by file type) and was not invoked. {action_named_skill(top.name)}"))
     return out

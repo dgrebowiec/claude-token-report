@@ -14,6 +14,7 @@ from typing import Any, Callable, Dict, List, Mapping, NamedTuple, Optional, Seq
 from .. import __version__
 from ..classify import activity_name
 from ..formatting import pct, side_name
+from ..habits import Habit, habits, habits_json as _card_json
 from ..i18n import L, get_lang
 from ..naming import Namer
 from ..periods import midnight
@@ -94,6 +95,7 @@ class DataStore:
             self.loaded_at = datetime.datetime.now().astimezone()
             self._stats: Dict[Filters, Stats] = {}
             self._tools: Dict[Filters, Tuple[List[ToolRow], List[TopResult]]] = {}
+            self._habits: Dict[Filters, List[Habit]] = {}
             self.models = collections.Counter(c.model for c in calls)
             self.projects = collections.Counter(project_of[c.session_key] for c in calls)
 
@@ -169,6 +171,21 @@ class DataStore:
             if out is None:
                 out = (tool_usage(calls, self.namer), top_results(calls, TOP_RESULTS, self.namer))
                 self._tools[f] = out
+            return out
+
+    def habits(self, f: Filters) -> List[Habit]:
+        """the habit card of the filtered calls, cached like stats()"""
+        stats = self.stats(f)
+        with self._lock:
+            cached = self._habits.get(f)
+            if cached is not None:
+                return cached
+        calls = self.select(f)
+        with self._lock:  # the Namer is shared and not thread-safe
+            out = self._habits.get(f)
+            if out is None:
+                out = habits(stats, calls, self.sessions, self.namer)
+                self._habits[f] = out
             return out
 
     # ------------------------------------------------------------------ endpoints
@@ -343,10 +360,15 @@ def tools_json(stats: Stats, store: DataStore, f: Optional[Filters] = None) -> D
     }
 
 
+def habits_json(stats: Stats, store: DataStore, f: Optional[Filters] = None) -> Dict[str, Any]:
+    return _card_json(store.habits(f or Filters()), stats.weighted)
+
+
 _ENDPOINTS: Dict[str, Callable[[Stats, DataStore, Filters], Dict[str, Any]]] = {
     "overview": overview_json,
     "cache": cache_json,
     "context": context_json,
     "tools": tools_json,
+    "habits": habits_json,
 }
 ENDPOINTS: Tuple[str, ...] = tuple(_ENDPOINTS)

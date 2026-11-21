@@ -10,6 +10,7 @@ from tests.test_end_to_end import _assistant, _usage, _user, _write_jsonl, make_
 from token_report import i18n
 from token_report.dashboard import api
 from token_report.dashboard import server as dash
+from token_report.habits import AREA_KEYS
 from token_report.naming import Namer
 from token_report.stats import aggregate
 from token_report.transcripts import load
@@ -17,7 +18,7 @@ from token_report.transcripts import load
 OTHER_PROJECT = "-home-user-secretapp"
 OTHER_SESSION = "22222222-aaaa-bbbb-cccc-000000000000"
 OTHER_CWD = "/home/user/secretapp"
-GET_ENDPOINTS = ("meta", "overview", "cache", "context", "tools")
+GET_ENDPOINTS = ("meta", "overview", "cache", "context", "tools", "habits")
 
 
 def make_two_projects(root):
@@ -132,6 +133,16 @@ class ApiTest(_ServerCase):
         self.assertEqual(data["tools"][0]["uses"], 2)
         self.get_json("/api/tools?sort=x", status=400)
 
+    def test_habits(self):
+        data = self.get_json("/api/habits")
+        self.assertEqual([h["key"] for h in data["habits"]], list(AREA_KEYS))
+        # 9 calls are fewer than FEW_CALLS: nothing is rated, nothing is called good
+        self.assertTrue(all(h["status"] == "na" for h in data["habits"]))
+        self.assertIsNone(data["score"])
+        self.assertEqual(data["do_first"], [])
+        self.assertEqual({s["key"]: s["count"] for s in data["statuses"]}["na"], len(AREA_KEYS))
+        self.get_json("/api/habits?model=gpt", status=400)
+
     def test_project_and_model_filters_narrow_data(self):
         data = self.get_json("/api/overview?project=" + OTHER_CWD.replace("/", "%2F"))
         self.assertEqual(data["summary"]["calls"], 2)
@@ -165,10 +176,12 @@ class ApiTest(_ServerCase):
         store = self.srv.store
         f = api.Filters(model="claude-opus-5")
         self.assertIs(store.stats(f), store.stats(f))
+        self.assertIs(store.habits(f), store.habits(f))
         resp, body = self.request("/api/reload", method="POST")
         self.assertEqual(resp.status, 200)
         self.assertEqual(json.loads(body)["n_calls"], 9)
         self.assertEqual(store._stats, {})
+        self.assertEqual(store._habits, {})
 
     def test_foreign_host_is_refused(self):
         resp, _ = self.request("/api/meta", headers={"Host": "evil.example:80"})

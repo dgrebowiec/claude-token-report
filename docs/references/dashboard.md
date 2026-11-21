@@ -55,6 +55,7 @@ nie odczyta danych z API).
 | `GET /api/cache?…` | trafienie cache, przebudowy, TTL, ponowne odczyty, stały narzut |
 | `GET /api/context?…` | zużycie wg długości kontekstu, długie rozmowy, wzrost kosztu |
 | `GET /api/tools?…` | użycie narzędzi i największe pojedyncze wyniki (sekcja „Narzędzia”) |
+| `GET /api/habits?…` | karta oceny nawyków i wynik ogólny (sekcja „Karta nawyków”) |
 | `POST /api/reload` | wczytuje transkrypty od nowa, zwraca to co `/api/meta` |
 
 ## API
@@ -68,10 +69,10 @@ w raportach; API niczego nie liczy po swojemu, tylko zamienia `Stats` na typy JS
 `project-1` oznacza ten sam projekt we wszystkich odpowiedziach. Wynik `aggregate()` (z `hotspots=True`)
 jest cache'owany w słowniku kluczowanym filtrami (`Filters`) aż do `POST /api/reload`. Dostęp z wątków
 serwera chroni `threading.RLock`; liczenie `aggregate()` i statystyk narzędzi (`DataStore.tools(f)`,
-osobny cache z tym samym kluczem) też odbywa się pod blokadą (współdzielony `Namer` nie jest bezpieczny
+i karty nawyków (`DataStore.habits(f)`) — osobne cache z tym samym kluczem — też odbywa się pod blokadą (współdzielony `Namer` nie jest bezpieczny
 wątkowo). Blokada jest re-entrant, bo builder endpointu działa pod nią i może wołać `tools()`.
 
-**Filtry** (query string endpointów `overview`, `cache`, `context`, `tools`; wszystkie opcjonalne, pusta wartość =
+**Filtry** (query string endpointów `overview`, `cache`, `context`, `tools`, `habits`; wszystkie opcjonalne, pusta wartość =
 brak filtra):
 
 | parametr | znaczenie |
@@ -148,6 +149,68 @@ domowego), wzorzec Grep/Glob ze ścieżką, polecenie, URL lub zapytanie — jed
 Przy `--private` z wejścia zostaje tylko zanonimizowana nazwa pliku (`file-N.ext`), nazwa skilla
 (`skill-N`) i typ subagenta; polecenia, wzorce, URL-e i opisy zadań są ukryte (`input: ""`, `hidden: true`).
 
+## Karta nawyków
+
+Kod: `token_report/habits.py` — `habits(stats, calls, sessions=None, namer=None, hotspots=True)` zwraca
+listę `Habit` w kolejności `AREA_KEYS`, `habit_score(habits)` → `HabitScore(score, counts, do_first)`,
+`habits_json(habits, total)`; endpoint `GET /api/habits?…` (filtry jak wyżej, wynik cache'owany w
+`DataStore.habits(f)`). `stats` to `aggregate()` tych samych wywołań. Ta sama funkcja liczy kartę dla jednej
+sesji (wywołania sesji) i dla tygodnia (`aggregate(..., hotspots=False)` i `habits(..., hotspots=False)`:
+obszary z `NEEDS_HOTSPOTS` — szum Bash, skille, mapa projektu — mają wtedy `na`).
+
+**Habit** (pola JSON): `key`, `title`, `status` (`good` / `warn` / `bad` / `na`) i `status_name`,
+`metric {value, unit}` (`unit`: `%`, `tokens`, `count`; `value: null` przy `na`), `thresholds {good, bad,
+unit, higher_is_better}`, `cost_weighted` i `cost_pct` (% tokenów ważonych w filtrze), `why` (dlaczego to
+ważne), `verdict` (co widać w danych; przy `na` — dlaczego brak oceny), `actions` (konkretne kroki),
+`evidence` (`{"view": "cache"|"context"|"tools"|"overview"}`, przy narzędziach też `"tool"`, albo
+`{"view": "session", "session": "<id>"}` — do 3 sesji).
+
+**Statusy.** `bad`, gdy metryka przekracza próg porady z `tips.py` (ten sam próg, przy którym raport pokazuje
+poradę; stałe importowane, nie kopiowane); `good` do progu „dobrze”; `warn` pomiędzy. Przy mniej niż
+`FEW_CALLS` (30) wywołaniach każdy obszar ma `na` („za mało danych”), tak samo gdy brak danych dla
+obszaru — nigdy `good`.
+
+| obszar (`key`) | metryka | dobrze / źle | koszt (`cost_weighted`) | działania |
+|---|---|---|---|---|
+| wygasły cache (`cache`) | `rebuilds.waste` w % zużycia | ≤ 1 / > 3 (`REBUILD_WASTE_PCT`) | `rebuilds.waste` | dokończ wątek przed przerwą, `/compact`/`/clear`; wg przyczyny o największym koszcie: nie zmieniaj `/model` w środku rozmowy, kompaktuj na końcu etapu, wróć przed 5 min |
+| długie rozmowy (`long_context`) | wywołania przy kontekście 200k+ w % | ≤ 10 / > 20 (`LONG_CTX_PCT`) | nadwyżka ponad próg „dobrze” | `/clear` przy nowym zadaniu, `/compact` z wskazówką (gdy są rozmowy 150k+ bez `/compact`) |
+| szum Bash (`bash_noise`) | `waste.noisy_weighted` w % | ≤ 0,3 / > 1 (`NOISE_PCT`) | `waste.noisy_weighted` | rada dla najdroższej rodziny poleceń (`waste.advice()`), reguła w CLAUDE.md |
+| wybór modelu (`model`) | % tokenów ważonych prostych czynności (`SIMPLE_ACTIVITIES`: czytanie, szukanie, git, operacje na plikach, czekanie, lista zadań) na modelu o wadze ≥ 0,8 | ≤ 50 / > 80 (`TOP_MODEL_PCT`) | o ile mniej ważyłyby te wywołania na `claude-sonnet-5` (część wywołania wg `call_activities`) | `/model` do prostych zadań, tańszy model subagentów (`model:` w definicji agenta) |
+| skille (`skills`) | % nieużywanych skilli z listy | ≤ 25 / ≥ 50 przy ≥ 5 skillach (`UNUSED_SKILL_SHARE`, `UNUSED_SKILLS_MIN`); skill wspomniany, a niewywołany → co najmniej `warn` | `overhead_weighted × tokeny opisów nieużywanych / overhead_tokens` | usuń/wyłącz nieużywane, poproś o skill wprost lub popraw jego opis |
+| mapa projektu i CLAUDE.md (`project_map`) | liczba rzeczy szukanych w kilku rozmowach, których nie ma w CLAUDE.md (2 główne projekty) | `good` bez takich rzeczy; `warn`, gdy są albo gdy często czytany plik ma ≥ 800 linii; `bad`, gdy plik instrukcji ma > 200 linii (`LONG_INSTRUCTIONS`) | 0 (nie da się policzyć) | mapa projektu (`--project-map`), `.claude/rules/` z `paths:`, podział dużego pliku |
+| ponowne odczyty (`rereads`) | % odczytów fragmentów już w rozmowie | ≤ 10 / > 20 (`REREAD_PCT`), ocena od 20 odczytów (`REREAD_MIN_READS`) | koszt wyników Read × udział powtórzeń | reguła w CLAUDE.md, Read z offset/limit |
+| szukanie i czytanie (`explore`) | `EXPLORE_KEYS` w % zużycia | ≤ 15 / > 25 (`EXPLORE_PCT`) | nadwyżka ponad próg „dobrze” | wskazuj pliki i funkcje, mapa w CLAUDE.md, subagent do szukania |
+| długość odpowiedzi (`output`) | tokeny ważone wyjścia w % | ≤ 20 / > 35 (`OUTPUT_PCT`) | nadwyżka ponad próg „dobrze” | niższy effort, zwięzłe odpowiedzi w CLAUDE.md |
+| stały narzut (`overhead`) | `overhead_tokens` (mediana kontekstu pierwszego wywołania) | ≤ 25k / > 50k tokenów | `overhead_weighted ×` część ponad 25k | wyłącz nieużywane MCP (`/mcp`), skróć CLAUDE.md |
+| duże wyniki narzędzi (`big_results`) | koszt wyników ≥ 5k tokenów (poza Bash) w % | ≤ 5 / > 15 | ich koszt wyniku (ponowne czytanie liczone do najbliższego `/compact`) | wg narzędzia: Read fragmentami, węższe zapytania MCP, krótkie podsumowanie subagenta, konkretne pytanie w WebFetch; `/compact` po pracy z dużymi wynikami |
+| subagenci do szukania (`subagents`) | % szukania i czytania wykonanego w subagentach (wyżej = lepiej) | ≥ 30 / < 10; `good`, gdy szukanie to < 10% zużycia | `(30% szukania − szukanie w subagentach) × 0,5` | „użyj subagenta Explore, żeby znalazł…” |
+
+**Założenia (nowe progi i szacunki).** Progi „dobrze” (`*_GOOD_*` w `habits.py`) i progi obszarów bez porady
+w `tips.py` (stały narzut, duże wyniki, subagenci) to założenia: mniej więcej 1/3–1/2 progu porady. Progi
+dużych wyników są wysoko, bo mimo liczenia do `/compact` ich koszt to górne oszacowanie (zakłada, że wynik zostaje w rozmowie do końca
+pliku albo do kompaktowania).
+Przy obszarach, gdzie udział jest tylko częściowo do uniknięcia (długie rozmowy, szukanie, odpowiedzi), koszt
+to nadwyżka ponad próg „dobrze” — ile dałoby zejście do niego; szczególnie przy szukaniu to raczej górna
+granica. `SUB_SAVING = 0,5` zakłada, że szukanie w subagencie kosztuje około połowy tego samego w głównej
+rozmowie.
+
+**Wynik ogólny** (`score`, 0–100): `good` = 100, `warn` = 50, `bad` = 0, średnia ważona kosztem: waga obszaru
+to `cost_weighted + max(0,1 × największy koszt, 1)`, więc obszar bez policzalnego kosztu też się liczy, ale
+drogi problem obniża wynik najbardziej. Obszary `na` się nie liczą; bez ocenionych obszarów `score: null`.
+
+**Zrób najpierw** (`do_first`, do 3): obszary `bad` i `warn` o największym `cost_weighted` (przy równym koszcie
+`bad` przed `warn`): `{key, title, status, cost_weighted, cost_pct, action}` (`action` = pierwsze działanie).
+
+Odpowiedź `/api/habits`: `score`, `statuses [{key, name, count}]` (kolejność `bad`, `warn`, `good`, `na`),
+`do_first`, `habits [...]`, `total_weighted`.
+
+**Teksty.** Zdania porad wspólne z raportem są funkcjami w `tips.py` (`action_cache()`, `action_long_context()`,
+`action_explore()`, `subagent_note()`, `action_model()`, `action_bash_rule()`, `action_unused_skills()`,
+`action_named_skill()`, `action_project_map()`, `action_large_file()`, `action_long_instructions()`,
+`action_output()`); `tips()` składa z nich te same teksty co wcześniej. Przy `--private` karta nie pokazuje
+nazwy rodziny poleceń Bash, nazwy skilli idą przez `Namer`, nazwy plików ponownych odczytów — przez `Namer`
+w `aggregate()`, a mapa projektu ma `na` (jak w raporcie).
+
 ## Układ plików
 
 - `token_report/cli.py` — `main()` przekazuje `dashboard …` do `token_report.dashboard.server.main()`,
@@ -159,6 +222,9 @@ Przy `--private` z wejścia zostaje tylko zanonimizowana nazwa pliku (`file-N.ex
   `ENDPOINTS`.
 - `token_report/tools_usage.py` — statystyki narzędzi (`ToolRow`, `TopResult`); wspólne z `waste.py`
   `iter_tool_results()` i `result_weight()`.
+- `token_report/habits.py` — karta nawyków (`Habit`, `habits()`, `habit_score()`, `habits_json()`);
+  progi „źle” i zdania porad z `tips.py`.
 - `token_report/assets/dashboard/` — pliki strony (`index.html`); w `pyproject.toml` objęte
   `package-data` (`assets/dashboard/*`), a pakiet `token_report.dashboard` jest na liście `packages`.
-- Testy: `tests/test_dashboard_server.py`, `tests/test_dashboard_api.py`, `tests/test_tools_usage.py`.
+- Testy: `tests/test_dashboard_server.py`, `tests/test_dashboard_api.py`, `tests/test_tools_usage.py`,
+  `tests/test_habits.py`.

@@ -66,3 +66,33 @@ Plan: [dashboard.md](dashboard.md)
   Grep, URL-e i opisy zadań też ukryte (mogą zawierać treść projektu).
 - **Pułapka:** koszt wyniku nie uwzględnia `/compact` — przy długich rozmowach to górne oszacowanie.
 - **Dalej:** krok 4 — karta oceny nawyków.
+
+## 2026-11-21 — Krok 4: Karta oceny nawyków — DONE
+
+- **Zrobiono:** `habits()` z 12 obszarami (cache, długie rozmowy, szum Bash, wybór modelu, skille, mapa
+  projektu / CLAUDE.md, ponowne odczyty, szukanie, długość odpowiedzi, stały narzut, duże wyniki narzędzi,
+  subagenci do szukania), `habit_score()` (0–100 ważone kosztem, „zrób najpierw” — 3 najdroższe `bad`/`warn`),
+  `habits_json()`, endpoint `GET /api/habits` z cache w `DataStore.habits(f)`.
+- **Zmienione pliki:** `token_report/habits.py` — nowy; `token_report/tips.py` — zdania porad wydzielone
+  do funkcji `action_*()` / `subagent_note()` (wspólne z kartą); `token_report/dashboard/api.py` —
+  `DataStore.habits()`, `habits_json`, wpis w `_ENDPOINTS`; `tests/test_habits.py` — 21 testów;
+  `tests/test_dashboard_api.py` — `test_habits`, `habits` w teście prywatności i cache;
+  `docs/references/dashboard.md` — sekcja „Karta nawyków”.
+- **Weryfikacja:** `python3 -m unittest` → 169 testów, OK (było 147). `tips()` przed i po refaktorze:
+  porównanie starego modułu (z `git show HEAD`) z nowym na prawdziwych danych — 92 porady (pl/en, z i bez
+  `--private`, 4 wycinki wywołań) + 14 z ukrytymi sekcjami i wariant `compact` mapy projektu: 0 różnic;
+  test `TipsTextTest` zamraża teksty. `/api/habits` na 30 dniach prawdziwych danych: `habits()` 0,17 s
+  (22 tys. wywołań), cała odpowiedź ~9 s, prawie w całości pierwsze `aggregate()` (potem z cache).
+- **Decyzje / odstępstwa od planu:** API: `habits(stats, calls, sessions=None, namer=None, hotspots=True)` —
+  `calls` potrzebne do wyboru modelu, subagentów i dużych wyników; `sessions` do liczenia ponownego czytania
+  dużego wyniku tylko do najbliższego `/compact`; przy `hotspots=False` obszary `NEEDS_HOTSPOTS` (szum Bash,
+  skille, mapa — wymagają `find_waste`/`find_hotspots`) mają `na`. Koszt obszarów „udziałowych” (długie
+  rozmowy, szukanie, odpowiedzi) = nadwyżka ponad próg „dobrze”. Skille: „źle” przy ≥ 50% nieużywanych
+  (reguła `tips.py` z `>=`). Duże wyniki liczone bez Bash (Bash ma własny obszar). `evidence` ma też
+  `{"view": "tools", "tool": "Bash"}`. Mapa projektu — patrz „Zmiany planu”.
+- **Lekcje / liczby:** na danych właściciela (30 dni) wynik 25: źle — cache 12%, model 90% prostych czynności
+  na Opus, skille 31/50 nieużywane, szukanie 45%; „zrób najpierw”: szukanie (29,5% nadwyżki), model (16,4%),
+  cache (12,1%). Nadwyżka przy szukaniu jest duża, choć subagenci robią 67% szukania — to górna granica;
+  gdyby dominowała zbyt często w „zrób najpierw”, warto ją przyciąć (np. liczyć tylko szukanie w głównej
+  rozmowie) — do oceny przy widoku w kroku 7.
+- **Dalej:** krok 5 — strona dashboardu.
