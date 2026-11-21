@@ -12,6 +12,7 @@ import threading
 from typing import Any, Callable, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 from .. import __version__
+from . import trends as _trends
 from ..classify import activity_name
 from ..formatting import pct, side_name
 from ..habits import Habit, habits, habits_json as _card_json
@@ -92,6 +93,7 @@ class DataStore:
         if self.days:
             start = midnight(datetime.date.today() - datetime.timedelta(days=self.days - 1))
         calls, sessions = load(self.root, start, None)
+        self.load_start = start.date() if start else None
         namer = Namer(self.private)
         # names are given in time order, so `project-1` is the same project on every filter
         project_of: Dict[SessionKey, str] = {}
@@ -113,6 +115,9 @@ class DataStore:
             self._habits: Dict[Filters, List[Habit]] = {}
             self._session_rows: Dict[Filters, List[Dict[str, Any]]] = {}
             self._session_json: Dict[SessionKey, Dict[str, Any]] = {}
+            self._trends: Dict[Filters, Dict[str, Any]] = {}
+            # cards of finished weeks survive a reload: their calls do not change any more
+            self._weeks: Dict[tuple, _trends.WeekCard] = getattr(self, "_weeks", {})
             self.models = collections.Counter(c.model for c in calls)
             self.projects = collections.Counter(project_of[c.session_key] for c in calls)
 
@@ -316,6 +321,49 @@ class DataStore:
             out = session_json(detail, calls, meta, self, stats, card)
             self._session_json[key] = out
             return out
+
+    # ------------------------------------------------------------------ trend
+
+    def trends(self, query: Mapping[str, Sequence[str]]) -> Dict[str, Any]:
+        """the JSON of /api/trends: the habit card of every week in the filters (see trends.py);
+        finished weeks are cached across reloads, the answer per filter set until reload()"""
+        f = self.parse_filters(query)
+        with self._lock:
+            cached = self._trends.get(f)
+            if cached is not None:
+                return cached
+        weeks = _trends.split_weeks(self.select(f))
+        this_week = datetime.date.today() - datetime.timedelta(days=datetime.date.today().weekday())
+        with self._lock:  # the Namer is shared and not thread-safe
+            cards = []
+            for monday, calls in weeks.items():
+                cards.append((monday, self._week_card(f, monday, calls, monday < this_week)))
+            windows = _trends.compare_windows(list(weeks))
+            earlier = recent = None
+            if windows:
+                earlier, recent = (_trends.card_of([c for m in ms for c in weeks[m]],
+                                                   self.sessions, self.namer) for ms in windows)
+            out = _trends.trends_json(cards, earlier, recent, windows)
+            out["filters"] = _filters_json(f)
+            out["empty"] = not any(weeks.values())
+            self._trends[f] = out
+            return out
+
+    def _week_card(self, f: Filters, monday: datetime.date, calls: List[Call],
+                   finished: bool) -> "_trends.WeekCard":
+        if not calls:
+            return _trends.WeekCard(0, 0.0, None, {}, [])
+        sunday = monday + datetime.timedelta(days=6)
+        first = max(d for d in (f.from_, self.load_start, monday) if d is not None)
+        last = min(f.to, sunday) if f.to else sunday
+        # the same week cut differently by the filters is a different card
+        key = (monday, first, last, f.project, f.model)
+        card = self._weeks.get(key)
+        if card is None:
+            card = _trends.card_of(calls, self.sessions, self.namer)
+            if finished:
+                self._weeks[key] = card
+        return card
 
     # ------------------------------------------------------------------ endpoints
 

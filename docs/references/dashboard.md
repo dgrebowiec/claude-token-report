@@ -58,6 +58,7 @@ nie odczyta danych z API).
 | `GET /api/habits?…` | karta oceny nawyków i wynik ogólny (sekcja „Karta nawyków”) |
 | `GET /api/sessions?…` | lista sesji z filtrami, wyszukiwaniem, sortowaniem i stronicowaniem (sekcja „Sesje”) |
 | `GET /api/session/<id>` | jedna sesja: szczegóły, oś czasu, narzędzia, karta nawyków; 404 bez dopasowania (sekcja „Sesje”) |
+| `GET /api/trends?…` | karta nawyków tydzień po tygodniu i porównanie ostatnich tygodni z wcześniejszymi (sekcja „Trend”) |
 | `POST /api/reload` | wczytuje transkrypty od nowa, zwraca to co `/api/meta` |
 
 ## API
@@ -286,6 +287,56 @@ obszary: status, metryka, koszt, werdykt, pierwsze działanie; link do Nawyków)
 narzędzia sesji (ranking) i największe wyniki, modele, „O sesji” (effort, ultracode, fast, skille),
 subagenci, pliki, wyszukiwania, prośby (przy `--private` tylko liczba).
 
+## Trend
+
+**`GET /api/trends?…`** — `DataStore.trends(query)`, logika w `token_report/dashboard/trends.py`. Parametry: tylko
+filtry (`from`, `to`, `project`, `model`); obsługiwane osobno w `server.py` (nie liczy pełnego `aggregate()`
+okresu).
+
+- Wybrane wywołania dzielone są na lokalne tygodnie kalendarzowe pon.–niedz. (`split_weeks()`; tygodnie bez wywołań
+  między pierwszym a ostatnim też są, z `calls: 0`). Dla każdego tygodnia `card_of()` liczy
+  `aggregate(..., hotspots=False)` i `habits(..., hotspots=False)` tylko na wywołaniach tego tygodnia, więc
+  przebudowa, której poprzednie wywołanie było w tygodniu wcześniej, nie jest widoczna. Obszary wymagające pełnej
+  analizy (`NEEDS_HOTSPOTS`: szum Bash, skille, mapa projektu) są pominięte (`skipped`), więc wynik tygodnia
+  może się różnić od wyniku z `/api/habits`.
+- Tydzień z mniej niż `FEW_CALLS` (30) wywołaniami ma `uncertain: true` (karta i tak daje wtedy `na`).
+- Porównanie: ostatnie `k = min(4, n // 2)` tygodni z `k` tygodniami przed nimi (`compare_windows()`); karta
+  każdego okna liczona na wszystkich jego wywołaniach razem. Przy `n < 2` tygodniach `enough_history: false`,
+  `compare: null` i `message` („za mało historii”).
+- Kierunek zmiany (`change()`): `better` / `worse` / `same` według `higher_is_better` progu obszaru. „Bez zmian”,
+  gdy różnica ≤ 10% mniejszej wartości, ale co najmniej `STABLE_ABS` (0,5 p.p., 1000 tokenów, 3 pkt wyniku)
+  i najwyżej `STABLE_CAP` (3 p.p., 5 pkt) — założenie o szumie tydzień do tygodnia.
+- Cache: odpowiedź na zestaw filtrów do `reload()`; karty zakończonych tygodni (`DataStore._weeks`, klucz:
+  poniedziałek, faktyczny pierwszy i ostatni dzień po przycięciu filtrami i `--days`, projekt, model) przeżywają
+  `reload()`. Bieżący tydzień liczony jest od nowa.
+
+Odpowiedź:
+
+```
+{"weeks": [{"key": "2026-W46", "label": "2026-W46 (11-09..11-15)", "start": "2026-11-09", "end": "2026-11-15",
+            "calls", "weighted", "uncertain", "score": 0-100|null, "counts": {"bad", "warn", "good", "na"}}],
+ "areas": [{"key", "title", "unit", "thresholds", "values": [na tydzień, null przy na], "statuses": [...],
+            "costs": [tokeny ważone], "earlier": {"value", "status"}, "recent": {...},
+            "change": "better"|"worse"|"same"|null}],
+ "compare": {"earlier": {"from", "to", "weeks"}, "recent": {...},
+             "score": {"earlier", "recent", "change"}} | null,
+ "enough_history", "message", "skipped": [{"key", "title"}], "few_calls", "filters", "empty"}
+```
+
+`weeks[].score` jest seria wyniku ogólnego do użycia w innych widokach (np. wykres w zakładce Nawyki).
+
+**Pomiar** (cała historia właściciela, 23,9 tys. wywołań, 6 tygodni): pierwsze wywołanie po starcie serwera
+~9 s (w większości jednorazowe parsowanie poleceń Bash przez `shlex`, wspólne z pierwszym `aggregate()` innych
+widoków), z rozgrzanym parserem ~2,6 s, po `reload()` (zakończone tygodnie z cache) ~1,7 s, okres od 2026-10-25
+~1,5 s; drugie wywołanie z tymi samymi filtrami — z cache.
+
+**Widok Trend** (`#/trend`, `views.js`): przy jednym tygodniu stan „Za mało historii”; wykres liniowy wyniku
+ogólnego (pasma: źle < 40, do poprawy < 75, dobrze) z podpowiedzią tygodnia (zakres, wywołania, „niepewne”);
+panel „Ostatnie k tyg. a k wcześniejsze” (przy k = 1 „Ostatni tydzień a poprzedni”) z wierszami „Obszar: z X do Y,
+dobra zmiana / gorsza zmiana / bez zmian” — najpierw pogorszenia, potem poprawy; karty obszarów z ostatnią
+wartością, statusem, plakietką zmiany i sparkline w kolorze zmiany (zielony / czerwony / niebieski), link „Karta →”
+do widoku Nawyki; notka o pominiętych obszarach. Style w `dashboard.css` (sekcja „trend view”).
+
 ## Strona
 
 Pliki w `token_report/assets/dashboard/` (wszystkie na białej liście `ASSET_TYPES`, bez CDN i bibliotek):
@@ -406,9 +457,11 @@ także ikona w `P` i klucz w `NAV` (`dashboard.js`). Odnośnik z zachowaniem fil
   `ENDPOINTS`.
 - `token_report/tools_usage.py` — statystyki narzędzi (`ToolRow`, `TopResult`); wspólne z `waste.py`
   `iter_tool_results()` i `result_weight()`.
+- `token_report/dashboard/trends.py` — trend nawyków (`split_weeks()`, `card_of()`, `WeekCard`,
+  `compare_windows()`, `change()`, `trends_json()`).
 - `token_report/habits.py` — karta nawyków (`Habit`, `habits()`, `habit_score()`, `habits_json()`);
   progi „źle” i zdania porad z `tips.py`.
 - `token_report/assets/dashboard/` — pliki strony (`index.html`, `dashboard.css`, `charts.js`, `dashboard.js`, `views.js`; sekcje „Strona” i „Widoki”); w `pyproject.toml` objęte
   `package-data` (`assets/dashboard/*`), a pakiet `token_report.dashboard` jest na liście `packages`.
 - Testy: `tests/test_dashboard_server.py`, `tests/test_dashboard_api.py`, `tests/test_tools_usage.py`,
-  `tests/test_habits.py`.
+  `tests/test_habits.py`, `tests/test_trends.py`.

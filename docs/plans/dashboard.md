@@ -12,7 +12,7 @@
 | 6 | Widoki eksploracji: przegląd, cache, kontekst, narzędzia, modele i projekty | DONE |
 | 7 | Widok nawyków: karta oceny na stronie | DONE |
 | 8 | Sesje: lista i drill-down z osią czasu jednej sesji | DONE |
-| 9 | Trend poprawy: wskaźniki nawyków tydzień po tygodniu | TODO |
+| 9 | Trend poprawy: wskaźniki nawyków tydzień po tygodniu | DONE |
 | 10 | Wykresy w czasie w każdej zakładce | TODO |
 | 11 | Efektywność: ile pracy za tokeny, w czasie i przed/po zmianie | TODO |
 | 12 | README i dokumentacja dashboardu | TODO |

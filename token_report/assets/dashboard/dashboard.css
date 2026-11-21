@@ -196,6 +196,31 @@ font-size:12.5px;font-weight:600;white-space:nowrap}
 .st-bad{color:var(--bad);background:var(--badbg)}
 .st-na{color:var(--na);background:var(--nabg)}
 
+/* ------------------------------------------------------------------ trend view */
+.tr-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.tr-row{display:flex;gap:10px;align-items:flex-start;font-size:13.5px;line-height:1.45}
+.tr-ic{flex:none;color:var(--na);margin-top:2px}
+.tr-ic svg{width:16px;height:16px}
+.tr-row.tr-better .tr-ic,.tr-row.tr-better .tr-ch{color:var(--good)}
+.tr-row.tr-worse .tr-ic,.tr-row.tr-worse .tr-ch{color:var(--bad)}
+.tr-ch{font-weight:600}
+.tr-t{font-variant-numeric:tabular-nums}
+.tr-areas{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr));gap:12px}
+.tr-card{border:1px solid var(--line);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.tr-head{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.tr-head h3{margin:0;font-size:13.5px;line-height:1.3;color:var(--fg)}
+.tr-badge{flex:none;font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:999px;color:var(--mut);background:var(--sel)}
+.tr-badge.tr-better{color:var(--good);background:var(--goodbg)}
+.tr-badge.tr-worse{color:var(--bad);background:var(--badbg)}
+.tr-val{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.tr-val b{font-size:20px;font-variant-numeric:tabular-nums}
+.tr-val .st{font-size:12px}
+.tr-spark{height:44px}
+.tr-foot{display:flex;justify-content:space-between;gap:8px;font-size:12px}
+.tr-foot .muted{margin:0}
+.tr-foot a.ev{font-weight:600;text-decoration:none}
+.tr-foot a.ev:hover{text-decoration:underline}
+
 /* ------------------------------------------------------------------ habits view */
 .h-top{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:14px;align-items:stretch}
 .h-gauge{display:flex;align-items:center;gap:18px;flex-wrap:wrap}

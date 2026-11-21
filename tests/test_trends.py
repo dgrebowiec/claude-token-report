@@ -1,0 +1,165 @@
+"""The habit trend (/api/trends): one card per ISO week, the comparison of the last weeks with
+the weeks before, too little history, caching of finished weeks."""
+import datetime
+import json
+import os
+import tempfile
+import unittest
+import urllib.parse
+
+from tests.test_dashboard_api import _ServerCase
+from tests.test_end_to_end import PROJECT, _assistant, _usage, _user, _write_jsonl
+from token_report import i18n
+from token_report.dashboard import api, trends
+from token_report.habits import AREA_KEYS, NEEDS_HOTSPOTS
+from token_report.stats import FEW_CALLS
+
+CALLS = FEW_CALLS + 5
+CONTEXT = 50_000
+
+
+def _session(start_min, step_min, expire):
+    """CALLS calls of one session; with expire every call after a long pause writes the whole
+    context again (an expired cache), otherwise it reads it from the cache"""
+    records = [_user(start_min, "work")]
+    for i in range(CALLS):
+        minute = start_min + 1 + i * step_min
+        if i == 0 or expire:
+            usage = _usage(write=CONTEXT)
+        else:
+            usage = _usage(cache_read=CONTEXT, write=200)
+        records.append(_assistant(minute, f"m{start_min}-{i}", usage))
+    return records
+
+
+def make_two_weeks(root):
+    """week 1 (2026-09-01): cache read every minute; week 2: an hour between calls, cache expired"""
+    week = 7 * 24 * 60
+    _write_jsonl(os.path.join(root, PROJECT, "aaaaaaaa-0000-0000-0000-000000000001.jsonl"),
+                 _session(0, 1, expire=False))
+    _write_jsonl(os.path.join(root, PROJECT, "aaaaaaaa-0000-0000-0000-000000000002.jsonl"),
+                 _session(week, 60, expire=True))
+
+
+class TrendsStoreTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        i18n.set_lang("en")
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.root = os.path.join(cls.tmp.name, "projects")
+        make_two_weeks(cls.root)
+        cls.store = api.DataStore(cls.root)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def area(self, data, key):
+        return next(a for a in data["areas"] if a["key"] == key)
+
+    def test_two_weeks_with_different_rebuild_cost(self):
+        data = self.store.trends({})
+        self.assertEqual([w["key"] for w in data["weeks"]], ["2026-W36", "2026-W37"])
+        self.assertEqual([w["start"] for w in data["weeks"]], ["2026-08-31", "2026-09-07"])
+        self.assertEqual([w["calls"] for w in data["weeks"]], [CALLS, CALLS])
+        self.assertFalse(any(w["uncertain"] for w in data["weeks"]))
+        cache = self.area(data, "cache")
+        self.assertEqual(cache["statuses"], ["good", "bad"])
+        self.assertLess(cache["values"][0], cache["values"][1])
+        self.assertEqual(cache["change"], "worse")
+        self.assertEqual(cache["earlier"]["status"], "good")
+        self.assertEqual(cache["recent"]["status"], "bad")
+        self.assertTrue(data["enough_history"])
+        self.assertIsNone(data["message"])
+        self.assertEqual(data["compare"]["earlier"], {"from": "2026-08-31", "to": "2026-09-06",
+                                                      "weeks": 1})
+        self.assertEqual(data["compare"]["recent"]["from"], "2026-09-07")
+        scores = [w["score"] for w in data["weeks"]]
+        self.assertGreater(scores[0], scores[1])
+        self.assertEqual(data["compare"]["score"]["change"], "worse")
+
+    def test_shape_without_hotspot_areas(self):
+        data = self.store.trends({})
+        keys = [a["key"] for a in data["areas"]]
+        self.assertEqual(keys, [k for k in AREA_KEYS if k not in NEEDS_HOTSPOTS])
+        self.assertEqual([s["key"] for s in data["skipped"]], list(NEEDS_HOTSPOTS))
+        for a in data["areas"]:
+            self.assertEqual(len(a["values"]), len(data["weeks"]))
+            self.assertEqual(len(a["statuses"]), len(data["weeks"]))
+        json.dumps(data)  # plain JSON types only
+
+    def test_one_week_is_too_little_history(self):
+        data = self.store.trends({"to": ["2026-09-06"]})
+        self.assertEqual(len(data["weeks"]), 1)
+        self.assertFalse(data["enough_history"])
+        self.assertIsNone(data["compare"])
+        self.assertIn("Too little history", data["message"])
+        self.assertTrue(all(a["change"] is None for a in data["areas"]))
+
+    def test_few_calls_mark_the_week_uncertain(self):
+        # the last day of week 2 only: a handful of calls
+        data = self.store.trends({"from": ["2026-09-08"], "to": ["2026-09-08"]})
+        self.assertEqual(len(data["weeks"]), 1)
+        self.assertTrue(data["weeks"][0]["uncertain"])
+        self.assertLess(data["weeks"][0]["calls"], FEW_CALLS)
+
+    def test_empty_period(self):
+        data = self.store.trends({"from": ["2030-01-01"]})
+        self.assertTrue(data["empty"])
+        self.assertEqual(data["weeks"], [])
+
+    def test_finished_weeks_survive_reload(self):
+        self.store.trends({})
+        weeks = dict(self.store._weeks)
+        # both whole weeks are long over (other tests may have cached cut weeks too)
+        self.assertGreaterEqual(len(weeks), 2)
+        self.store.reload()
+        self.assertEqual(self.store._trends, {})
+        self.assertEqual(self.store._weeks, weeks)
+        self.store.trends({})
+        for key, card in weeks.items():
+            self.assertIs(self.store._weeks[key], card)
+
+
+class ChangeTest(unittest.TestCase):
+    def test_change(self):
+        self.assertEqual(trends.change(9, 3, "%"), "better")
+        self.assertEqual(trends.change(3, 9, "%"), "worse")
+        self.assertEqual(trends.change(9, 9.3, "%"), "same")  # within the noise
+        self.assertEqual(trends.change(30, 60, "%", higher_is_better=True), "better")
+        self.assertEqual(trends.change(84.4, 93.3, "%"), "worse")  # capped tolerance
+        self.assertEqual(trends.change(48_000, 47_000, "tokens"), "same")
+        self.assertIsNone(trends.change(None, 3, "%"))
+
+    def test_windows(self):
+        mondays = [datetime.date(2026, 1, 5) + datetime.timedelta(days=7 * i) for i in range(11)]
+        self.assertIsNone(trends.compare_windows(mondays[:1]))
+        earlier, recent = trends.compare_windows(mondays)
+        self.assertEqual(recent, mondays[-4:])
+        self.assertEqual(earlier, mondays[-8:-4])
+        earlier, recent = trends.compare_windows(mondays[:3])
+        self.assertEqual((earlier, recent), ([mondays[1]], [mondays[2]]))
+
+    def test_gap_weeks_are_filled(self):
+        class C:  # a call stand-in: only the time is used
+            def __init__(self, t):
+                self.time = t
+        t0 = datetime.datetime(2026, 9, 1, 12, tzinfo=datetime.timezone.utc)
+        weeks = trends.split_weeks([C(t0), C(t0 + datetime.timedelta(days=21))])
+        self.assertEqual(len(weeks), 4)
+        self.assertEqual([len(v) for v in weeks.values()], [1, 0, 0, 1])
+
+
+class TrendsEndpointTest(_ServerCase):
+    def test_endpoint(self):
+        data = self.get_json("/api/trends")
+        self.assertIn("weeks", data)
+        self.assertEqual(data["filters"]["project"], None)
+        self.get_json("/api/trends?model=gpt", status=400)
+        self.get_json("/api/trends?colour=red", status=400)
+        q = urllib.parse.urlencode({"from": "2030-01-01"})
+        self.assertTrue(self.get_json("/api/trends?" + q)["empty"])
+
+
+if __name__ == "__main__":
+    unittest.main()

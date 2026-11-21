@@ -1,5 +1,5 @@
 /* claude-token-report dashboard: the exploration views (Overview, Cache, Context, Tools,
- * Models & projects, Habits, Sessions and one session). Each one is registered with Dash.view() and draws the JSON of its
+ * Models & projects, Habits, Sessions, one session and Trend). Each one is registered with Dash.view() and draws the JSON of its
  * endpoints with the shared helpers of dashboard.js and the charts of charts.js.
  * Texts of the views extend the dictionary of dashboard.js (Dash.i18n); the "?" help comes
  * from /api/meta (tooltips.py).
@@ -1167,6 +1167,105 @@
       right.push(sect(t('s_prompts') + ' (' + reqs.length + ')', {}, [pr]));
       stack.appendChild(grid(d.files.length ? sect(t('s_files'), { help: 'files' }, filesKids) : null,
         h('div.stack.flat', right)));
+    }
+  });
+
+  // ------------------------------------------------------------------ Trend
+
+  Object.assign(D.i18n.pl, {
+    tr_score: 'Wynik ogólny tydzień po tygodniu',
+    tr_score_hint: 'Karta nawyków policzona osobno dla każdego tygodnia (pon.–niedz.). Tygodnie z mniej niż {n} wywołaniami są niepewne (zaznaczone w podpowiedzi).',
+    tr_series: 'wynik', tr_week: 'tydzień {v}', tr_calls: 'wywołania', tr_uncertain: 'niepewne — mało wywołań',
+    tr_cmp: 'Ostatnie {k} tyg. a {k} wcześniejsze', tr_cmp1: 'Ostatni tydzień a poprzedni', tr_cmp_hint: 'Porównanie {a} z {b}. Karta liczona na wszystkich wywołaniach każdego z tych okresów.',
+    tr_from_to: 'z {a} do {b}', tr_better: 'dobra zmiana', tr_worse: 'gorsza zmiana', tr_same: 'bez zmian',
+    tr_score_row: 'Wynik ogólny', tr_none: 'Brak obszarów do porównania w obu okresach.',
+    tr_areas: 'Obszary w czasie', tr_areas_hint: 'Wartość metryki w kolejnych tygodniach. Kolor linii: zielony — poprawa, czerwony — pogorszenie, niebieski — bez zmian (ostatnie tygodnie wobec wcześniejszych).',
+    tr_last: 'ostatni tydzień: {v}', tr_card: 'Karta →',
+    tr_skipped: 'Pominięte w trendzie (wymagają pełnej analizy całego okresu): {v}. Zobacz je w widoku Nawyki.',
+    tr_few: 'Za mało historii', tr_one: 'Na razie jest jeden tydzień danych. Trend pojawi się, gdy będą co najmniej dwa — wróć za tydzień albo wybierz dłuższy okres.'
+  });
+  Object.assign(D.i18n.en, {
+    tr_score: 'Overall score week by week',
+    tr_score_hint: 'The habit card computed separately for every week (Mon–Sun). Weeks with fewer than {n} calls are uncertain (see the tooltip).',
+    tr_series: 'score', tr_week: 'week {v}', tr_calls: 'calls', tr_uncertain: 'uncertain — few calls',
+    tr_cmp: 'Last {k} weeks vs the {k} before', tr_cmp1: 'Last week vs the week before', tr_cmp_hint: 'Comparing {a} with {b}. The card is computed on all calls of each period.',
+    tr_from_to: 'from {a} to {b}', tr_better: 'good change', tr_worse: 'worse', tr_same: 'no change',
+    tr_score_row: 'Overall score', tr_none: 'No area can be compared in both periods.',
+    tr_areas: 'Areas over time', tr_areas_hint: 'The metric in the weeks one after another. Line colour: green — better, red — worse, blue — no change (the last weeks against the ones before).',
+    tr_last: 'last week: {v}', tr_card: 'Card →',
+    tr_skipped: 'Left out of the trend (they need the full analysis of the whole period): {v}. See them in the Habits view.',
+    tr_few: 'Too little history', tr_one: 'There is one week of data so far. The trend appears with at least two — come back next week or pick a longer period.'
+  });
+
+  var CHANGE_COLOR = { better: 'var(--good)', worse: 'var(--bad)', same: 'var(--acc)' };
+  var CHANGE_ICON = { better: 'good', worse: 'bad', same: 'na' };
+  var CHANGE_ORDER = { worse: 0, better: 1, same: 2 };
+
+  function rangeText(r) { return fmt.date(r.from) + ' – ' + fmt.date(r.to); }
+
+  function changeRow(title, a, b, unit, ch) {
+    return h('li.tr-row.tr-' + ch, [
+      h('span.tr-ic', { html: D.icon(CHANGE_ICON[ch]) }),
+      h('span.tr-t', [h('b', title + ': '), t('tr_from_to', { a: metricText(a, unit), b: metricText(b, unit) }) + ', ',
+        h('span.tr-ch', t('tr_' + ch))])
+    ]);
+  }
+
+  D.view('trend', {
+    endpoints: ['trends'],
+    render: function (root, data) {
+      var tr = data.trends, weeks = tr.weeks;
+      var labels = weeks.map(function (w) { return fmt.date(w.start); });
+      var titles = weeks.map(function (w) {
+        return t('tr_week', { v: w.key }) + ' · ' + fmt.date(w.start) + ' – ' + fmt.date(w.end) +
+          ' · ' + fmt.int(w.calls) + ' ' + t('tr_calls') + (w.uncertain ? ' · ' + t('tr_uncertain') : '');
+      });
+      var stack = h('div.stack.flat');
+
+      if (!tr.enough_history) {
+        stack.appendChild(D.stateBox('soon', t('tr_few'), t('tr_one')));
+      }
+
+      // overall score
+      var chart = box();
+      stack.appendChild(sect(t('tr_score'), { hint: t('tr_score_hint', { n: tr.few_calls }) }, [chart]));
+      Charts.line(chart, { labels: labels, series: [{ name: t('tr_series'), values: weeks.map(function (w) { return w.score; }) }] },
+        { yMax: 100, height: 220, area: true, fmt: function (v) { return Math.round(v) + ''; },
+          title: function (i) { return titles[i]; }, aria: t('tr_score'),
+          bands: [{ from: 0, to: 40, color: 'var(--bad)' }, { from: 40, to: 75, color: 'var(--warn)' },
+            { from: 75, to: 100, color: 'var(--good)' }] });
+
+      // last weeks vs the ones before
+      if (tr.compare) {
+        var c = tr.compare, k = c.recent.weeks;
+        var rows = tr.areas.filter(function (a) { return a.change; })
+          .sort(function (x, y) { return CHANGE_ORDER[x.change] - CHANGE_ORDER[y.change]; })
+          .map(function (a) { return changeRow(a.title, a.earlier.value, a.recent.value, a.unit, a.change); });
+        if (c.score && c.score.change) rows.unshift(changeRow(t('tr_score_row'), c.score.earlier, c.score.recent, 'points', c.score.change));
+        stack.appendChild(sect(k === 1 ? t('tr_cmp1') : t('tr_cmp', { k: k }), { hint: t('tr_cmp_hint', { a: rangeText(c.recent), b: rangeText(c.earlier) }) },
+          [rows.length ? h('ul.tr-list', rows) : muted(t('tr_none'))]));
+      }
+
+      // one small chart per area
+      var cards = h('div.tr-areas');
+      tr.areas.forEach(function (a) {
+        var spk = h('div.tr-spark'), last = null;
+        for (var i = a.values.length - 1; i >= 0; i--) if (a.values[i] != null) { last = a.values[i]; break; }
+        var lastSt = a.statuses[a.statuses.length - 1];
+        cards.appendChild(h('article.tr-card', [
+          h('div.tr-head', [h('h3', a.title), a.change ? h('span.tr-badge.tr-' + a.change, t('tr_' + a.change)) : null]),
+          h('div.tr-val', [h('b', metricText(last, a.unit)), lastSt && lastSt !== 'na' ? D.status(lastSt) : null]),
+          spk,
+          h('div.tr-foot', [h('span.muted', t('tr_last', { v: metricText(a.values[a.values.length - 1], a.unit) })),
+            h('a.ev', { href: D.link('habits') }, t('tr_card'))])
+        ]));
+        var n = a.values.filter(function (v) { return v != null; }).length;
+        if (n >= 2) Charts.spark(spk, a.values, { color: CHANGE_COLOR[a.change] || 'var(--acc)', height: 44,
+          labels: titles, fmt: function (v) { return metricText(v, a.unit); }, aria: a.title });
+      });
+      stack.appendChild(sect(t('tr_areas'), { hint: t('tr_areas_hint') }, [cards,
+        tr.skipped.length ? note(t('tr_skipped', { v: tr.skipped.map(function (x) { return x.title; }).join(', ') })) : null]));
+      root.appendChild(stack);
     }
   });
 })();

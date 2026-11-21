@@ -218,3 +218,27 @@ Plan: [dashboard.md](dashboard.md)
   `--private --session` wypisuje je bez `Namer.skill` (możliwy wyciek nazw skilli). W dashboardzie zamieniane
   w `_detail_json()`.
 - **Dalej:** krok 9 — trend poprawy.
+
+## 2026-11-21 — Krok 9: Trend poprawy: wskaźniki nawyków tydzień po tygodniu — DONE
+
+- **Zrobiono:** `token_report/dashboard/trends.py` (podział na tygodnie ISO, karta tygodnia przez
+  `aggregate(..., hotspots=False)`, okna porównania `min(4, n // 2)`, kierunek zmiany z tolerancją),
+  `DataStore.trends()` + `_week_card()` w `api.py` (cache odpowiedzi na filtr; karty zakończonych tygodni przeżywają
+  `reload()`), trasa `/api/trends` w `server.py` (bez pełnego `aggregate()` okresu). Widok `trend` w `views.js`
+  zastąpił zaślepkę: wykres wyniku ogólnego, porównanie „ostatnie k tyg. a k wcześniejsze”, karty obszarów ze
+  sparkline w kolorze zmiany, stan „Za mało historii”; style w `dashboard.css`.
+- **Weryfikacja:** `python3 -m unittest` → 191 testów, OK (nowy `tests/test_trends.py`: dwa tygodnie z różnym
+  kosztem przebudów → cache `good` / `bad`, `change: worse`; jeden tydzień → `enough_history: false`; tydzień
+  niepewny; pusty okres; cache tygodni po `reload()`; `change()`, `compare_windows()`, luki tygodni; 400 na złe
+  parametry). Przeglądarka (`agent-browser`, serwery 8798 pl i 8799 en): pl jasny całość, en 7 dni przy 360 px
+  (bez poziomego przewijania), en ciemny jeden tydzień („Too little history”), brak błędów w konsoli. Zrzuty
+  (poza repo): `/tmp/claude-1000/dashboard-shots/{trend-pl,trend-en-7d-360,trend-en-oneweek-dark}.png`.
+- **Pomiar `/api/trends`** (cała historia, 23,9 tys. wywołań, 6 tygodni): pierwsze wywołanie po starcie ~9 s —
+  w większości jednorazowe parsowanie poleceń Bash (`shlex` w `classify._split_commands`, `lru_cache`), które
+  i tak płaci pierwszy `aggregate()` dowolnego widoku; z rozgrzanym parserem 2,6 s, po `reload()` 1,7 s (cel < 3 s
+  po pierwszym wczytaniu spełniony). Około połowy czasu to dwie karty okien porównania.
+- **Decyzje:** tolerancja „bez zmian” = 10% mniejszej wartości, min. 0,5 p.p. / 1000 tokenów / 3 pkt, maks.
+  3 p.p. / 5 pkt (bez limitu 84% → 93% wychodziło „bez zmian”). Okna porównania przy krótkiej historii zmniejszają
+  się do `n // 2` tygodni zamiast wymagać 8 tygodni. Bieżący (niepełny) tydzień wchodzi do serii i do okna
+  „ostatnie”.
+- **Dalej:** krok 10 — wykres wyniku w zakładce Nawyki może użyć `weeks[].score` z `/api/trends`.
