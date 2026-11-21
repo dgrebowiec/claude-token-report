@@ -228,7 +228,12 @@ class ApiTest(_ServerCase):
         self.assertGreater(first["sub_pct"], 0)
         self.assertGreater(first["rebuild_waste"], 0)
         self.assertEqual(first["duration"], 69.0)
+        self.assertGreater(first["raw"], 0)
+        self.assertAlmostEqual(first["ratio"], first["weighted"] / first["raw"], places=3)
         self.assertTrue(data["searchable"])
+        for key in ("raw", "ratio"):
+            rows = self.get_json("/api/sessions?sort=" + key + "&dir=asc")["rows"]
+            self.assertEqual([r[key] for r in rows], sorted(r[key] for r in rows))
         data = self.get_json("/api/sessions?sort=calls&dir=asc")
         self.assertEqual([r["session"] for r in data["rows"]], [OTHER_SESSION, SESSION])
         data = self.get_json("/api/sessions?sort=start&limit=1&offset=1")
@@ -321,6 +326,9 @@ class ApiTest(_ServerCase):
         self.assertEqual(series["sessions"]["sessions"], [1, 1])
         self.assertEqual(series["sessions"]["median_weighted"][1],
                          round(stats.by_session[(OTHER_PROJECT, OTHER_SESSION)].weighted, 1))
+        other = stats.by_session[(OTHER_PROJECT, OTHER_SESSION)]
+        self.assertEqual(series["sessions"]["median_raw"][1], round(other.raw))
+        self.assertEqual(series["sessions"]["median_ratio"][1], round(other.weighted / other.raw, 4))
         # filters apply to the series
         one = self.get_json("/api/cache?from=2026-09-02")["series"]
         self.assertEqual(one["keys"], ["2026-09-02"])
@@ -381,6 +389,7 @@ class PrivateApiTest(_ServerCase):
         self.assertEqual({r["topic"] for r in data["rows"]}, {""})
         self.assertEqual(self.get_json("/api/sessions?q=login")["rows"], [])  # topics hidden
         self.assertEqual(len(self.get_json("/api/sessions?q=2222")["rows"]), 1)  # ids work
+        self.assertTrue(all(r["raw"] > 0 and r["ratio"] > 0 for r in data["rows"]))
         data = self.get_json("/api/session/" + SESSION)
         self.assertEqual(data["detail"]["project"], "project-1")
         self.assertEqual({p["text"] for p in data["prompts"]}, {""})

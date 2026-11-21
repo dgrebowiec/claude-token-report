@@ -263,7 +263,11 @@
     ot_score: 'Wynik nawyków w czasie', ot_score_hint: 'Wynik ogólny karty nawyków policzony osobno dla każdego tygodnia (pon.–niedz.) — zawsze tygodniowo, niezależnie od długości okresu. Rosnąca linia to poprawa nawyków; szczegóły w widoku Trend.',
     ot_score_s: 'wynik', ot_more: 'Trend obszarów →',
     ot_sess: 'Sesje w czasie', ot_sess_hint: 'Ile sesji zaczęło się w danym dniu (albo tygodniu) i ile tokenów zużywa typowa (mediana) sesja. Rosnąca mediana to coraz dłuższe sesje — warto częściej zaczynać od nowa.',
-    ot_sess_n: 'Liczba sesji', ot_sess_s: 'sesje', ot_med: 'Mediana tokenów ważonych na sesję', ot_med_s: 'mediana'
+    ot_sess_n: 'Liczba sesji', ot_sess_s: 'sesje', ot_med: 'Mediana tokenów ważonych na sesję', ot_med_s: 'mediana',
+    ot_med_mode: 'Miara', ot_med_w: 'Ważone', ot_med_r: 'Surowe', ot_med_q: 'Stosunek ważone/surowe',
+    ot_med_raw: 'Mediana tokenów surowych na sesję', ot_med_ratio: 'Mediana stosunku ważone/surowe na sesję',
+    ot_med_hint: 'Stosunek = tokeny ważone / surowe jednej sesji: średnia „cena” przetworzonego tokenu. Niższy, gdy cache działa, model jest tańszy i jest mniej odpowiedzi — ale długie rozmowy też go obniżają (dużo tanich odczytów z cache), więc niski stosunek sam nie znaczy oszczędności; porównuj go z tokenami ważonymi.',
+    col_ratio: 'ważone/surowe'
   });
   Object.assign(D.i18n.en, {
     ot_empty: 'No data in this period.', ot_week: 'week of {v}', ot_loading: 'Computing the score week by week…',
@@ -281,7 +285,11 @@
     ot_score: 'Habit score over time', ot_score_hint: 'The overall score of the habit card computed separately for every week (Mon–Sun) — always weekly, whatever the length of the period. A rising line means better habits; details in the Trend view.',
     ot_score_s: 'score', ot_more: 'Areas over time →',
     ot_sess: 'Sessions over time', ot_sess_hint: 'How many sessions started on the day (or week) and how many tokens a typical (median) session uses. A growing median means longer and longer sessions — start afresh more often.',
-    ot_sess_n: 'Number of sessions', ot_sess_s: 'sessions', ot_med: 'Median weighted tokens per session', ot_med_s: 'median'
+    ot_sess_n: 'Number of sessions', ot_sess_s: 'sessions', ot_med: 'Median weighted tokens per session', ot_med_s: 'median',
+    ot_med_mode: 'Measure', ot_med_w: 'Weighted', ot_med_r: 'Raw', ot_med_q: 'Weighted/raw ratio',
+    ot_med_raw: 'Median raw tokens per session', ot_med_ratio: 'Median weighted/raw ratio per session',
+    ot_med_hint: 'Ratio = weighted / raw tokens of one session: the average "price" of a processed token. Lower when the cache works, the model is cheaper and there is less output — but long conversations lower it too (lots of cheap cache reads), so a low ratio is not efficiency by itself; compare it with weighted tokens.',
+    col_ratio: 'weighted/raw'
   });
 
   // ------------------------------------------------------------------ Overview
@@ -1021,6 +1029,34 @@
   }
 
   var search = { pending: false, value: '', timer: null };
+  var medMode = 'w'; // the chosen measure of the median chart; kept while the filters change
+
+  /* median per session: a switch (weighted / raw / ratio) above the chart; it only redraws */
+  function medianChart(ss) {
+    var modes = [
+      { key: 'w', label: 'ot_med_w', title: 'ot_med', field: 'median_weighted', opts: {} },
+      { key: 'r', label: 'ot_med_r', title: 'ot_med_raw', field: 'median_raw', opts: {} },
+      { key: 'q', label: 'ot_med_q', title: 'ot_med_ratio', field: 'median_ratio', opts: { fmt: function (v) { return fmt.pct(v, 1); } } }
+    ];
+    return function (el, axis) {
+      var chart = h('div'), seg = h('div.seg.ot-seg', { role: 'group', 'aria-label': t('ot_med_mode') });
+      function draw() {
+        var m = modes.filter(function (x) { return x.key === medMode; })[0];
+        Array.prototype.forEach.call(seg.children, function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-m') === medMode ? 'true' : 'false'); });
+        var v = ss && ss[m.field];
+        if (m.key === 'q' && v) v = v.map(function (x) { return x == null ? null : x * 100; });
+        chart.textContent = '';
+        otLine(v, t('ot_med_s'), Object.assign({ area: true, color: 'var(--s3)' }, m.opts))(chart, axis);
+        el.parentNode.firstChild.textContent = t(m.title);
+      }
+      modes.forEach(function (m) {
+        seg.appendChild(h('button', { type: 'button', 'data-m': m.key, onclick: function () { medMode = m.key; draw(); } }, t(m.label)));
+      });
+      el.appendChild(h('div.ot-seg-row', [seg, qTip(t('ot_med_hint'))]));
+      el.appendChild(chart);
+      draw();
+    };
+  }
 
   function setExtra(changes) {
     var extra = Object.assign({}, D.route.extra, changes);
@@ -1058,7 +1094,7 @@
       root.insertBefore(overTime(t('ot_sess'), t('ot_sess_hint'), ss, [
         { title: t('ot_sess_n'), draw: otStacked([{ name: t('ot_sess_s'), values: ss ? ss.sessions : [], color: 'var(--s2)' }],
           { fmt: fmt.int, legend: false }) },
-        { title: t('ot_med'), draw: otLine(ss && ss.median_weighted, t('ot_med_s'), { area: true, color: 'var(--s3)' }) }]), p);
+        { title: t('ot_med'), draw: medianChart(ss) }]), p);
       drawOverTime(root);
       if (!s.rows.length) { p.appendChild(muted(t('sl_none'))); return; }
       var total = s.total_weighted || 0;
@@ -1069,9 +1105,11 @@
         { key: 'project', label: t('col_project'), cls: 't tp', fmt: function (v) { return projectLink(v); } },
         s.searchable ? { key: 'topic', label: t('col_topic'), cls: 't tt' } : null,
         { key: 'calls', label: t('col_calls'), num: true, fmt: fmt.int },
+        { key: 'raw', label: t('col_raw'), num: true, help: 'raw', fmt: tok },
         { key: 'weighted', label: t('col_weighted2'), num: true, help: 'weighted', fmt: function (v) {
           return h('span', [tok(v), h('small.muted-s', ' ' + fmt.pct(pctOf(v, total)))]);
         } },
+        { key: 'ratio', label: t('col_ratio'), num: true, help: 'ratio', fmt: function (v) { return fmt.pct(v * 100, 1); } },
         { key: 'rebuilds', label: t('col_rb'), num: true, help: 'rebuild', fmt: function (v, r) {
           return v ? h('span', [fmt.int(v), h('small.muted-s', ' ' + tok(r.rebuild_waste))]) : '0';
         } },

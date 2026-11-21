@@ -519,3 +519,5 @@ border:1px solid var(--line)}
 .s-hints li.hc-good{border-left-color:var(--good)}
 .s-hval{font-weight:650;font-variant-numeric:tabular-nums}
 .s-hints p.s-do{color:var(--fg)}
+.ot-seg-row{display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap}
+.ot-seg{flex-wrap:wrap}

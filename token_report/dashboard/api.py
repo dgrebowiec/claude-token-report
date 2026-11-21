@@ -39,7 +39,7 @@ TOP_RESULTS = 20  # largest single tool results listed by /api/tools
 TOP_LONG_SESSIONS = 15  # sessions with a long context listed by /api/context
 SESSION_TOP_RESULTS = 10  # largest tool results of one session
 SESSION_SORTS = ("start", "duration", "calls", "weighted", "sub_pct", "max_context", "compactions",
-                 "rebuilds", "rebuild_waste", "prompts", "project", "topic")
+                 "rebuilds", "rebuild_waste", "prompts", "project", "topic", "raw", "ratio")
 SESSION_PARAMS = ("sort", "dir", "offset", "limit", "q")
 SESSION_LIMIT, SESSION_MAX_LIMIT = 50, 500
 PROMPT_CHARS = 300  # a user request shown on the session timeline is cut to this length
@@ -258,6 +258,7 @@ class DataStore:
                     "end": end.astimezone().isoformat(timespec="seconds"),
                     "duration": _r((end - start).total_seconds() / 60),
                     "calls": s.calls, "weighted": _r(s.weighted), "raw": int(round(s.raw)),
+                    "ratio": _r(s.weighted / s.raw, 4) if s.raw > 0 else 0.0,
                     "sub_pct": _r(pct(s.subagent_weighted, s.weighted)),
                     "max_context": s.max_context, "compactions": s.compactions,
                     "prompts": sum(1 for p in meta.prompts if p.kind == "prompt") if meta else 0,
@@ -621,13 +622,22 @@ def models_series(stats: Stats, calls: List[Call], project_of: Mapping[SessionKe
 
 
 def sessions_series(stats: Stats, rows: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
-    """sessions started in each day / week and the median weighted tokens of those sessions"""
+    """sessions started in each day / week and the median weighted tokens, raw tokens and
+    weighted/raw ratio of those sessions (sessions without raw tokens have no ratio)"""
     axis = Axis(stats)
-    per: List[List[float]] = [[] for _ in range(len(axis))]
+    n = len(axis)
+    weighted: List[List[float]] = [[] for _ in range(n)]
+    raw: List[List[float]] = [[] for _ in range(n)]
+    ratio: List[List[float]] = [[] for _ in range(n)]
     for r in rows:
-        per[axis.index(datetime.datetime.fromisoformat(r["start"]))].append(r["weighted"])
-    return axis.json(sessions=[len(x) for x in per],
-                     median_weighted=_rounded([statistics.median(x) if x else None for x in per]))
+        i = axis.index(datetime.datetime.fromisoformat(r["start"]))
+        weighted[i].append(r["weighted"])
+        raw[i].append(r["raw"])
+        if r["raw"] > 0:
+            ratio[i].append(r["ratio"])
+    med = lambda per, d=1: _rounded([statistics.median(x) if x else None for x in per], d)  # noqa: E731
+    return axis.json(sessions=[len(x) for x in weighted], median_weighted=med(weighted),
+                     median_raw=med(raw, 0), median_ratio=med(ratio, 4))
 
 
 # --------------------------------------------------------------------------- work for the tokens

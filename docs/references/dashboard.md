@@ -132,7 +132,7 @@ każda lista ma tyle punktów, ile `keys`. `null` = brak danych w kubełku. Seri
 | `cache` | `hit` (trafienie cache % kontekstu kubełka, `cache_hit()`), `rebuilds` (liczba przebudów), `waste` (nadmiar z `iter_rebuilds()`; suma = `rebuilds.waste`), `waste_pct` (% tokenów ważonych kubełka) |
 | `context` | `avg_context`, `max_context` (kontekst głównej rozmowy — bez subagentów), `avg_weighted` (średni koszt wywołania, wszystkie wywołania) |
 | `tools` | `tools` — tokeny ważone 5 narzędzi o największym `weighted` + „inne” (podział jak w `tool_usage()`, wspólny generator `iter_tool_weights()`; suma = `totals.weighted`); `result_tokens` (szacowane tokeny wyników; suma = `totals.tokens`) |
-| `sessions` | `sessions` (sesje rozpoczęte w kubełku — wg pierwszego wywołania w filtrze), `median_weighted` (mediana tokenów ważonych tych sesji); liczone z całej listy okresu, bez wyszukiwania `q` i stronicowania |
+| `sessions` | `sessions` (sesje rozpoczęte w kubełku — wg pierwszego wywołania w filtrze), `median_weighted` (mediana tokenów ważonych tych sesji), `median_raw` (mediana tokenów surowych), `median_ratio` (mediana stosunku ważone/surowe liczonego dla każdej sesji osobno, ułamek np. 0.1166; sesje bez surowych tokenów pomijane); liczone z całej listy okresu, bez wyszukiwania `q` i stronicowania |
 
 Nawyki nie mają `series`: wykres wyniku w czasie bierze `weeks[].score` z `/api/trends` (zawsze tygodnie).
 
@@ -253,7 +253,7 @@ w `aggregate()`, a mapa projektu ma `na` (jak w raporcie).
 
 **`GET /api/sessions`** — `DataStore.sessions_list(query)`. Parametry: filtry (`from`, `to`, `project`, `model`)
 oraz `sort` (`start`, `duration`, `calls`, `weighted` — domyślnie, `sub_pct`, `max_context`, `compactions`,
-`rebuilds`, `rebuild_waste`, `prompts`, `project`, `topic`), `dir` (`asc`/`desc`; domyślnie `desc`, dla
+`rebuilds`, `rebuild_waste`, `prompts`, `project`, `topic`, `raw`, `ratio`), `dir` (`asc`/`desc`; domyślnie `desc`, dla
 `project`/`topic` `asc`), `offset` (≥ 0), `limit` (1–500, domyślnie 50), `q` (wyszukiwanie: prefiks id sesji
 albo fragment tematu bez rozróżniania wielkości liter; przy `--private` tylko id). Zła wartość → 400.
 Sortowanie i stronicowanie robi serwer; remisy — nowsze sesje pierwsze. Odpowiedź: `{total, offset, limit,
@@ -291,7 +291,12 @@ Pomiar (prawdziwe dane): sesja z 2 003 wywołaniami — 0,37 s, 1,1 MB JSON.
 **Widok Sesje** (`#/sessions?sort=…&dir=…&o=…&q=…`): licznik sesji, pole wyszukiwania (opóźnienie 300 ms,
 fokus i wpisany tekst zostają po przerysowaniu; przy `--private` tylko po id), tabela sortowana przez serwer
 (`serverTable()` — klik w nagłówek zmienia hash), 50 wierszy na stronę z „Poprzednie / Następne”. Klik w wiersz
-otwiera sesję, klik w projekt ustawia filtr projektu.
+otwiera sesję, klik w projekt ustawia filtr projektu. Kolumny „surowe” (`raw`) i „ważone/surowe” (`ratio`) są sortowalne;
+`ratio` = tokeny ważone / surowe sesji (0 przy braku surowych) — średnia „cena” przetworzonego tokenu. Spada, gdy
+działa cache, model jest tańszy i jest mniej odpowiedzi, ale obniżają ją też długie rozmowy (dużo tanich odczytów
+z cache), więc niski stosunek sam nie znaczy oszczędności; porównuj z tokenami ważonymi (tooltip `help.ratio`).
+Wykres „Mediana … na sesję” ma przełącznik Ważone / Surowe / Stosunek ważone/surowe (tylko przerysowanie z już
+pobranej serii; wybór zostaje przy zmianie filtrów, ale nie po przeładowaniu strony); stosunek pokazany w %.
 
 **Widok sesji** (`#/session/<id>`): link „Wszystkie sesje”, temat (albo „Sesja bez tematu”), id, projekt,
 gałąź, czas, wersja Claude Code; karty (tokeny ważone, czas trwania, maks. kontekst i liczba wywołań ≥ 150k,

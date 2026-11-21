@@ -22,6 +22,14 @@ HELP = {  # tooltip texts for the "?" marks in the HTML report: key -> (pl, en)
                  "The main measure. Tokens counted by how heavily they use your limit: cache "
                  "read x0.1, new text x1, cache write x1.25, output x5, times the model weight "
                  "(Opus 5 x1, Sonnet 5 x0.4). Ratios taken from Anthropic's API pricing."),
+    "ratio": ("Tokeny ważone podzielone przez surowe: średnia „cena” jednego przetworzonego tokenu. "
+              "Spada, gdy działa cache, model jest tańszy albo jest mniej odpowiedzi. Ale długie rozmowy "
+              "też ją obniżają (dużo tanich odczytów z cache), więc niski stosunek sam nie znaczy "
+              "oszczędności — porównuj go z tokenami ważonymi.",
+              "Weighted tokens divided by raw tokens: the average \"price\" of one processed token. "
+              "It drops when the cache works, the model is cheaper or there is less output. But long "
+              "conversations lower it too (lots of cheap cache reads), so a low ratio is not efficiency "
+              "by itself — compare it with weighted tokens."),
     "hit": ("Jaka część rozmowy była tanim powtórnym odczytem z cache. Powyżej ~90% to dobry "
             "wynik; spadki = przerwy dłuższe niż czas życia cache (5 min lub 1 h) "
             "albo zmiana modelu.",
