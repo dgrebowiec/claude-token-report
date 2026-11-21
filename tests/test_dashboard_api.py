@@ -213,6 +213,7 @@ class ApiTest(_ServerCase):
         self.assertEqual(json.loads(body)["n_calls"], 9)
         self.assertEqual(store._stats, {})
         self.assertEqual(store._habits, {})
+        self.assertEqual(store._series, {})
 
     def test_sessions_list(self):
         data = self.get_json("/api/sessions")
@@ -283,6 +284,69 @@ class ApiTest(_ServerCase):
         self.get_json("/api/session/" + SESSION + "?model=gpt", status=400)
         self.assertEqual(self.get_json("/api/session/2222")["detail"]["id"], OTHER_SESSION)
         self.assertIn("error", self.get_json("/api/session/ffff9999", status=404))
+
+    def test_series_follow_the_timeline(self):
+        calls, sessions = load(self.root, None, None)
+        stats = aggregate(calls, sessions, Namer(False))
+        keys = ["2026-09-01", "2026-09-02"]
+        ov = self.get_json("/api/overview")
+        self.assertEqual([p["key"] for p in ov["timeline"]["periods"]], keys)
+        series = {name: self.get_json("/api/" + name)["series"]
+                  for name in ("overview", "cache", "context", "tools")}
+        series["sessions"] = self.get_json("/api/sessions?limit=1&q=rotate")["series"]
+        for name, s in series.items():
+            with self.subTest(view=name):
+                self.assertEqual((s["kind"], s["keys"]), ("day", keys))
+                self.assertEqual(len(s["labels"]), len(keys))
+        s = series["overview"]
+        for group in ("models", "projects"):
+            for line in s[group]:
+                self.assertEqual(len(line["values"]), len(keys))
+            self.assertAlmostEqual(sum(sum(x["values"]) for x in s[group]), stats.weighted, delta=1)
+        self.assertEqual({x["key"]: sum(x["values"]) for x in s["models"]}["claude-sonnet-5"],
+                         round(stats.by_model["claude-sonnet-5"].weighted, 1))
+        cache = series["cache"]
+        self.assertEqual(sum(cache["rebuilds"]), stats.rebuilds.count)
+        self.assertAlmostEqual(sum(cache["waste"]), stats.rebuilds.waste, delta=0.2)
+        self.assertEqual(len(cache["hit"]), len(keys))
+        ctx = series["context"]
+        main = [c.context for c in calls if not c.is_subagent]
+        self.assertEqual(max(ctx["max_context"]), max(main))
+        tools = self.get_json("/api/tools")
+        self.assertAlmostEqual(sum(sum(x["values"]) for x in series["tools"]["tools"]),
+                               tools["totals"]["weighted"], delta=1)
+        self.assertLessEqual(len(series["tools"]["tools"]), api.TOP_SERIES + 1)
+        self.assertEqual(sum(series["tools"]["result_tokens"]), tools["totals"]["tokens"])
+        # the session series counts the whole period, not the search
+        self.assertEqual(series["sessions"]["sessions"], [1, 1])
+        self.assertEqual(series["sessions"]["median_weighted"][1],
+                         round(stats.by_session[(OTHER_PROJECT, OTHER_SESSION)].weighted, 1))
+        # filters apply to the series
+        one = self.get_json("/api/cache?from=2026-09-02")["series"]
+        self.assertEqual(one["keys"], ["2026-09-02"])
+        sonnet = self.get_json("/api/overview?model=claude-sonnet-5")["series"]
+        self.assertEqual([x["key"] for x in sonnet["models"]], ["claude-sonnet-5"])
+        empty = self.get_json("/api/context?from=2030-01-01")["series"]
+        self.assertEqual((empty["keys"], empty["avg_context"]), ([], []))
+
+    def test_axis_by_week_and_other(self):
+        import datetime
+        from token_report.stats import MAX_TIMELINE_DAYS, Period, week_key
+        stats = Stats()
+        start = datetime.date(2026, 6, 1)  # a Monday
+        for n in range(MAX_TIMELINE_DAYS + 5):
+            d = start + datetime.timedelta(days=n)
+            stats.by_day[d.isoformat()] = Period(date=d)
+            loc = datetime.datetime.combine(d, datetime.time(12)).astimezone()
+            stats.by_week[week_key(loc)] = Period(date=d - datetime.timedelta(days=d.weekday()))
+        axis = api.Axis(stats)
+        self.assertEqual((axis.kind, len(axis)), ("week", 6))
+        t = datetime.datetime.combine(datetime.date(2026, 6, 10), datetime.time(9)).astimezone()
+        self.assertEqual(axis.index(t), 1)  # Wednesday of the second week
+        sums = {k: [float(i)] * 6 for i, k in enumerate("abcdefg", 1)}
+        lines = api._top_series(axis, sums, list("gfedcba"))
+        self.assertEqual([x["key"] for x in lines], list("gfedc") + [""])
+        self.assertEqual(lines[-1]["values"], [3.0] * 6)  # a + b
 
     def test_foreign_host_is_refused(self):
         resp, _ = self.request("/api/meta", headers={"Host": "evil.example:80"})

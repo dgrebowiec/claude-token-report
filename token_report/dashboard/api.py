@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import collections
 import datetime
+import statistics
 import threading
 from typing import Any, Callable, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
@@ -26,8 +27,8 @@ from ..stats import (CAUSES, CTX_BUCKETS, FEW_CALLS, GAP_BUCKETS, LONG_CONTEXT, 
                      _ttl_kind, aggregate, cache_hit, ctx_growth, iter_rebuilds, rebuild_cause,
                      timeline_kind)
 from ..tooltips import HELP
-from ..tools_usage import (ToolRow, TopResult, describe_input, tool_key, tool_totals, tool_usage,
-                           top_results)
+from ..tools_usage import (ToolRow, TopResult, describe_input, iter_tool_weights, tool_key,
+                           tool_totals, tool_usage, top_results)
 from ..transcripts import Call, SessionKey, SessionMeta, load
 from ..waste import advice, bash_note, iter_tool_results, skills_note
 
@@ -116,6 +117,7 @@ class DataStore:
             self._session_rows: Dict[Filters, List[Dict[str, Any]]] = {}
             self._session_json: Dict[SessionKey, Dict[str, Any]] = {}
             self._trends: Dict[Filters, Dict[str, Any]] = {}
+            self._series: Dict[Tuple[str, Filters], Dict[str, Any]] = {}
             # cards of finished weeks survive a reload: their calls do not change any more
             self._weeks: Dict[tuple, _trends.WeekCard] = getattr(self, "_weeks", {})
             self.models = collections.Counter(c.model for c in calls)
@@ -210,6 +212,21 @@ class DataStore:
                 self._habits[f] = out
             return out
 
+    def series(self, name: str, f: Filters,
+               build: Callable[[Stats, List[Call]], Dict[str, Any]]) -> Dict[str, Any]:
+        """the time series `name` of a view, build(stats, calls) computed once per filter set"""
+        stats = self.stats(f)
+        with self._lock:
+            cached = self._series.get((name, f))
+            if cached is not None:
+                return cached
+        calls = self.select(f)
+        with self._lock:
+            out = self._series.get((name, f))
+            if out is None:
+                out = self._series[(name, f)] = build(stats, calls)
+            return out
+
     # ------------------------------------------------------------------ sessions
 
     def session_rows(self, f: Filters) -> List[Dict[str, Any]]:
@@ -270,9 +287,11 @@ class DataStore:
         rows = sorted(rows, key=lambda r: r["start"], reverse=True)  # ties: the newest first
         rows.sort(key=key, reverse=direction == "desc")
         stats = self.stats(f)
+        all_rows = self.session_rows(f)  # the series ignores the search: it shows the period
+        series = self.series("sessions", f, lambda st, _: sessions_series(st, all_rows))
         return {"total": len(rows), "offset": offset, "limit": limit, "sort": sort, "dir": direction,
                 "q": search, "searchable": not self.private, "total_weighted": _r(stats.weighted),
-                "rows": rows[offset:offset + limit],
+                "rows": rows[offset:offset + limit], "series": series,
                 "filters": _filters_json(f), "empty": stats.n_calls == 0}
 
     def find_session(self, ident: str) -> Optional[SessionKey]:
@@ -457,10 +476,142 @@ def timeline_json(stats: Stats) -> Dict[str, Any]:
     return {"kind": kind, "periods": periods}
 
 
+# --------------------------------------------------------------------------- series over time
+
+TOP_SERIES = 5  # tools / models / projects drawn one by one in a series, the rest is "other"
+
+
+class Axis:
+    """the days or weeks of the overview timeline (timeline_kind), shared by every view's series"""
+
+    def __init__(self, stats: Stats) -> None:
+        self.kind = timeline_kind(stats)
+        periods = stats.periods(self.kind)
+        self.labels = [label for label, _ in periods]
+        self.periods = [p for _, p in periods]
+        self.dates = [p.date for p in self.periods]
+        self._index = {d: i for i, d in enumerate(self.dates)}
+
+    def __len__(self) -> int:
+        return len(self.dates)
+
+    def index(self, t: datetime.datetime) -> int:
+        """the bucket of a moment (local calendar day, or its Monday by week)"""
+        d = t.astimezone().date()
+        if self.kind == "week":
+            d -= datetime.timedelta(days=d.weekday())
+        return self._index[d]
+
+    def zeros(self) -> List[float]:
+        return [0.0] * len(self.dates)
+
+    def json(self, **values: Any) -> Dict[str, Any]:
+        out: Dict[str, Any] = {"kind": self.kind,
+                               "keys": [d.isoformat() if d else "" for d in self.dates],
+                               "labels": self.labels}
+        out.update(values)
+        return out
+
+
+def _rounded(values: Sequence[Optional[float]], digits: int = 1) -> List[Optional[float]]:
+    return [None if v is None else _r(v, digits) for v in values]
+
+
+def _top_series(axis: Axis, sums: Mapping[str, List[float]], order: Sequence[str],
+                name: Callable[[str], str] = str) -> List[Dict[str, Any]]:
+    """one series per key of the first TOP_SERIES of `order`, the other keys summed as "other"""
+    head = [k for k in order if k in sums][:TOP_SERIES]
+    out = [{"key": k, "name": name(k), "values": _rounded(sums[k])} for k in head]
+    rest = axis.zeros()
+    for k, values in sums.items():
+        if k not in head:
+            rest = [a + b for a, b in zip(rest, values)]
+    if any(rest):
+        out.append({"key": "", "name": L("inne", "other"), "values": _rounded(rest)})
+    return out
+
+
+def cache_series(stats: Stats, calls: List[Call]) -> Dict[str, Any]:
+    """cache hit (% of the context) and the extra of cache rewrites per day / week"""
+    axis = Axis(stats)
+    waste, count = axis.zeros(), [0] * len(axis)
+    for call, _, _, extra, _ in iter_rebuilds(calls):
+        i = axis.index(call.time)
+        waste[i] += extra
+        count[i] += 1
+    hit = [cache_hit(p.tokens) for p in axis.periods]
+    return axis.json(hit=_rounded(hit), rebuilds=count, waste=_rounded(waste),
+                     waste_pct=_rounded([pct(w, p.weighted) for w, p in zip(waste, axis.periods)], 2))
+
+
+def context_series(stats: Stats, calls: List[Call]) -> Dict[str, Any]:
+    """average and largest context of the main conversation, and the average cost of a call"""
+    axis = Axis(stats)
+    ctx_sum, ctx_n, ctx_max = axis.zeros(), [0] * len(axis), [0] * len(axis)
+    for c in calls:
+        if c.is_subagent:
+            continue
+        i = axis.index(c.time)
+        ctx_sum[i] += c.context
+        ctx_n[i] += 1
+        ctx_max[i] = max(ctx_max[i], c.context)
+    return axis.json(
+        avg_context=[int(round(s / n)) if n else None for s, n in zip(ctx_sum, ctx_n)],
+        max_context=[m if n else None for m, n in zip(ctx_max, ctx_n)],
+        avg_weighted=_rounded([p.weighted / p.calls if p.calls else None for p in axis.periods]))
+
+
+def tools_series(stats: Stats, calls: List[Call], rows: Sequence[ToolRow]) -> Dict[str, Any]:
+    """weighted tokens of the largest tools (by weighted tokens) and the result tokens"""
+    axis = Axis(stats)
+    sums: Dict[str, List[float]] = {}
+    names = {r.key: r.name for r in rows}
+    results = [0] * len(axis)
+    for res, weighted in iter_tool_weights(calls):
+        i = axis.index(res.call.time)
+        key = tool_key(res.name)[0]
+        sums.setdefault(key, axis.zeros())[i] += weighted
+        if res.tokens is not None:
+            results[i] += res.tokens
+    order = [r.key for r in sorted(rows, key=lambda r: (-r.weighted, r.key))]
+    return axis.json(tools=_top_series(axis, sums, order, lambda k: names.get(k, k)),
+                     result_tokens=results)
+
+
+def models_series(stats: Stats, calls: List[Call], project_of: Mapping[SessionKey, str]
+                  ) -> Dict[str, Any]:
+    """weighted tokens by model and by project (the largest ones, the rest as "other")"""
+    axis = Axis(stats)
+    models: Dict[str, List[float]] = {}
+    projects: Dict[str, List[float]] = {}
+    for c in calls:
+        i = axis.index(c.time)
+        models.setdefault(c.model, axis.zeros())[i] += c.weighted
+        projects.setdefault(project_of.get(c.session_key, ""), axis.zeros())[i] += c.weighted
+    rank = lambda b: [k for k, _ in sorted(b.items(), key=lambda kv: -kv[1].weighted)]  # noqa: E731
+    return axis.json(models=_top_series(axis, models, rank(stats.by_model)),
+                     projects=_top_series(axis, projects, rank(stats.by_project)))
+
+
+def sessions_series(stats: Stats, rows: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
+    """sessions started in each day / week and the median weighted tokens of those sessions"""
+    axis = Axis(stats)
+    per: List[List[float]] = [[] for _ in range(len(axis))]
+    for r in rows:
+        per[axis.index(datetime.datetime.fromisoformat(r["start"]))].append(r["weighted"])
+    return axis.json(sessions=[len(x) for x in per],
+                     median_weighted=_rounded([statistics.median(x) if x else None for x in per]))
+
+
 def overview_json(stats: Stats, store: Optional[DataStore] = None,
                   f: Optional[Filters] = None) -> Dict[str, Any]:
     total = stats.weighted
+    series = None
+    if store is not None:
+        series = store.series("models", f or Filters(),
+                              lambda st, calls: models_series(st, calls, store.project_of))
     return {
+        "series": series,
         "summary": summary_json(stats),
         "tokens": tokens_json(stats),
         "timeline": timeline_json(stats),
@@ -490,6 +641,7 @@ def cache_json(stats: Stats, store: Optional[DataStore] = None,
     rr = stats.rereads
     hit = cache_hit(stats.tokens)
     return {
+        "series": store.series("cache", f or Filters(), cache_series) if store else None,
         "cache_hit": None if hit is None else _r(hit),
         "tokens": {t: stats.tokens[t] for t in TOKEN_TYPES},
         "rebuilds": {
@@ -523,6 +675,7 @@ def context_json(stats: Stats, store: Optional[DataStore] = None,
     growth = ctx_growth(stats)
     long_w = stats.long_context_weighted()
     return {
+        "series": store.series("context", f or Filters(), context_series) if store else None,
         "few_calls": FEW_CALLS,
         "by_context": buckets,
         "long_buckets_weighted": _r(long_w),
@@ -568,6 +721,8 @@ def tools_json(stats: Stats, store: DataStore, f: Optional[Filters] = None) -> D
     total = stats.weighted
     totals = tool_totals(rows)
     return {
+        "series": store.series("tools", f or Filters(),
+                               lambda st, calls: tools_series(st, calls, rows)),
         "total_weighted": _r(total),
         "tools": [_tool_row_json(r, total) for r in rows],
         "totals": {"uses": totals["uses"], "results": totals["results"],

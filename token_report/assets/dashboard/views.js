@@ -205,6 +205,85 @@
   function pct2(v) { return fmt.pct(v, 1); }
   function sharePct(v) { return v == null ? '—' : fmt.pct(v, 1); }
 
+  var TOP_SERIES = 5; // api.TOP_SERIES: tools / models / projects drawn one by one
+
+  /* "X over time" panel of a view: `s` is the view's `series` (api.py, the days or weeks of the
+     overview timeline), `charts` [{title, draw(el, axis)}] drawn side by side; axis = {labels, title(i)} */
+  function overTime(title, hint, s, charts) {
+    var p = D.panel(title, { hint: hint });
+    p.classList.add('ot');
+    if (!s || !s.keys || !s.keys.length) { p.appendChild(muted(t('ot_empty'))); return p; }
+    var axis = {
+      labels: s.keys.map(function (k) { return fmt.date(k); }),
+      title: function (i) { return s.kind === 'week' ? t('ot_week', { v: fmt.date(s.keys[i]) }) : s.labels[i]; }
+    };
+    var boxes = charts.map(function (c) { return h('div.ot-chart', [h('h3', c.title), box()]); });
+    p.appendChild(boxes.length > 1 ? h('div.grid2.gap', boxes) : boxes[0]);
+    p.appendChild(h('p.note', t(s.kind === 'week' ? 'ot_by_week' : 'ot_by_day')));
+    // drawn after the panel is in the page (the charts need its width): see drawOverTime()
+    p._draw = function () { charts.forEach(function (c, i) { c.draw(boxes[i].lastChild, axis); }); };
+    return p;
+  }
+  function drawOverTime(root) {
+    Array.prototype.forEach.call(root.querySelectorAll('.ot'), function (p) { if (p._draw) { p._draw(); p._draw = null; } });
+  }
+  /* named series of the API ([{key, name, values}]) for Charts.stacked; "other" in grey */
+  function namedSeries(list) {
+    return list.map(function (x, i) {
+      return { name: x.name, values: x.values, color: x.key === '' ? 'var(--mut)' : Charts.color(i) };
+    });
+  }
+  function otLine(values, name, opts) {
+    return function (el, axis) {
+      var series = name == null ? values : [{ name: name, values: values || [], color: opts && opts.color }];
+      Charts.line(el, { labels: axis.labels, series: series }, Object.assign({ height: 190, title: axis.title,
+        empty: t('ot_empty') }, opts || {}));
+    };
+  }
+  function otStacked(series, opts) {
+    return function (el, axis) {
+      Charts.stacked(el, { labels: axis.labels, series: series }, Object.assign({ height: 190, title: axis.title,
+        totalLabel: t('total'), empty: t('ot_empty') }, opts || {}));
+    };
+  }
+
+  Object.assign(D.i18n.pl, {
+    ot_empty: 'Brak danych w tym okresie.', ot_week: 'tydzień od {v}', ot_loading: 'Liczenie wyniku tydzień po tygodniu…',
+    ot_by_day: 'Oś: kolejne dni wybranego okresu (jak na wykresie w Przeglądzie); filtry projektu i modelu działają też tutaj.',
+    ot_by_week: 'Oś: kolejne tygodnie (okres jest dłuższy niż 31 dni, jak na wykresie w Przeglądzie); filtry projektu i modelu działają też tutaj.',
+    ot_cache: 'Cache w czasie', ot_cache_hint: 'Czy cache działa coraz lepiej? Trafienie powinno trzymać się powyżej ~90%. Skoki nadmiaru przez przebudowy to dni z długimi przerwami albo zmianą modelu w środku rozmowy.',
+    ot_hit: 'Trafienie cache (% kontekstu)', ot_waste: 'Nadmiar przez przebudowy (% zużycia)', ot_hit_s: 'trafienie', ot_waste_s: 'nadmiar',
+    ot_ctx: 'Kontekst w czasie', ot_ctx_hint: 'Rosnący kontekst główny i rosnący koszt wywołania znaczą coraz dłuższe rozmowy. Spadek po zmianie nawyków (/clear przy nowym zadaniu, /compact w długiej pracy) widać tu wprost.',
+    ot_ctx_size: 'Kontekst głównej rozmowy', ot_ctx_avg: 'średni', ot_ctx_max: 'największy',
+    ot_call: 'Średni koszt jednego wywołania', ot_call_s: 'ważone na wywołanie',
+    ot_tools: 'Narzędzia w czasie', ot_tools_hint: 'Tokeny ważone wywołań z narzędziami, dla {n} największych narzędzi (reszta jako „inne”). Rosnące tokeny wyników oznaczają większe odczyty i dłuższe wyniki poleceń, które potem są czytane w każdym kolejnym wywołaniu.',
+    ot_tools_w: 'Tokeny ważone według narzędzia', ot_res: 'Tokeny wyników narzędzi', ot_res_s: 'tokeny wyników',
+    ot_models: 'Modele i projekty w czasie', ot_models_hint: 'Tokeny ważone według modelu i {n} największych projektów (reszta jako „inne”). Widać, kiedy praca przeszła na tańszy model albo który projekt pochłania zużycie.',
+    ot_by_model: 'Według modelu', ot_by_project: 'Według projektu',
+    ot_score: 'Wynik nawyków w czasie', ot_score_hint: 'Wynik ogólny karty nawyków policzony osobno dla każdego tygodnia (pon.–niedz.) — zawsze tygodniowo, niezależnie od długości okresu. Rosnąca linia to poprawa nawyków; szczegóły w widoku Trend.',
+    ot_score_s: 'wynik', ot_more: 'Trend obszarów →',
+    ot_sess: 'Sesje w czasie', ot_sess_hint: 'Ile sesji zaczęło się w danym dniu (albo tygodniu) i ile tokenów zużywa typowa (mediana) sesja. Rosnąca mediana to coraz dłuższe sesje — warto częściej zaczynać od nowa.',
+    ot_sess_n: 'Liczba sesji', ot_sess_s: 'sesje', ot_med: 'Mediana tokenów ważonych na sesję', ot_med_s: 'mediana'
+  });
+  Object.assign(D.i18n.en, {
+    ot_empty: 'No data in this period.', ot_week: 'week of {v}', ot_loading: 'Computing the score week by week…',
+    ot_by_day: 'Axis: the days of the chosen period (as on the Overview chart); the project and model filters apply here too.',
+    ot_by_week: 'Axis: the weeks (the period is longer than 31 days, as on the Overview chart); the project and model filters apply here too.',
+    ot_cache: 'Cache over time', ot_cache_hint: 'Is the cache working better? The hit rate should stay above ~90%. Spikes of rewrite extra are days with long pauses or a model switch mid-conversation.',
+    ot_hit: 'Cache hit (% of the context)', ot_waste: 'Extra from rewrites (% of usage)', ot_hit_s: 'hit', ot_waste_s: 'extra',
+    ot_ctx: 'Context over time', ot_ctx_hint: 'A growing main context and a growing cost per call mean longer and longer conversations. A drop after a change of habits (/clear for a new task, /compact in long work) shows here directly.',
+    ot_ctx_size: 'Context of the main conversation', ot_ctx_avg: 'average', ot_ctx_max: 'largest',
+    ot_call: 'Average cost of one call', ot_call_s: 'weighted per call',
+    ot_tools: 'Tools over time', ot_tools_hint: 'Weighted tokens of the calls with tools, for the {n} largest tools (the rest as “other”). Growing result tokens mean bigger reads and longer command output, which is then read on every later call.',
+    ot_tools_w: 'Weighted tokens by tool', ot_res: 'Tool result tokens', ot_res_s: 'result tokens',
+    ot_models: 'Models and projects over time', ot_models_hint: 'Weighted tokens by model and for the {n} largest projects (the rest as “other”). It shows when work moved to a cheaper model or which project takes the usage.',
+    ot_by_model: 'By model', ot_by_project: 'By project',
+    ot_score: 'Habit score over time', ot_score_hint: 'The overall score of the habit card computed separately for every week (Mon–Sun) — always weekly, whatever the length of the period. A rising line means better habits; details in the Trend view.',
+    ot_score_s: 'score', ot_more: 'Areas over time →',
+    ot_sess: 'Sessions over time', ot_sess_hint: 'How many sessions started on the day (or week) and how many tokens a typical (median) session uses. A growing median means longer and longer sessions — start afresh more often.',
+    ot_sess_n: 'Number of sessions', ot_sess_s: 'sessions', ot_med: 'Median weighted tokens per session', ot_med_s: 'median'
+  });
+
   // ------------------------------------------------------------------ Overview
 
   function signals(hb) {
@@ -300,7 +379,12 @@
       }
       var mix = box(), cause = box(), gap = box(), ttl = box(), files = box();
       var topRows = rb.top.map(function (e) { return Object.assign({}, e, { when: e.time }); });
+      var cs = c.series;
       root.appendChild(h('div.stack', [
+        overTime(t('ot_cache'), t('ot_cache_hint'), cs, [
+          { title: t('ot_hit'), draw: otLine(cs && cs.hit, t('ot_hit_s'), { yMax: 100, area: true, fmt: pct2,
+            bands: [{ from: 90, to: 100, color: 'var(--good)' }] }) },
+          { title: t('ot_waste'), draw: otLine(cs && cs.waste_pct, t('ot_waste_s'), { area: true, fmt: pct2, color: 'var(--s4)' }) }]),
         grid(
           sect(t('k_mix'), { help: 'types', hint: t('k_mix_hint') }, [mix]),
           sect(t('k_ttl'), { hint: t('k_ttl_hint') }, [ttl])),
@@ -319,6 +403,7 @@
         ], topRows, { sort: 'waste' }) : muted(t('k_rb_none'))]),
         sect(t('k_files'), { help: 'reread', hint: t('k_files_hint') }, [files])
       ]));
+      drawOverTime(root);
       var ctxTypes = ['cache_read', 'cache_write_5m', 'cache_write_1h', 'input'];
       donut(mix, ctxTypes.map(function (k) {
         return { label: t('t_' + k), value: c.tokens[k] || 0, color: TYPE_COLORS[k] };
@@ -357,8 +442,13 @@
       ]));
       function name(b) { return b.calls && b.calls < c.few_calls ? b.key + ' (' + t('x_few') + ')' : b.key; }
       var used = c.by_context.filter(function (b) { return b.calls; });
-      var split = box(), avg = box();
+      var split = box(), avg = box(), xs = c.series;
       root.appendChild(h('div.stack', [
+        overTime(t('ot_ctx'), t('ot_ctx_hint'), xs, [
+          { title: t('ot_ctx_size'), draw: otLine(xs && [
+            { name: t('ot_ctx_avg'), values: xs.avg_context },
+            { name: t('ot_ctx_max'), values: xs.max_context, color: 'var(--s4)' }], null, { area: true }) },
+          { title: t('ot_call'), draw: otLine(xs && xs.avg_weighted, t('ot_call_s'), { area: true, color: 'var(--s3)' }) }]),
         grid(
           sect(t('x_split'), { help: 'reading', hint: t('x_split_hint') }, [split]),
           sect(t('x_avg'), { help: 'avgcall', hint: t('x_avg_hint') }, [avg])),
@@ -385,6 +475,7 @@
         ].filter(Boolean), c.long_sessions, { sort: 'long_weighted', onRow: function (r) { location.hash = sessionHref(r.session); } })
           : muted(t('x_sess_none'))])
       ]));
+      drawOverTime(root);
       Charts.stacked(split, { labels: used.map(function (b) { return b.key; }), series: [
         { name: t('x_reading'), color: 'var(--s2)', values: used.map(function (b) { return b.reading; }) },
         { name: t('x_rest'), color: 'var(--s4)', values: used.map(function (b) { return Math.max(0, b.weighted - b.reading); }) }
@@ -454,8 +545,11 @@
         D.card({ label: t('n_skills'), help: 'skills', value: fmt.int(d.skills.unused_count),
           sub: t('n_skills_sub', { n: fmt.int(d.skills.available), v: tok(d.skills.unused_tokens) }) })
       ]));
-      var share = box(), costs = box();
+      var share = box(), costs = box(), ns = d.series;
       root.appendChild(h('div.stack', [
+        overTime(t('ot_tools'), t('ot_tools_hint', { n: TOP_SERIES }), ns, [
+          { title: t('ot_tools_w'), draw: otStacked(ns ? namedSeries(ns.tools) : []) },
+          { title: t('ot_res'), draw: otLine(ns && ns.result_tokens, t('ot_res_s'), { area: true }) }]),
         grid(
           sect(t('n_share'), { help: 'activity', hint: t('n_share_hint') }, [share]),
           sect(t('n_costs'), { hint: t('n_costs_hint') }, [costs])),
@@ -485,6 +579,7 @@
         bashSection(d.bash),
         skillsSection(d.skills)
       ]));
+      drawOverTime(root);
       var bySh = d.tools.slice().sort(function (a, b) { return b.weighted - a.weighted; });
       var head = bySh.slice(0, 6), rest = bySh.slice(6).reduce(function (a, r) { return a + r.weighted; }, 0);
       var items = head.map(function (r, i) { return { label: r.name, value: r.weighted, color: Charts.color(i) }; });
@@ -521,8 +616,12 @@
       var mb = box(), pb = box(), sides = box();
       var setModel = function (x) { D.go({ model: x.key }); };
       var setProject = function (x) { D.go({ project: x.key }); };
+      var ms = o.series;
       root.appendChild(h('div.stack', [
         h('p.hint.top-hint', t('m_hint')),
+        overTime(t('ot_models'), t('ot_models_hint', { n: TOP_SERIES }), ms, [
+          { title: t('ot_by_model'), draw: otStacked(ms ? namedSeries(ms.models) : []) },
+          { title: t('ot_by_project'), draw: otStacked(ms ? namedSeries(ms.projects) : []) }]),
         sect(t('m_models'), { help: 'models' }, [filterBar('model', r.model), split(mb, rankTable(o.models,
             { key: 'name', label: t('col_model'), cls: 'm' },
             [{ key: 'weight', label: t('col_weight'), num: true, help: 'mweight', fmt: function (v) { return 'x' + String(+(+v).toPrecision(2)); } }],
@@ -537,6 +636,7 @@
           { key: 'name', label: t('col_where') },
           [{ key: 'avg_context', label: t('col_avgctx'), num: true, fmt: tok }]))])
       ]));
+      drawOverTime(root);
       Charts.bars(mb, o.models.map(function (x) { return { key: x.key, label: x.name, value: x.weighted, sub: fmt.pct(x.share) }; }),
         { limit: 8, onClick: setModel });
       Charts.bars(pb, o.projects.map(function (x) { return { key: x.key, label: x.name, value: x.weighted, sub: fmt.pct(x.share) }; }),
@@ -701,9 +801,35 @@
     el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
   }
 
+  /* the weekly overall score of /api/trends, loaded after the card: a cold trend takes seconds */
+  function scoreOverTime(filters) {
+    var p = D.panel(t('ot_score'), { hint: t('ot_score_hint') });
+    p.classList.add('ot');
+    var el = h('div.ot-chart', muted(t('ot_loading')));
+    p.appendChild(el);
+    D.api('trends', filters).then(function (tr) {
+      if (!p.isConnected) return; // the view changed meanwhile
+      el.textContent = '';
+      var weeks = tr.weeks || [];
+      if (!weeks.some(function (w) { return w.score != null; })) { el.appendChild(muted(t('ot_empty'))); return; }
+      var chart = box();
+      el.appendChild(chart);
+      Charts.line(chart, { labels: weeks.map(function (w) { return fmt.date(w.start); }),
+        series: [{ name: t('ot_score_s'), values: weeks.map(function (w) { return w.score; }) }] },
+        { yMax: 100, height: 190, area: true, fmt: function (v) { return Math.round(v) + ''; }, aria: t('ot_score'),
+          title: function (i) { return t('tr_week', { v: weeks[i].key }) + ' · ' + fmt.date(weeks[i].start) + ' – ' + fmt.date(weeks[i].end); },
+          bands: [{ from: 0, to: 40, color: 'var(--bad)' }, { from: 40, to: 75, color: 'var(--warn)' },
+            { from: 75, to: 100, color: 'var(--good)' }] });
+      el.appendChild(h('a.more', { href: D.link('trend') }, t('ot_more')));
+    }).catch(function (e) {
+      if (p.isConnected) { el.textContent = ''; el.appendChild(muted(e && e.message ? e.message : String(e))); }
+    });
+    return p;
+  }
+
   D.view('habits', {
     endpoints: ['habits'],
-    render: function (root, data) {
+    render: function (root, data, ctx) {
       var hb = data.habits, list = hb.habits;
       var counts = {};
       hb.statuses.forEach(function (s) { counts[s.key] = s.count; });
@@ -750,7 +876,7 @@
           h('span.h-gval', metricText(x.metric.value, x.metric.unit)), h('p', x.verdict)])]);
       })));
 
-      var stack = h('div.stack', [good]);
+      var stack = h('div.stack', [scoreOverTime(ctx.filters), good]);
       GROUPS.forEach(function (st) {
         var items = list.filter(function (x) { return x.status === st; });
         if (!items.length) return;
@@ -905,6 +1031,12 @@
         input.focus();
         input.setSelectionRange(input.value.length, input.value.length);
       }
+      var ss = s.series;
+      root.insertBefore(overTime(t('ot_sess'), t('ot_sess_hint'), ss, [
+        { title: t('ot_sess_n'), draw: otStacked([{ name: t('ot_sess_s'), values: ss ? ss.sessions : [], color: 'var(--s2)' }],
+          { fmt: fmt.int, legend: false }) },
+        { title: t('ot_med'), draw: otLine(ss && ss.median_weighted, t('ot_med_s'), { area: true, color: 'var(--s3)' }) }]), p);
+      drawOverTime(root);
       if (!s.rows.length) { p.appendChild(muted(t('sl_none'))); return; }
       var total = s.total_weighted || 0;
       var cols = [

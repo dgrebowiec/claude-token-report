@@ -12,8 +12,8 @@ import heapq
 import os
 import statistics
 from dataclasses import dataclass, field
-from typing import (TYPE_CHECKING, Any, Dict, Iterable, List, Mapping, NamedTuple, Optional, Set,
-                    Tuple)
+from typing import (TYPE_CHECKING, Any, Dict, Iterable, Iterator, List, Mapping, NamedTuple,
+                    Optional, Set, Tuple)
 
 from .classify import call_activities, classify_tool
 from .waste import ToolResult, iter_tool_results, result_weight
@@ -82,22 +82,29 @@ def _detail(res: ToolResult, namer: Optional["Namer"]) -> Optional[str]:
     return None
 
 
-def tool_usage(calls: Iterable["Call"], namer: Optional["Namer"] = None) -> List[ToolRow]:
-    """one row per tool, the most expensive results first"""
-    rows: Dict[str, ToolRow] = {}
+def iter_tool_weights(calls: Iterable["Call"]) -> Iterator[Tuple[ToolResult, float]]:
+    """(tool result, its share of its call's weighted tokens) for every tool use"""
     shares: Dict[int, Dict[Any, float]] = {}  # id(call) -> tool id -> share of the call
     for res in iter_tool_results(calls):
         call = res.call
         if id(call) not in shares:
             shares[id(call)] = {tid: share for tid, (_, share)
                                 in zip(call.tools, call_activities(call))}
+        yield res, call.weighted * shares[id(call)][res.tool_id]
+
+
+def tool_usage(calls: Iterable["Call"], namer: Optional["Namer"] = None) -> List[ToolRow]:
+    """one row per tool, the most expensive results first"""
+    rows: Dict[str, ToolRow] = {}
+    for res, weighted in iter_tool_weights(calls):
+        call = res.call
         key, name, server = tool_key(res.name)
         row = rows.get(key)
         if row is None:
             row = rows[key] = ToolRow(key, name, classify_tool(res.name, res.input), server)
         row.uses += 1
         row.session_keys.add(call.session_key)
-        row.weighted += call.weighted * shares[id(call)][res.tool_id]
+        row.weighted += weighted
         if res.tokens is not None:
             row.sizes.append(res.tokens)
             row.result_cost += result_weight(res.tokens, call.model, res.later)

@@ -117,6 +117,24 @@ i `empty` (`true`, gdy filtr nie objął żadnego wywołania — liczby są wted
   `--private`).
 - `/api/tools` i `/api/habits` — sekcje „Narzędzia” i „Karta nawyków” niżej.
 
+**Serie w czasie (`series`).** `/api/overview`, `/api/cache`, `/api/context`, `/api/tools` i `/api/sessions`
+mają pole `series` — miary swojej kategorii w kolejnych dniach albo tygodniach. Oś (`Axis` w `api.py`) jest ta sama
+co `timeline` Przeglądu: `timeline_kind()` (dni; tygodnie, gdy okres ma ponad `MAX_TIMELINE_DAYS` = 31 dni
+z danymi), kubełki tylko dla dni / tygodni z wywołaniami, wywołanie trafia do swojego lokalnego dnia albo
+poniedziałku tygodnia. Wspólne klucze: `kind`, `keys` (data dnia / poniedziałku, ISO), `labels` (jak w `timeline`);
+każda lista ma tyle punktów, ile `keys`. `null` = brak danych w kubełku. Seria liczona raz na filtr
+(`DataStore.series(name, f, build)`, cache do `reload()`).
+
+| endpoint | pola `series` |
+|---|---|
+| `overview` | `models`, `projects` — `[{key, name, values}]`: tokeny ważone `TOP_SERIES` (5) największych modeli / projektów za okres, reszta jako `{key: "", name: "inne"}`; suma serii = `summary.weighted` |
+| `cache` | `hit` (trafienie cache % kontekstu kubełka, `cache_hit()`), `rebuilds` (liczba przebudów), `waste` (nadmiar z `iter_rebuilds()`; suma = `rebuilds.waste`), `waste_pct` (% tokenów ważonych kubełka) |
+| `context` | `avg_context`, `max_context` (kontekst głównej rozmowy — bez subagentów), `avg_weighted` (średni koszt wywołania, wszystkie wywołania) |
+| `tools` | `tools` — tokeny ważone 5 narzędzi o największym `weighted` + „inne” (podział jak w `tool_usage()`, wspólny generator `iter_tool_weights()`; suma = `totals.weighted`); `result_tokens` (szacowane tokeny wyników; suma = `totals.tokens`) |
+| `sessions` | `sessions` (sesje rozpoczęte w kubełku — wg pierwszego wywołania w filtrze), `median_weighted` (mediana tokenów ważonych tych sesji); liczone z całej listy okresu, bez wyszukiwania `q` i stronicowania |
+
+Nawyki nie mają `series`: wykres wyniku w czasie bierze `weeks[].score` z `/api/trends` (zawsze tygodnie).
+
 **Prywatność.** Przy `--private` nazwy projektów, plików i typów subagentów idą przez `Namer`; w `top`
 przebudów jest tylko id sesji i nazwa projektu z `Namer` (nigdy katalog projektu z `file_key`), a treść
 próśb nie trafia do żadnego endpointu.
@@ -434,6 +452,23 @@ Dane: `/api/habits` (karta z `habits.py`, patrz „Karta nawyków”). Układ od
 - Polecenia w działaniach (`/compact`, tekst w `` ` ``, `claude-token-report --…`) są wyróżnione jako `code`
   z przyciskiem „kopiuj” (Clipboard API, zapasowo `execCommand('copy')`, potwierdzenie w toaście) — `richText()`
   w `views.js`.
+
+**Wykres w czasie w każdej zakładce** (poza Przeglądem, który ma własną oś czasu) — panel pod kartami, nad
+resztą widoku: tytuł, krótkie „co to znaczy”, dwa wykresy obok siebie (jeden pod drugim na wąskim ekranie)
+i notka o osi (dni / tygodnie, filtry projektu i modelu działają). Pusty `series` → „Brak danych w tym okresie”.
+
+| widok | wykresy w czasie |
+|---|---|
+| Cache | trafienie cache % (linia, pas ≥ 90% na zielono) · nadmiar przez przebudowy w % zużycia (linia) |
+| Kontekst | średni i największy kontekst głównej rozmowy (dwie linie) · średni koszt jednego wywołania (linia) |
+| Narzędzia | tokeny ważone 5 największych narzędzi + „inne” (słupki skumulowane, „inne” szare) · tokeny wyników narzędzi (linia) |
+| Modele i projekty | tokeny ważone wg modelu · wg 5 największych projektów + „inne” (słupki skumulowane) |
+| Nawyki | wynik ogólny tydzień po tygodniu (linia 0–100 z pasami < 40 / 40–75 / ≥ 75) z `/api/trends`, ładowany osobno po wyrysowaniu karty (zimne `/api/trends` to kilka sekund), z linkiem do widoku Trend |
+| Sesje | liczba rozpoczętych sesji (słupki) · mediana tokenów ważonych na sesję (linia); panel nad listą, nie zmienia się przy wyszukiwaniu ani stronicowaniu |
+
+Kod: `overTime(title, hint, series, [{title, draw(el, axis)}])` tworzy panel, `drawOverTime(root)` rysuje
+wykresy po wstawieniu panelu do strony (potrzebna szerokość), `otLine()` / `otStacked()` — gotowe `draw`,
+`namedSeries()` — serie API dla `Charts.stacked`; wykres Nawyków — `scoreOverTime(filters)`.
 
 Pomocnicze funkcje `views.js`: `sect(title, {help, hint}, kids)` (panel), `grid(...)` (dwie kolumny),
 `split(a, b)` (wykres obok szerszej tabeli), `shortTable(cols, rows, opts, n)` (tabela z przyciskiem

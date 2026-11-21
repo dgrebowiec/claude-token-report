@@ -242,3 +242,28 @@ Plan: [dashboard.md](dashboard.md)
   się do `n // 2` tygodni zamiast wymagać 8 tygodni. Bieżący (niepełny) tydzień wchodzi do serii i do okna
   „ostatnie”.
 - **Dalej:** krok 10 — wykres wyniku w zakładce Nawyki może użyć `weeks[].score` z `/api/trends`.
+
+## 2026-11-21 — Krok 10: Wykresy w czasie w każdej zakładce — DONE
+
+- **Zrobiono:** w `token_report/dashboard/api.py` klasa `Axis` (oś `timeline_kind()` jak w Przeglądzie: dni albo
+  tygodnie, kubełek = lokalny dzień / poniedziałek), `_top_series()` (5 największych + „inne”), buildery
+  `cache_series`, `context_series`, `tools_series`, `models_series`, `sessions_series` i cache
+  `DataStore.series(name, f, build)`; pole `series` w `/api/overview`, `cache`, `context`, `tools`, `sessions`.
+  W `tools_usage.py` wydzielony generator `iter_tool_weights()` (ten sam podział tokenów co `tool_usage()`).
+  W `views.js` panel `overTime()` pod kartami w Cache, Kontekst, Narzędzia, Modele i projekty, Sesje (nad listą)
+  oraz `scoreOverTime()` w Nawykach (wynik z `/api/trends`, ładowany osobno); style `.ot` w `dashboard.css`.
+- **Weryfikacja:** `python3 -m unittest` → 193 testy, OK (nowe: `test_series_follow_the_timeline` — długość serii
+  = kubełki osi, sumy modeli / projektów = tokeny ważone okresu, nadmiar przebudów = `rebuilds.waste`, narzędzia =
+  `totals.weighted`, wyniki = `totals.tokens`, filtry daty i modelu; `test_axis_by_week_and_other` — oś tygodniowa
+  i „inne”). Przeglądarka (`agent-browser`, serwery 8811 pl i 8812 en `--private`): 30 dni wszystkie zakładki,
+  cała historia (oś tygodniowa), 7 dni + projekt przy 360 px (bez poziomego przewijania), pusty filtr → stan
+  „No data”, brak błędów w konsoli, brak ścieżek w `--private`. Zrzuty (poza repo):
+  `/tmp/claude-1000/dashboard-shots/ot-{cache,context,tools,models,sessions,habits}-pl.png`,
+  `ot-grid.png`, `ot-tools-en-private-360.png`, `ot-models-en-all.png`.
+- **Pomiar:** serie liczone raz na filtr; `/api/tools` (z serią) 0,5 s, `context` / `overview` / `sessions` < 0,1 s
+  po rozgrzanym `aggregate()`.
+- **Decyzje:** kontekst w czasie liczony tylko dla głównej rozmowy (subagenci zaniżaliby średnią), średni koszt
+  wywołania — dla wszystkich. Sesja trafia do kubełka swojego pierwszego wywołania w filtrze. Seria sesji ignoruje
+  wyszukiwanie i stronicowanie (pokazuje okres). Narzędzia jako tokeny ważone (skumulowane), nie % — sumy
+  dają się sprawdzić z tabelą.
+- **Dalej:** krok 11 — efektywność.
