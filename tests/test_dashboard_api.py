@@ -5,6 +5,7 @@ import os
 import tempfile
 import threading
 import unittest
+from urllib.parse import quote
 
 from tests.test_end_to_end import (PROJECT, SESSION, _assistant, _usage, _user, _write_jsonl,
                                    make_transcripts)
@@ -251,6 +252,19 @@ class ApiTest(_ServerCase):
                       "sort=calls&sort=weighted"):
             with self.subTest(query=query):
                 self.get_json("/api/sessions?" + query, status=400)
+
+    def test_sessions_points(self):
+        # every session of the filters, whatever the page and the search
+        data = self.get_json("/api/sessions?limit=1&q=rotate")
+        self.assertEqual(len(data["rows"]), 1)
+        pts = {p[0]: p for p in data["points"]}
+        self.assertEqual(set(pts), {SESSION, OTHER_SESSION})
+        row = {r["session"]: r for r in self.get_json("/api/sessions")["rows"]}[SESSION]
+        sid, start, weighted, ratio, prompts, topic = pts[SESSION]
+        self.assertEqual((start, weighted, ratio, prompts, topic),
+                         (row["start"], row["weighted"], row["ratio"], row["prompts"], row["topic"]))
+        only = self.get_json("/api/sessions?project=" + quote(OTHER_CWD))["points"]
+        self.assertEqual([p[0] for p in only], [OTHER_SESSION])
 
     def test_session_detail(self):
         data = self.get_json("/api/session/11111111-aaaa")  # an id prefix

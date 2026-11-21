@@ -257,7 +257,9 @@ oraz `sort` (`start`, `duration`, `calls`, `weighted` — domyślnie, `sub_pct`,
 `project`/`topic` `asc`), `offset` (≥ 0), `limit` (1–500, domyślnie 50), `q` (wyszukiwanie: prefiks id sesji
 albo fragment tematu bez rozróżniania wielkości liter; przy `--private` tylko id). Zła wartość → 400.
 Sortowanie i stronicowanie robi serwer; remisy — nowsze sesje pierwsze. Odpowiedź: `{total, offset, limit,
-sort, dir, q, searchable, total_weighted, rows, filters, empty}`, wiersz: `{session, project, topic (≤ 160
+sort, dir, q, searchable, total_weighted, rows, points, series, filters, empty}`; `points` — wszystkie sesje z
+filtrów (bez stronicowania i wyszukiwania; tylko z tokenami ważonymi > 0) jako tablice `[session, start, weighted,
+ratio, prompts, topic]` (wykres rozrzutu); wiersz: `{session, project, topic (≤ 160
 znaków, "" przy --private), start, end, duration (min), calls, weighted, raw, sub_pct, max_context,
 compactions, prompts, rebuilds, rebuild_waste, ttl ("5m"/"1h"/"mixed"/null)}`. Liczby dotyczą wywołań sesji
 w filtrach (`aggregate()` → `by_session`, `rebuilds.by_session`); kompaktowania i prośby — całej sesji
@@ -297,6 +299,17 @@ działa cache, model jest tańszy i jest mniej odpowiedzi, ale obniżają ją te
 z cache), więc niski stosunek sam nie znaczy oszczędności; porównuj z tokenami ważonymi (tooltip `help.ratio`).
 Wykres „Mediana … na sesję” ma przełącznik Ważone / Surowe / Stosunek ważone/surowe (tylko przerysowanie z już
 pobranej serii; wybór zostaje przy zmianie filtrów, ale nie po przeładowaniu strony); stosunek pokazany w %.
+
+**Wykres rozrzutu sesji** (panel „Które sesje są tanie i zwięzłe” pod wykresami w czasie, `sessionScatter()`):
+jedna kropka = sesja z `points` (wszystkie sesje z filtrów, nie tylko bieżąca strona tabeli). Oś X to `ratio`
+(ważone / surowe, liniowa; kilka skrajnych wartości powyżej ~1,6 × 97. percentyla ląduje na prawej krawędzi),
+oś Y to tokeny ważone na jedną prośbę (`weighted / prompts`, skala **logarytmiczna**, bo rozrzut sięga kilku
+rzędów wielkości), wielkość kropki ∝ √tokeny ważone sesji. **Sesje bez próśb (`prompts` = 0) są pominięte** —
+nie ma na co dzielić; ich liczba jest w opisie panelu. Przerywane linie to mediany X i Y wszystkich kropek;
+dzielą wykres na cztery pola: lewy dolny „tanio i zwięźle”, lewy górny „rozdęty kontekst” (tanie tokeny, ale dużo
+ich na prośbę — długie rozmowy), prawy dolny „drogie tokeny” (przebudowy cache, restarty, droższy model, dużo
+wyjścia), prawy górny „drogo”. Tooltip: temat (przy `--private` `#id`), data, ważone, ważone/surowe, ważone na
+prośbę, prośby. Klik w kropkę otwiera sesję; na dotyku pierwsze stuknięcie pokazuje tooltip, drugie otwiera.
 
 **Widok sesji** (`#/session/<id>`): link „Wszystkie sesje”, temat (albo „Sesja bez tematu”), id, projekt,
 gałąź, czas, wersja Claude Code; karty (tokeny ważone, czas trwania, maks. kontekst i liczba wywołań ≥ 150k,
@@ -481,6 +494,7 @@ wartości, `opts.empty` to tekst przy braku danych):
 | `Charts.bars(el, [{label, value, color?, sub?}], opts)` | poziomy ranking (wiersze HTML), `opts.onClick(item)` — klik / Enter, `opts.limit`, `opts.tip(item)` |
 | `Charts.donut(el, [{label, value, color?}], opts)` | donut z legendą i %, `opts.total` (np. 100 — reszta pierścienia pusta), `opts.center {value, label}`, `opts.size` |
 | `Charts.spark(el, values, opts)` | sparkline; z `opts.labels` tooltip punktu |
+| `Charts.scatter(el, [{x, y, size?, color?, tip}], opts)` | wykres rozrzutu: `opts.log` (Y logarytmiczna), `xFmt` / `yFmt`, `xTitle` / `yTitle`, przerywane mediany (`medians: false` wyłącza, `medianLabel`), `quadrants {bl, tl, br, tr}` (podpisy czterech pól), `onClick(point)`; wielkość kropki z `size` (√), tooltip z `point.tip` (jak `Charts.tip.show`), mediany liczone ze wszystkich punktów |
 | `Charts.timeline(el, d, opts)` | oś czasu sesji (widok sesji); `opts.legend` — lista pozycji albo funkcja `(widoczne wywołania) → lista` |
 | pozycja legendy `{label, color, shape?, note?, keys?}` | `shape` rysuje znacznik jak na wykresie (`line`, `dots`, `dot`, `tri`, `tri-o`, `compact`, `gap`, `thr`, `rb`, domyślnie kwadrat); z `note` legenda jest siatką opisów („etykieta — wyjaśnienie”), `keys [{color, label}]` dopisuje kolorowe klucze |
 

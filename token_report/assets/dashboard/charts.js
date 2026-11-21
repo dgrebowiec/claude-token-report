@@ -6,6 +6,7 @@
  *   Charts.donut(el, [{label, value, color?}], opts)                      donut with legend
  *   Charts.spark(el, values, opts)                                        sparkline
  *   Charts.timeline(el, d, opts)                                          one session, call by call
+ *   Charts.scatter(el, [{x, y, size?, tip, ...}], opts)                   one dot per item, dashed median lines
  *     (opts.titles: [top pane, bottom pane])
  *
  * Common opts: fmt(v) for values (default Charts.fmtTok), height, empty (text shown when there is
@@ -811,6 +812,127 @@
     mount(el, draw);
   }
 
-  window.Charts = { stacked: stacked, line: line, bars: bars, donut: donut, spark: spark, timeline: timeline,
+
+  // ------------------------------------------------------------------ scatter
+
+  function median(a) {
+    var v = a.slice().sort(function (p, q) { return p - q; }), n = v.length;
+    return n % 2 ? v[(n - 1) >> 1] : (v[n / 2 - 1] + v[n / 2]) / 2;
+  }
+
+  /* round tick values for a log axis between lo and hi: 1, 2, 5 per decade */
+  function logTicks(lo, hi) {
+    var out = [], d = Math.floor(Math.log10(lo)), e = Math.ceil(Math.log10(hi));
+    for (var k = d; k <= e; k++) [1, 2, 5].forEach(function (m) {
+      var v = m * Math.pow(10, k);
+      if (v >= lo && v <= hi) out.push(v);
+    });
+    if (out.length > 9) out = out.filter(function (v) { return /^[15]/.test(String(+v.toPrecision(2))); });
+    return out;
+  }
+
+  /* points: [{x, y, size?, color?, tip: content for Charts.tip, label? (aria)}]
+     opts: xFmt, yFmt, log (y axis logarithmic), medians (dashed median lines, default true), xTitle, yTitle,
+           quadrants {bl, tl, br, tr} (labels of the four areas the median lines make), height,
+           onClick(point), aria, empty. Medians and the quadrants are of all the points. */
+  function scatter(el, pts, opts) {
+    opts = opts || {};
+    pts = (pts || []).filter(function (p) { return isFinite(p.x) && isFinite(p.y) && (!opts.log || p.y > 0); });
+    el.classList.add('chart', 'sc-chart');
+    if (!pts.length) return empty(el, opts);
+    var xf = opts.xFmt || fmtTok, yf = opts.yFmt || fmtTok;
+    var mx = median(pts.map(function (p) { return p.x; })), my = median(pts.map(function (p) { return p.y; }));
+    var sizes = pts.map(function (p) { return p.size || 0; }), smax = Math.max.apply(null, sizes), smin = Math.min.apply(null, sizes);
+    var selected = null, lastType = 'mouse';
+
+    function draw() {
+      el.textContent = '';
+      var W = Math.max(280, el.clientWidth || 600), H = opts.height || (W < 480 ? 320 : 380);
+      var xs = pts.map(function (p) { return p.x; }), ys = pts.map(function (p) { return p.y; });
+      var xhi = Math.max.apply(null, xs);
+      var ylo = Math.min.apply(null, ys), yhi = Math.max.apply(null, ys);
+      var xt, yt, x, y, x0, x1, yTop = 12, yb = H - 42;
+      var sx = xs.slice().sort(function (a, b) { return a - b; }), q97 = sx[Math.min(sx.length - 1, Math.floor(sx.length * 0.97))];
+      if (xhi > q97 * 1.6) xhi = q97 * 1.15; // a few far outliers must not squeeze the rest: they sit on the right edge
+      xt = ticks(xhi, 5);
+      var xbase = 0, xtop = xt[xt.length - 1];
+      if (opts.log) {
+        var llo = Math.log10(ylo / 1.25), lhi = Math.log10(yhi * 1.25);
+        yt = logTicks(Math.pow(10, llo), Math.pow(10, lhi));
+        y = function (v) { return yb - (Math.log10(v) - llo) / (lhi - llo) * (yb - yTop); };
+      } else {
+        var yr = ticks(yhi, 4); yt = yr;
+        y = function (v) { return yb - v / yr[yr.length - 1] * (yb - yTop); };
+      }
+      x0 = padLeft(yf(yt[yt.length - 1])) + (opts.yTitle ? 14 : 0); x1 = W - 10;
+      x = function (v) { return x0 + (Math.min(v, xtop) - xbase) / (xtop - xbase) * (x1 - x0); };
+      var root = svg('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': opts.aria || '' }, el);
+      var g = svg('g', {}, root);
+      yt.forEach(function (v, i) {
+        svg('line', { x1: x0, x2: x1, y1: y(v), y2: y(v), 'class': 'gl' }, g);
+        svg('text', { x: x0 - 8, y: y(v) + 4, 'text-anchor': 'end', 'class': 'ax' }, g).textContent = yf(v);
+      });
+      xt.forEach(function (v) {
+        if (x(v) > x1 + 1) return;
+        svg('line', { x1: x(v), x2: x(v), y1: yTop, y2: yb, 'class': 'gl' }, g);
+        svg('text', { x: x(v), y: yb + 16, 'text-anchor': 'middle', 'class': 'ax' }, g).textContent = xf(v);
+      });
+      svg('line', { x1: x0, x2: x1, y1: yb, y2: yb, 'class': 'gl gl0' }, g);
+      if (opts.xTitle) svg('text', { x: (x0 + x1) / 2, y: H - 6, 'text-anchor': 'middle', 'class': 'ax sc-ax' }, g).textContent = opts.xTitle;
+      if (opts.yTitle) svg('text', { transform: 'translate(11,' + (yTop + yb) / 2 + ') rotate(-90)', 'text-anchor': 'middle',
+        'class': 'ax sc-ax' }, g).textContent = opts.yTitle;
+      var med = opts.medians !== false;
+      if (med) {
+        svg('line', { x1: x(mx), x2: x(mx), y1: yTop, y2: yb, 'class': 'sc-med' }, g);
+        svg('line', { x1: x0, x2: x1, y1: y(my), y2: y(my), 'class': 'sc-med' }, g);
+        var mt = svg('text', { x: x(mx) + 4, y: yb - 4, 'class': 'sc-medt' }, g);
+        mt.textContent = (opts.medianLabel || 'median') + ' ' + xf(mx);
+        var mt2 = svg('text', { x: x1 - 4, y: y(my) - 4, 'text-anchor': 'end', 'class': 'sc-medt' }, g);
+        mt2.textContent = (opts.medianLabel || 'median') + ' ' + yf(my);
+      }
+      var q = opts.quadrants;
+      if (q) {
+        var qt = function (txt, ax, ay, anchor, cls) {
+          if (txt) svg('text', { x: ax, y: ay, 'text-anchor': anchor, 'class': 'sc-q ' + cls }, g).textContent = txt;
+        };
+        qt(q.tl, x0 + 8, yTop + 14, 'start', 'bad'); qt(q.tr, x1 - 8, yTop + 14, 'end', 'bad2');
+        qt(q.bl, x0 + 8, yb - 8 - (med ? 14 : 0), 'start', 'good'); qt(q.br, x1 - 8, yb - 8 - (med ? 14 : 0), 'end', 'bad');
+      }
+      var rad = function (p) {
+        if (!(smax > 0)) return 4.5;
+        var f = smax === smin ? 0.5 : (Math.sqrt(p.size || 0) - Math.sqrt(smin)) / (Math.sqrt(smax) - Math.sqrt(smin));
+        return 3 + 6 * Math.max(0, Math.min(1, f));
+      };
+      var dots = svg('g', {}, g), cur = null;
+      // big dots first, so small ones stay clickable on top of them
+      pts.map(function (p, i) { return i; }).sort(function (a, b) { return rad(pts[b]) - rad(pts[a]); }).forEach(function (i) {
+        var p = pts[i];
+        var c = svg('circle', { cx: x(p.x), cy: y(p.y), r: rad(p), 'class': 'sc-dot', style: 'fill:' + (p.color || opts.color || 'var(--s1)') }, dots);
+        c.addEventListener('pointerdown', function (ev) { lastType = ev.pointerType || 'mouse'; });
+        c.addEventListener('pointermove', function (ev) {
+          if (lastType === 'touch') return;
+          if (cur && cur !== c) cur.classList.remove('hot');
+          cur = c; c.classList.add('hot');
+          var r = c.getBoundingClientRect();
+          tip.show(r.left + r.width / 2, r.top, p.tip);
+        });
+        c.addEventListener('pointerleave', function () { c.classList.remove('hot'); tip.hide(); });
+        c.addEventListener('click', function () {
+          if (lastType === 'touch' && selected !== p) { // a first tap shows the tooltip, the second one opens
+            selected = p;
+            if (cur) cur.classList.remove('hot');
+            cur = c; c.classList.add('hot');
+            var r = c.getBoundingClientRect();
+            tip.show(r.left + r.width / 2, r.top, p.tip);
+            return;
+          }
+          if (opts.onClick) opts.onClick(p);
+        });
+        if (opts.onClick) c.style.cursor = 'pointer';
+      });
+    }
+    mount(el, draw);
+  }
+  window.Charts = { scatter: scatter, stacked: stacked, line: line, bars: bars, donut: donut, spark: spark, timeline: timeline,
     tip: tip, color: color, colors: COLORS, fmtTok: fmtTok, ticks: ticks };
 })();

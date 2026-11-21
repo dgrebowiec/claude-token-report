@@ -267,7 +267,12 @@
     ot_med_mode: 'Miara', ot_med_w: 'Ważone', ot_med_r: 'Surowe', ot_med_q: 'Stosunek ważone/surowe',
     ot_med_raw: 'Mediana tokenów surowych na sesję', ot_med_ratio: 'Mediana stosunku ważone/surowe na sesję',
     ot_med_hint: 'Stosunek = tokeny ważone / surowe jednej sesji: średnia „cena” przetworzonego tokenu. Niższy, gdy cache działa, model jest tańszy i jest mniej odpowiedzi — ale długie rozmowy też go obniżają (dużo tanich odczytów z cache), więc niski stosunek sam nie znaczy oszczędności; porównuj go z tokenami ważonymi.',
-    col_ratio: 'ważone/surowe'
+    col_ratio: 'ważone/surowe',
+    sc_title: 'Które sesje są tanie i zwięzłe',
+    sc_hint: 'Każda kropka to jedna sesja (wielkość = tokeny ważone sesji). Poziomo: stosunek ważone/surowe — im bliżej lewej, tym tańszy przetworzony token (cache działa, tańszy model). Pionowo (skala logarytmiczna): tokeny ważone na jedną Twoją prośbę — im niżej, tym zwięźlej. Przerywane linie to mediany wszystkich sesji i dzielą wykres na cztery pola; szukaj kropek w lewym dolnym. Lewy górny róg to długie rozmowy z drogim kontekstem (tanie tokeny, ale dużo ich na prośbę), prawy dolny — drogie tokeny (przebudowy cache, restarty, droższy model, dużo wyjścia). Sesje bez próśb (np. same zadania w tle) są pominięte, bo nie ma na co dzielić: {n}. Kliknij kropkę, żeby otworzyć sesję.',
+    sc_x: 'ważone / surowe (cena tokena)', sc_y: 'ważone na prośbę', sc_median: 'mediana',
+    sc_q_bl: 'tanio i zwięźle', sc_q_tl: 'rozdęty kontekst', sc_q_br: 'drogie tokeny', sc_q_tr: 'drogo',
+    sc_per: 'ważone na prośbę', sc_prompts: 'prośby', sc_aria: 'Wykres rozrzutu sesji: stosunek ważone/surowe i tokeny na prośbę', sc_none: 'Brak sesji z prośbami w tym okresie.'
   });
   Object.assign(D.i18n.en, {
     ot_empty: 'No data in this period.', ot_week: 'week of {v}', ot_loading: 'Computing the score week by week…',
@@ -289,7 +294,12 @@
     ot_med_mode: 'Measure', ot_med_w: 'Weighted', ot_med_r: 'Raw', ot_med_q: 'Weighted/raw ratio',
     ot_med_raw: 'Median raw tokens per session', ot_med_ratio: 'Median weighted/raw ratio per session',
     ot_med_hint: 'Ratio = weighted / raw tokens of one session: the average "price" of a processed token. Lower when the cache works, the model is cheaper and there is less output — but long conversations lower it too (lots of cheap cache reads), so a low ratio is not efficiency by itself; compare it with weighted tokens.',
-    col_ratio: 'weighted/raw'
+    col_ratio: 'weighted/raw',
+    sc_title: 'Which sessions are cheap and concise',
+    sc_hint: 'Each dot is one session (size = the session\'s weighted tokens). Horizontal: weighted/raw ratio — the further left, the cheaper a processed token is (the cache works, a cheaper model). Vertical (log scale): weighted tokens per one of your prompts — the lower, the more concise. The dashed lines are the medians of all the sessions and split the plot into four areas; look for dots in the bottom left. Top left is long conversations with an expensive context (cheap tokens, but many per prompt), bottom right is expensive tokens (cache rewrites, restarts, a pricier model, lots of output). Sessions without prompts (e.g. only background tasks) are left out, as there is nothing to divide by: {n}. Click a dot to open the session.',
+    sc_x: 'weighted / raw (price of a token)', sc_y: 'weighted per prompt', sc_median: 'median',
+    sc_q_bl: 'cheap and concise', sc_q_tl: 'bloated context', sc_q_br: 'expensive tokens', sc_q_tr: 'expensive',
+    sc_per: 'weighted per prompt', sc_prompts: 'prompts', sc_aria: 'Scatter plot of sessions: weighted/raw ratio and tokens per prompt', sc_none: 'No session with prompts in this period.'
   });
 
   // ------------------------------------------------------------------ Overview
@@ -1028,6 +1038,33 @@
     return wrap;
   }
 
+  /* one dot per session: weighted/raw ratio (x) against weighted tokens per prompt (y). A session
+     without prompts has nothing to divide by and is left out (counted in the hint). */
+  function sessionScatter(points) {
+    var all = points || [];
+    var pts = all.filter(function (r) { return r[4] > 0 && r[3] > 0 && r[2] > 0; }).map(function (r) {
+      var perPrompt = r[2] / r[4], title = r[5] ? (r[5].length > 70 ? r[5].slice(0, 69) + '…' : r[5]) : ('#' + String(r[0]).slice(0, 8));
+      return { id: r[0], x: r[3], y: perPrompt, size: r[2], tip: { title: title, rows: [
+        { label: t('col_start'), value: fmt.date(r[1], { day: 'numeric', month: 'short', year: 'numeric' }) },
+        { label: t('col_weighted2'), value: tok(r[2]) },
+        { label: t('col_ratio'), value: fmt.pct(r[3] * 100, 1) },
+        { label: t('sc_per'), value: tok(perPrompt) },
+        { label: t('sc_prompts'), value: fmt.int(r[4]) }] } };
+    });
+    var p = D.panel(t('sc_title'), { hint: t('sc_hint', { n: fmt.int(all.length - pts.length) }) });
+    p.classList.add('sc-panel');
+    if (!pts.length) { p.appendChild(muted(t('sc_none'))); return p; }
+    var el = box();
+    p.appendChild(el);
+    p._draw = function () {
+      Charts.scatter(el, pts, { log: true, xFmt: function (v) { return fmt.pct(v * 100, 0); }, yFmt: tok,
+        xTitle: t('sc_x'), yTitle: t('sc_y'), medianLabel: t('sc_median'), aria: t('sc_aria'),
+        quadrants: { bl: t('sc_q_bl'), tl: t('sc_q_tl'), br: t('sc_q_br'), tr: t('sc_q_tr') },
+        onClick: function (pt) { location.hash = sessionHref(pt.id); } });
+    };
+    return p;
+  }
+
   var search = { pending: false, value: '', timer: null };
   var medMode = 'w'; // the chosen measure of the median chart; kept while the filters change
 
@@ -1096,6 +1133,9 @@
           { fmt: fmt.int, legend: false }) },
         { title: t('ot_med'), draw: medianChart(ss) }]), p);
       drawOverTime(root);
+      var sc = sessionScatter(s.points);
+      root.insertBefore(sc, p);
+      if (sc._draw) sc._draw();
       if (!s.rows.length) { p.appendChild(muted(t('sl_none'))); return; }
       var total = s.total_weighted || 0;
       var cols = [

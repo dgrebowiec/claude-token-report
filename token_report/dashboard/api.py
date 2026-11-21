@@ -295,6 +295,8 @@ class DataStore:
         return {"total": len(rows), "offset": offset, "limit": limit, "sort": sort, "dir": direction,
                 "q": search, "searchable": not self.private, "total_weighted": _r(stats.weighted),
                 "rows": rows[offset:offset + limit], "series": series,
+                "points": [[r["session"], r["start"], r["weighted"], r["ratio"], r["prompts"], r["topic"]]
+                           for r in all_rows if r["weighted"] > 0],
                 "filters": _filters_json(f), "empty": stats.n_calls == 0}
 
     def find_session(self, ident: str) -> Optional[SessionKey]:

@@ -382,6 +382,15 @@ display:flex;justify-content:space-between;gap:12px;font-weight:600}
 .chart:has(.ref-s){position:relative}
 .chart .ref-s{position:absolute;right:2px;font-size:10px;line-height:12px;font-weight:600;color:var(--good);pointer-events:none;background:var(--card, transparent);padding:0 2px;border-radius:2px}
 .chart .dot{stroke:var(--card);stroke-width:2}
+.chart .sc-dot{opacity:.55;stroke:var(--card);stroke-width:1;transition:opacity .1s}
+.chart .sc-dot:hover,.chart .sc-dot.hot{opacity:1;stroke:var(--fg);stroke-width:1.6}
+.chart .sc-med{stroke:var(--fg);stroke-width:1.2;stroke-dasharray:5 4;opacity:.5}
+.chart .sc-medt{fill:var(--mut);font-size:10.5px;font-weight:600}
+.chart .sc-ax{font-size:11px}
+.chart .sc-q{font-size:12px;font-weight:700;opacity:.95;pointer-events:none;paint-order:stroke;stroke:var(--card);stroke-width:3px;stroke-linejoin:round}
+.chart .sc-q.good{fill:var(--good)}
+.chart .sc-q.bad{fill:var(--warn)}
+.chart .sc-q.bad2{fill:var(--bad)}
 .chart-empty{display:grid;place-items:center;min-height:120px;color:var(--faint);font-size:13px;
 border:1px dashed var(--line2);border-radius:10px}
 .legend{display:flex;flex-wrap:wrap;gap:4px 6px;margin-top:10px;font-size:12.5px;color:var(--mut)}
