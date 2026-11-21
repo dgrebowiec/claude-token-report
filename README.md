@@ -540,6 +540,50 @@ loads: `minimal` becomes `compact` keeping only `activities`, `models` and `sess
 none of them was chosen), `normal` becomes `compact` and `detailed` becomes `long`. The next save
 writes the new format.
 
+## Dashboard
+
+An interactive dashboard in the browser: a local server recalculates the data on the fly and runs as long
+as the command does (Ctrl+C stops it). It shows the same numbers as the report, with filters, charts over
+time and a habit card that tells you what to change to use fewer tokens.
+
+![Dashboard](docs/dashboard.png)
+
+```bash
+claude-token-report dashboard                 # starts the server and opens the browser
+python3 -m token_report dashboard -l pl       # from a clone, in Polish
+claude-token-report dashboard --no-browser --port 8765 --days 30 --private
+```
+
+`dashboard` must be the **first** argument. Options:
+
+| option | meaning |
+|---|---|
+| `--port N` | server port (default `0`: any free port; a busy port is an error) |
+| `--no-browser` | don't open the browser, only print the address |
+| `--days N` | load only the last N days (default: the whole history) |
+| `--dir DIR` | transcripts dir (default `~/.claude/projects`) |
+| `--private` | hide project names and prompt text |
+| `-l en\|pl` | interface language (default `en`) |
+
+The filters at the top (7 days, 30 days, all, a custom range, project, model) apply to every view, and
+the view and filters live in the address, so a link or a refresh keeps them. Views:
+
+- **Overview**: weighted tokens, cache hit, calls, sessions, usage over time and the top signals from the habit card.
+- **Habits**: the habit card: for each area good / needs work / bad, what it costs, what to do first and the data behind it, plus an overall score.
+- **Efficiency**: how much work you get for the tokens (tasks, commits, lines, files, sessions), over time and before / after a date you pick.
+- **Cache**: cache hit, rewrites after pauses, re-read files and the constant overhead.
+- **Context**: how usage grows with conversation length and which long conversations lack `/compact`.
+- **Tools**: tool usage, the biggest results, Bash noise, used and unused skills.
+- **Models and projects**: usage by model and project; a click sets the filter.
+- **Sessions**: a searchable session list; open one for its timeline of calls, context, cache rewrites and tools.
+- **Trend**: the habit card week by week and recent weeks against earlier ones.
+
+Every tab except Overview has a chart over time, and every metric has a `?` with an explanation.
+
+**Privacy.** The server listens on `127.0.0.1` only (there is no option to change that), rejects requests
+with a foreign `Host` header, loads nothing from outside and sends nothing anywhere. It uses no tokens.
+Use `--private` before sharing a screenshot. Details: [docs/references/dashboard.md](docs/references/dashboard.md).
+
 ## Bash noise and skills
 
 Two sections look for avoidable cost:

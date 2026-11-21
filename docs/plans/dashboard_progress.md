@@ -290,3 +290,11 @@ Plan: [dashboard.md](dashboard.md)
   dzienne na dni kalendarzowe części, okres do `to` albo dziś; bez daty — połowy okresu; „bez zmian” dla tokenów
   na jednostkę w ±5%. Na 30 dniach właściciela: przed 139 zadań / 680k tok. na zadanie, po 144 / 1,3M (+94%).
 - **Dalej:** krok 12 — README.
+
+## 2026-11-21 — krok 12: README i dokumentacja
+
+- README: sekcja „Dashboard” (uruchomienie, tabela opcji, widoki, prywatność) ze zrzutem `docs/dashboard.png`
+  (Przegląd, serwer z `--private`, bez nazw projektów i treści próśb); wersja 1.4.0; `python3 -m unittest` OK (198).
+- Pułapka: `agent-browser` bez własnej sesji używa wspólnej przeglądarki (inny agent trzymał kartę na innym porcie)
+  — zrzut wyszedł z cudzego serwera bez `--private`; użyj `AGENT_BROWSER_SESSION=<nazwa>` i sprawdź `get url`.
+- **Dalej:** krok 13 — weryfikacja końcowa.
