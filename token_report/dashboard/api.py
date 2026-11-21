@@ -20,17 +20,26 @@ from ..naming import Namer
 from ..periods import midnight
 from ..pricing import TOKEN_TYPES, model_weight, type_name, unknown_models
 from ..report_text import cause_name
+from ..session_detail import SessionDetail, effort_name, session_detail, ultracode_text
 from ..stats import (CAUSES, CTX_BUCKETS, FEW_CALLS, GAP_BUCKETS, LONG_CONTEXT, Bucket, Stats,
-                     aggregate, cache_hit, ctx_growth, timeline_kind)
+                     _ttl_kind, aggregate, cache_hit, ctx_growth, iter_rebuilds, rebuild_cause,
+                     timeline_kind)
 from ..tooltips import HELP
-from ..tools_usage import ToolRow, TopResult, tool_totals, tool_usage, top_results
+from ..tools_usage import (ToolRow, TopResult, describe_input, tool_key, tool_totals, tool_usage,
+                           top_results)
 from ..transcripts import Call, SessionKey, SessionMeta, load
-from ..waste import advice, bash_note, skills_note
+from ..waste import advice, bash_note, iter_tool_results, skills_note
 
 FILTER_KEYS = ("from", "to", "project", "model")
 TOP_FILES = 10  # re-read files listed by /api/cache
 TOP_RESULTS = 20  # largest single tool results listed by /api/tools
 TOP_LONG_SESSIONS = 15  # sessions with a long context listed by /api/context
+SESSION_TOP_RESULTS = 10  # largest tool results of one session
+SESSION_SORTS = ("start", "duration", "calls", "weighted", "sub_pct", "max_context", "compactions",
+                 "rebuilds", "rebuild_waste", "prompts", "project", "topic")
+SESSION_PARAMS = ("sort", "dir", "offset", "limit", "q")
+SESSION_LIMIT, SESSION_MAX_LIMIT = 50, 500
+PROMPT_CHARS = 300  # a user request shown on the session timeline is cut to this length
 
 
 class FilterError(ValueError):
@@ -86,19 +95,24 @@ class DataStore:
         namer = Namer(self.private)
         # names are given in time order, so `project-1` is the same project on every filter
         project_of: Dict[SessionKey, str] = {}
+        by_session: Dict[SessionKey, List[Call]] = collections.defaultdict(list)
         for call in calls:
             if call.session_key not in project_of:
                 project_of[call.session_key] = namer.project(sessions.get(call.session_key),
                                                              call.session_key[0])
+            by_session[call.session_key].append(call)
         with self._lock:
             self.calls: List[Call] = calls
             self.sessions: Dict[SessionKey, SessionMeta] = sessions
             self.namer = namer
             self.project_of = project_of
+            self.by_session: Dict[SessionKey, List[Call]] = dict(by_session)  # in time order
             self.loaded_at = datetime.datetime.now().astimezone()
             self._stats: Dict[Filters, Stats] = {}
             self._tools: Dict[Filters, Tuple[List[ToolRow], List[TopResult]]] = {}
             self._habits: Dict[Filters, List[Habit]] = {}
+            self._session_rows: Dict[Filters, List[Dict[str, Any]]] = {}
+            self._session_json: Dict[SessionKey, Dict[str, Any]] = {}
             self.models = collections.Counter(c.model for c in calls)
             self.projects = collections.Counter(project_of[c.session_key] for c in calls)
 
@@ -191,6 +205,118 @@ class DataStore:
                 self._habits[f] = out
             return out
 
+    # ------------------------------------------------------------------ sessions
+
+    def session_rows(self, f: Filters) -> List[Dict[str, Any]]:
+        """one row per session with calls in the filters (numbers of those calls), cached"""
+        stats = self.stats(f)
+        with self._lock:
+            cached = self._session_rows.get(f)
+            if cached is not None:
+                return cached
+        span: Dict[SessionKey, List[datetime.datetime]] = {}
+        for c in self.select(f):
+            s = span.get(c.session_key)
+            if s is None:
+                span[c.session_key] = [c.time, c.time]
+            else:
+                s[1] = c.time
+        with self._lock:
+            rows = []
+            for key, s in stats.by_session.items():
+                meta = self.sessions.get(key)
+                start, end = span[key]
+                rb = stats.rebuilds.by_session.get(key)
+                rows.append({
+                    "session": key[1], "project": self.project_of.get(key, ""),
+                    "topic": self.namer.topic(meta.topic if meta else None)[:160],
+                    "start": start.astimezone().isoformat(timespec="seconds"),
+                    "end": end.astimezone().isoformat(timespec="seconds"),
+                    "duration": _r((end - start).total_seconds() / 60),
+                    "calls": s.calls, "weighted": _r(s.weighted), "raw": int(round(s.raw)),
+                    "sub_pct": _r(pct(s.subagent_weighted, s.weighted)),
+                    "max_context": s.max_context, "compactions": s.compactions,
+                    "prompts": sum(1 for p in meta.prompts if p.kind == "prompt") if meta else 0,
+                    "rebuilds": rb.count if rb else 0,
+                    "rebuild_waste": _r(rb.waste) if rb else 0.0,
+                    "ttl": _ttl_kind(s)})
+            self._session_rows[f] = rows
+            return rows
+
+    def sessions_list(self, query: Mapping[str, Sequence[str]]) -> Dict[str, Any]:
+        """the JSON of /api/sessions: filtered, searched, sorted and paged on the server"""
+        f = self.parse_filters(query, SESSION_PARAMS)
+        sort = _one(query, "sort") or "weighted"
+        if sort not in SESSION_SORTS:
+            raise FilterError(L(f"nie można sortować po '{sort}'", f"cannot sort by '{sort}'"))
+        direction = _one(query, "dir") or ("asc" if sort in ("project", "topic") else "desc")
+        if direction not in ("asc", "desc"):
+            raise FilterError(L(f"zły kierunek '{direction}' (asc albo desc)",
+                                f"invalid direction '{direction}' (asc or desc)"))
+        offset = _int_param(query, "offset", 0, 0, 10 ** 9)
+        limit = _int_param(query, "limit", SESSION_LIMIT, 1, SESSION_MAX_LIMIT)
+        search = (_one(query, "q") or "").strip().lower()
+        rows = self.session_rows(f)
+        if search:
+            # in --private the topics are hidden: only the session id can be searched
+            rows = [r for r in rows if r["session"].lower().startswith(search)
+                    or (not self.private and search in r["topic"].lower())]
+        key = (lambda r: r[sort].lower()) if sort in ("project", "topic") else (lambda r: r[sort])
+        rows = sorted(rows, key=lambda r: r["start"], reverse=True)  # ties: the newest first
+        rows.sort(key=key, reverse=direction == "desc")
+        stats = self.stats(f)
+        return {"total": len(rows), "offset": offset, "limit": limit, "sort": sort, "dir": direction,
+                "q": search, "searchable": not self.private, "total_weighted": _r(stats.weighted),
+                "rows": rows[offset:offset + limit],
+                "filters": _filters_json(f), "empty": stats.n_calls == 0}
+
+    def find_session(self, ident: str) -> Optional[SessionKey]:
+        """the session whose id equals / starts with / contains ident, like find_session() of
+        transcripts.py; among equally good matches the one with the latest call"""
+        ident = ident.lower().strip()
+        if not ident:
+            return None
+        best, best_score = None, (0, None)
+        with self._lock:
+            items = list(self.by_session.items())
+        for key, calls in items:
+            sid = key[1].lower()
+            if ident in ("latest", "last"):
+                score = 1
+            elif sid == ident:
+                score = 3
+            elif sid.startswith(ident):
+                score = 2
+            elif ident in sid:
+                score = 1
+            else:
+                continue
+            rank = (score, calls[-1].time)
+            if best is None or rank > best_score:
+                best, best_score = key, rank
+        return best
+
+    def session(self, ident: str, query: Mapping[str, Sequence[str]]) -> Dict[str, Any]:
+        """the JSON of /api/session/<id>: the whole session, whatever the filters (they are only
+        checked, so a link from a filtered view works); KeyError when no session matches"""
+        self.parse_filters(query)
+        key = self.find_session(ident)
+        if key is None:
+            raise KeyError(ident)
+        with self._lock:
+            cached = self._session_json.get(key)
+            if cached is not None:
+                return cached
+            calls = self.by_session[key]
+            meta = self.sessions.get(key)
+            # the Namer is shared and not thread-safe: everything that names things runs locked
+            detail = session_detail(key, calls, meta, self.namer)
+            stats = aggregate(calls, self.sessions, self.namer)
+            card = habits(stats, calls, self.sessions, self.namer)
+            out = session_json(detail, calls, meta, self, stats, card)
+            self._session_json[key] = out
+            return out
+
     # ------------------------------------------------------------------ endpoints
 
     def meta(self) -> Dict[str, Any]:
@@ -220,11 +346,37 @@ class DataStore:
         stats = self.stats(f)
         with self._lock:
             out = build(stats, self, f)
-        out["filters"] = {"from": f.from_.isoformat() if f.from_ else None,
-                          "to": f.to.isoformat() if f.to else None,
-                          "project": f.project, "model": f.model}
+        out["filters"] = _filters_json(f)
         out["empty"] = stats.n_calls == 0
         return out
+
+
+def _filters_json(f: Filters) -> Dict[str, Any]:
+    return {"from": f.from_.isoformat() if f.from_ else None,
+            "to": f.to.isoformat() if f.to else None, "project": f.project, "model": f.model}
+
+
+def _one(query: Mapping[str, Sequence[str]], name: str) -> Optional[str]:
+    got = query.get(name) or []
+    if len(got) > 1:
+        raise FilterError(L(f"parametr '{name}' podany kilka razy",
+                            f"parameter '{name}' given more than once"))
+    return got[0] if got and got[0] != "" else None
+
+
+def _int_param(query: Mapping[str, Sequence[str]], name: str, default: int, lo: int,
+               hi: int) -> int:
+    value = _one(query, name)
+    if value is None:
+        return default
+    try:
+        n = int(value)
+    except ValueError:
+        n = lo - 1
+    if not lo <= n <= hi:
+        raise FilterError(L(f"'{name}' musi być liczbą od {lo} do {hi}",
+                            f"'{name}' must be a number from {lo} to {hi}"))
+    return n
 
 
 # --------------------------------------------------------------------------- serialization
@@ -416,6 +568,102 @@ def skills_json(stats: Stats, store: DataStore) -> Dict[str, Any]:
 
 def habits_json(stats: Stats, store: DataStore, f: Optional[Filters] = None) -> Dict[str, Any]:
     return _card_json(store.habits(f or Filters()), stats.weighted)
+
+
+def _iso(t: datetime.datetime) -> str:
+    return t.astimezone().isoformat(timespec="seconds")
+
+
+def _detail_json(d: SessionDetail, topic: str, namer: Namer) -> Dict[str, Any]:
+    total = d.weighted
+    return {
+        "id": d.session_id, "project": d.project, "topic": topic, "branch": d.branch,
+        "version": d.version, "start": _iso(d.start), "end": _iso(d.end),
+        "duration": _r(d.duration.total_seconds() / 60), "calls": d.calls,
+        "weighted": _r(d.weighted), "raw": d.raw, "max_context": d.max_context,
+        "requests": d.requests, "notifications": d.notifications, "compactions": d.compactions,
+        "rebuilds": {"count": d.rebuilds.count, "waste": _r(d.rebuilds.waste),
+                     "waste_pct": _r(pct(d.rebuilds.waste, total), 2),
+                     "longest_gap": _r(d.rebuilds.longest_gap)},
+        "long_context": {"threshold": LONG_CONTEXT, "calls": d.long_calls,
+                         "weighted": _r(d.long_weighted)},
+        "models": [{"model": m.model, "calls": m.calls, "sub_calls": m.sub_calls,
+                    "weighted": _r(m.weighted), "raw": m.raw,
+                    "share": _r(pct(m.weighted, total), 2),
+                    "tokens": {t: m.tokens[t] for t in TOKEN_TYPES}} for m in d.models],
+        "efforts": [{"key": level, "name": effort_name(level), "calls": u.calls,
+                     "weighted": _r(u.weighted), "share": _r(pct(u.weighted, total), 2)}
+                    for level, u in d.efforts],
+        "fast": {"calls": d.fast.calls, "weighted": _r(d.fast.weighted)},
+        "ultracode": ultracode_text(d),
+        "agents": [{"id": a.agent_id[:8], "type": a.agent_type, "task": a.task,
+                    "models": list(a.models), "calls": a.calls, "weighted": _r(a.weighted),
+                    "share": _r(pct(a.weighted, total), 2)} for a in d.agents],
+        # session_detail() counts skills by their real names; --private replaces them here
+        "skills": [{"name": namer.skill(k), "uses": n} for k, n in d.skills.most_common()],
+        "files": [{"name": f.name, "reads": f.reads, "edits": f.edits, "weighted": _r(f.weighted),
+                   "share": _r(pct(f.weighted, total), 2)} for f in d.files],
+        "n_files": d.n_files,
+        "searches": [{"pattern": p, "count": n} for p, n in d.searches.most_common()],
+    }
+
+
+def _timeline_calls(calls: List[Call], meta: Optional[SessionMeta],
+                    namer: Namer) -> List[Dict[str, Any]]:
+    """every call of the session in time order, with its tools and the cache rebuild it made"""
+    compactions = [t for t, _ in meta.compactions] if meta else []
+    rebuilt: Dict[int, Dict[str, Any]] = {}
+    for call, prev, gap, waste, ttl in iter_rebuilds(calls):
+        cause = rebuild_cause(prev, call, compactions, ttl)
+        rebuilt[id(call)] = {"cause": cause, "cause_name": cause_name(cause), "gap": _r(gap),
+                             "waste": _r(waste), "ttl": int(ttl)}
+    tools: Dict[int, List[Dict[str, Any]]] = collections.defaultdict(list)
+    for res in iter_tool_results(calls):
+        key, name, _ = tool_key(res.name)
+        text, hidden = describe_input(str(res.name), res.input, namer)
+        tools[id(res.call)].append({"key": key, "name": name, "tokens": res.tokens,
+                                    "input": text, "hidden": hidden})
+    out = []
+    for i, c in enumerate(calls):
+        out.append({
+            "i": i, "time": _iso(c.time), "model": c.model, "context": c.context,
+            "weighted": _r(c.weighted), "raw": c.raw,
+            "by_type": {t: _r(c.weighted_by_type[t]) for t in TOKEN_TYPES
+                        if c.weighted_by_type.get(t)},
+            "sub": c.is_subagent, "agent": c.agent_id[:8] if c.is_subagent and c.agent_id else None,
+            "agent_type": (namer.agent_type(c.agent_type) if c.agent_type else None)
+            if c.is_subagent else None,
+            "effort": c.effort, "tools": tools.get(id(c), []), "rebuild": rebuilt.get(id(c))})
+    return out
+
+
+def session_json(d: SessionDetail, calls: List[Call], meta: Optional[SessionMeta],
+                 store: DataStore, stats: Stats, card: List[Habit]) -> Dict[str, Any]:
+    """one session: its details, the timeline of its calls, requests and compactions, its tools
+    and its habit card. Under --private the requests are listed without their text."""
+    namer = store.namer
+    key = calls[0].session_key
+    prompts = meta.prompts if meta else []
+    total = d.weighted
+    rows = tool_usage(calls, namer)
+    index_of = {id(c): i for i, c in enumerate(calls)}
+    detail = _detail_json(d, namer.topic(meta.topic if meta else None), namer)
+    detail["project"] = store.project_of.get(key, d.project)
+    return {
+        "detail": detail,
+        "timeline": _timeline_calls(calls, meta, namer),
+        "prompts": [{"time": _iso(p.time), "kind": p.kind,
+                     "text": "" if namer.private else p.text[:PROMPT_CHARS]} for p in prompts],
+        "compactions": [{"time": _iso(t), "sub": fk[2] is not None}
+                        for t, fk in (meta.compactions if meta else [])],
+        "tools": [_tool_row_json(r, total) for r in rows],
+        "top_results": [{"tool": t.tool, "name": t.name, "i": index_of[id(t.call)],
+                         "time": _iso(t.call.time), "subagent": t.call.is_subagent,
+                         "tokens": t.tokens, "result_cost": _r(t.result_cost), "input": t.input,
+                         "hidden": t.hidden} for t in top_results(calls, SESSION_TOP_RESULTS, namer)],
+        "habits": _card_json(card, stats.weighted),
+        "empty": False,
+    }
 
 
 _ENDPOINTS: Dict[str, Callable[[Stats, DataStore, Filters], Dict[str, Any]]] = {

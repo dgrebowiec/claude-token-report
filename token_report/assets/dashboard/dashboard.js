@@ -382,7 +382,7 @@
     Array.prototype.forEach.call(document.querySelectorAll('#nav a'), function (a) {
       var key = a.getAttribute('data-view');
       a.href = link(key);
-      if (key === S.route.view) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+      if (key === S.route.view || (key === 'sessions' && S.route.view === 'session')) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
   }
 

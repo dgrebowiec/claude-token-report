@@ -190,3 +190,31 @@ Plan: [dashboard.md](dashboard.md)
 - **Decyzje:** pasma podpisu wyniku (≥ 75 / ≥ 40) to tylko etykieta na stronie. Parametr `tool` z `evidence`
   trafia do hasha widoku Narzędzia, ale widok go jeszcze nie używa (np. do podświetlenia wiersza).
 - **Dalej:** krok 8 — sesje (zastąpi zaślepkę `#/session/<id>`, do której prowadzą odnośniki kart).
+
+## 2026-11-21 — Krok 8: Sesje: lista i drill-down z osią czasu jednej sesji — DONE
+
+- **Zrobiono:** `GET /api/sessions` (filtry + `sort`/`dir`/`offset`/`limit`/`q`, sortowanie i stronicowanie na
+  serwerze, wiersze cache'owane na filtr) i `GET /api/session/<id>` (prefiks jak `find_session`, cała sesja
+  niezależnie od filtrów: `session_detail()` w JSON, oś czasu wywołań z narzędziami i przebudową + przyczyną,
+  prośby — bez treści przy `--private`, kompaktowania, narzędzia sesji, największe wyniki, karta nawyków sesji)
+  w `api.py` (`DataStore.session_rows/sessions_list/find_session/session`, `session_json()`), routing
+  w `server.py`. Strona: widok Sesje (wyszukiwarka, tabela sortowana przez serwer, stronicowanie) i widok sesji
+  (karty, nowy wykres `Charts.timeline`, wnioski, najdroższe wywołania, narzędzia, modele, subagenci, pliki,
+  prośby). Zaślepka `#/session/<id>` usunięta; menu podświetla „Sesje” także w widoku sesji.
+- **Weryfikacja:** `python3 -m unittest` → 181 testów, OK (nowe: lista sesji, sortowanie/stronicowanie/400,
+  szczegóły sesji zgodne z `session_detail()`, przebudowa we właściwym wywołaniu, prywatność). Prawdziwe dane:
+  sesja `2d743d8d` — API i `--session 2d743d8d` zgodne (2 003 wywołania, 23.3M ważonych, 282.5M surowych,
+  maks. kontekst 235k, 16 próśb, 14 przebudów / 2.0M nadmiaru, najdłuższa przerwa 601 min). Przeglądarka
+  (`agent-browser`, serwery 8794 pl i 8796 en `--private`): lista, wyszukiwanie („dashboard” → 2, fokus
+  zostaje), sort po starcie, klik w sesję z widoku Cache → widok sesji, brak błędów w konsoli, w `--private`
+  brak nazw projektów/tematów, 360 px bez poziomego przewijania. Zrzuty (poza repo):
+  `/tmp/claude-1000/dashboard-shots/{sessions-pl,session-pl,session-tl,session-hints-pl,session-en-private,session-pl-360}.png`.
+- **Pomiar:** `/api/session/<id>` dla 2 003 wywołań — 0,37 s, 1,1 MB JSON (z `aggregate()` i kartą nawyków).
+- **Decyzje:** wnioski sesji jako zwarte wiersze (status, metryka, koszt, werdykt, pierwsze działanie) zamiast
+  pełnych kart — 12 kart zajmowało kilka ekranów; pełne karty są w widoku Nawyki. Oś czasu po numerze wywołania
+  (nie po zegarze), przerwy ≥ 5 min jako pionowe kreski z podpisem — długie przerwy nie ściskają reszty sesji.
+  Powyżej 600 wywołań słupki jednym kolorem (główna / subagent) zamiast skumulowanych wg rodzaju.
+- **Usterka poza zakresem:** `session_detail()` liczy skille po prawdziwych nazwach, a raport HTML/tekst przy
+  `--private --session` wypisuje je bez `Namer.skill` (możliwy wyciek nazw skilli). W dashboardzie zamieniane
+  w `_detail_json()`.
+- **Dalej:** krok 9 — trend poprawy.

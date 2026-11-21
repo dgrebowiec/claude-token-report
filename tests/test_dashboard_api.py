@@ -6,12 +6,14 @@ import tempfile
 import threading
 import unittest
 
-from tests.test_end_to_end import _assistant, _usage, _user, _write_jsonl, make_transcripts
+from tests.test_end_to_end import (PROJECT, SESSION, _assistant, _usage, _user, _write_jsonl,
+                                   make_transcripts)
 from token_report import i18n
 from token_report.dashboard import api
 from token_report.dashboard import server as dash
 from token_report.habits import AREA_KEYS
 from token_report.naming import Namer
+from token_report.session_detail import session_detail
 from token_report.stats import FEW_CALLS, SessionStats, Stats, aggregate
 from token_report.tooltips import HELP
 from token_report.transcripts import load
@@ -212,6 +214,76 @@ class ApiTest(_ServerCase):
         self.assertEqual(store._stats, {})
         self.assertEqual(store._habits, {})
 
+    def test_sessions_list(self):
+        data = self.get_json("/api/sessions")
+        self.assertEqual(data["total"], 2)
+        self.assertEqual((data["sort"], data["dir"]), ("weighted", "desc"))
+        first = data["rows"][0]
+        self.assertEqual(first["session"], SESSION)
+        self.assertEqual(first["project"], "/home/user/myproj")
+        self.assertEqual(first["topic"], "fix the login bug ultracode")
+        self.assertEqual((first["calls"], first["compactions"], first["rebuilds"]), (7, 1, 1))
+        self.assertEqual(first["prompts"], 3)  # /compact is typed too
+        self.assertGreater(first["sub_pct"], 0)
+        self.assertGreater(first["rebuild_waste"], 0)
+        self.assertEqual(first["duration"], 69.0)
+        self.assertTrue(data["searchable"])
+        data = self.get_json("/api/sessions?sort=calls&dir=asc")
+        self.assertEqual([r["session"] for r in data["rows"]], [OTHER_SESSION, SESSION])
+        data = self.get_json("/api/sessions?sort=start&limit=1&offset=1")
+        self.assertEqual((data["total"], [r["session"] for r in data["rows"]]), (2, [SESSION]))
+        data = self.get_json("/api/sessions?q=ROTATE")
+        self.assertEqual([r["session"] for r in data["rows"]], [OTHER_SESSION])
+        data = self.get_json("/api/sessions?q=1111")  # an id prefix
+        self.assertEqual([r["session"] for r in data["rows"]], [SESSION])
+        data = self.get_json("/api/sessions?project=" + OTHER_CWD.replace("/", "%2F"))
+        self.assertEqual([r["session"] for r in data["rows"]], [OTHER_SESSION])
+        data = self.get_json("/api/sessions?from=2030-01-01")
+        self.assertTrue(data["empty"])
+        self.assertEqual(data["rows"], [])
+        for query in ("sort=colour", "dir=up", "limit=0", "limit=501", "offset=-1", "offset=x",
+                      "sort=calls&sort=weighted"):
+            with self.subTest(query=query):
+                self.get_json("/api/sessions?" + query, status=400)
+
+    def test_session_detail(self):
+        data = self.get_json("/api/session/11111111-aaaa")  # an id prefix
+        calls, sessions = load(self.root, None, None)
+        key = (PROJECT, SESSION)
+        own = [c for c in calls if c.session_key == key]
+        d = session_detail(key, own, sessions[key], Namer(False))
+        det = data["detail"]
+        self.assertEqual(det["id"], SESSION)
+        self.assertEqual((det["calls"], det["raw"], det["max_context"], det["requests"],
+                          det["compactions"]), (d.calls, d.raw, d.max_context, d.requests,
+                                                d.compactions))
+        self.assertAlmostEqual(det["weighted"], d.weighted, delta=0.1)
+        self.assertEqual(det["rebuilds"]["count"], 1)
+        self.assertEqual([a["type"] for a in det["agents"]], [a.agent_type for a in d.agents])
+        tl = data["timeline"]
+        self.assertEqual(len(tl), d.calls)
+        rebuilt = [c for c in tl if c["rebuild"]]
+        self.assertEqual(len(rebuilt), 1)  # m4: an hour after m3, the cache had expired
+        m4 = own[rebuilt[0]["i"]]
+        self.assertEqual((m4.context, m4.is_subagent), (32_005, False))
+        self.assertEqual(rebuilt[0]["rebuild"]["cause"], "expired")
+        self.assertEqual(rebuilt[0]["rebuild"]["gap"], 61.0)
+        self.assertEqual([t["name"] for t in rebuilt[0]["tools"]], ["Bash", "Edit"])
+        self.assertEqual(sum(1 for c in tl if c["sub"]), 2)
+        self.assertEqual([p["text"] for p in data["prompts"] if p["kind"] == "prompt"],
+                         ["fix the login bug ultracode", "/compact", "now add a test"])
+        self.assertEqual(len(data["compactions"]), 1)
+        self.assertEqual([h["key"] for h in data["habits"]["habits"]], list(AREA_KEYS))
+        self.assertEqual({r["key"] for r in data["tools"]},
+                         {"Read", "Agent", "Bash", "Edit", "Grep", "Workflow"})
+        self.assertFalse(data["empty"])
+        # filters of the page are accepted (and checked) but the whole session is shown
+        same = self.get_json("/api/session/" + SESSION + "?from=2030-01-01")
+        self.assertEqual(same["detail"]["calls"], d.calls)
+        self.get_json("/api/session/" + SESSION + "?model=gpt", status=400)
+        self.assertEqual(self.get_json("/api/session/2222")["detail"]["id"], OTHER_SESSION)
+        self.assertIn("error", self.get_json("/api/session/ffff9999", status=404))
+
     def test_foreign_host_is_refused(self):
         resp, _ = self.request("/api/meta", headers={"Host": "evil.example:80"})
         self.assertEqual(resp.status, 403)
@@ -233,10 +305,23 @@ class PrivateApiTest(_ServerCase):
         bodies = [self.request("/api/" + name)[1] for name in GET_ENDPOINTS]
         bodies += [self.request("/api/" + name + "?project=project-2")[1]
                    for name in GET_ENDPOINTS[1:]]
+        bodies += [self.request("/api/session/" + s)[1] for s in (SESSION, OTHER_SESSION)]
         for body in bodies:
             for secret in ("myproj", "secretapp", "login", "confidential", "keys.py", "app.py",
                            "/home/user"):
                 self.assertNotIn(secret, body)
+
+    def test_private_sessions(self):
+        data = self.get_json("/api/sessions")
+        self.assertFalse(data["searchable"])
+        self.assertEqual({r["topic"] for r in data["rows"]}, {""})
+        self.assertEqual(self.get_json("/api/sessions?q=login")["rows"], [])  # topics hidden
+        self.assertEqual(len(self.get_json("/api/sessions?q=2222")["rows"]), 1)  # ids work
+        data = self.get_json("/api/session/" + SESSION)
+        self.assertEqual(data["detail"]["project"], "project-1")
+        self.assertEqual({p["text"] for p in data["prompts"]}, {""})
+        self.assertEqual(len(data["prompts"]), 3)  # listed, without their text
+        self.assertEqual(data["detail"]["searches"], [])
 
     def test_private_project_filter(self):
         data = self.get_json("/api/overview?project=project-2")

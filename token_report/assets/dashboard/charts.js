@@ -5,6 +5,7 @@
  *   Charts.bars(el, [{label, value, color?, sub?, key?}], opts)           horizontal ranking
  *   Charts.donut(el, [{label, value, color?}], opts)                      donut with legend
  *   Charts.spark(el, values, opts)                                        sparkline
+ *   Charts.timeline(el, d, opts)                                          one session, call by call
  *
  * Common opts: fmt(v) for values (default Charts.fmtTok), height, empty (text shown when there is
  * nothing to draw), label(i) (axis text of column i), title(i) (tooltip title of column i),
@@ -458,6 +459,128 @@
     mount(el, draw);
   }
 
-  window.Charts = { stacked: stacked, line: line, bars: bars, donut: donut, spark: spark,
+  // ------------------------------------------------------------------ one session's timeline
+
+  /* d: {n, context: [main context | null], subContext: [subagent context | null],
+         weighted: [per call], parts: [[{v, color}]] | null (stacked bars), barColor: [color],
+         rebuild: [bool], gaps: [{i, min, long}], marks: [{i, kind: 'prompt'|'compact'}]}
+     opts: tip(i) -> tooltip content, label(i) (axis text), threshold (context line), aria,
+           onClick(i), fmt */
+  function timeline(el, d, opts) {
+    opts = opts || {};
+    var fmt = opts.fmt || fmtTok, n = d.n;
+    el.classList.add('chart', 'tl-chart');
+    if (!n) return empty(el, opts);
+    function draw() {
+      el.textContent = '';
+      var W = Math.max(300, el.clientWidth || 700);
+      var H1 = opts.height || 210, MR = 16, H2 = Math.round(H1 * 0.55), AX = 22;
+      var ctxMax = 0, wMax = 0;
+      for (var i = 0; i < n; i++) {
+        ctxMax = Math.max(ctxMax, d.context[i] || 0, d.subContext[i] || 0);
+        wMax = Math.max(wMax, d.weighted[i] || 0);
+      }
+      if (opts.threshold && ctxMax > opts.threshold * 0.6) ctxMax = Math.max(ctxMax, opts.threshold);
+      var yt1 = ticks(ctxMax || 1, 4), yt2 = ticks(wMax || 1, 2);
+      var x0 = padLeft(fmt(Math.max(yt1[yt1.length - 1], yt2[yt2.length - 1]))), x1 = W - 8;
+      var top1 = 10, b1 = top1 + H1 - 10, mTop = b1 + 4, top2 = mTop + MR + 4, b2 = top2 + H2;
+      var Htot = b2 + AX;
+      var band = (x1 - x0) / n;
+      var cx = function (i) { return x0 + (i + 0.5) * band; };
+      var c1 = yt1[yt1.length - 1], c2 = yt2[yt2.length - 1];
+      var y1 = function (v) { return b1 - (v / c1) * (b1 - top1); };
+      var y2 = function (v) { return b2 - (v / c2) * (b2 - top2); };
+      var root = svg('svg', { viewBox: '0 0 ' + W + ' ' + Htot, role: 'img', 'aria-label': opts.aria || '' }, el);
+      var g = svg('g', {}, root);
+      axisY(g, yt1, y1, x0, x1, fmt);
+      axisY(g, yt2, y2, x0, x1, fmt);
+      // x axis: the label of every ~90 px
+      var every = Math.max(1, Math.ceil(n / Math.max(1, Math.floor((x1 - x0) / 90))));
+      for (var k = 0; k < n; k += every) {
+        var tx = svg('text', { x: cx(k), y: b2 + 16, 'text-anchor': k === 0 && band < 30 ? 'start' : 'middle', 'class': 'ax' }, g);
+        tx.textContent = opts.label ? opts.label(k) : String(k + 1);
+      }
+      // pauses between calls
+      var lastLbl = -1e9;
+      (d.gaps || []).forEach(function (gp) {
+        var gx = x0 + gp.i * band;
+        svg('line', { x1: gx, x2: gx, y1: top1, y2: b2, 'class': 'tl-gap' + (gp.long ? ' long' : '') }, g);
+        if (gp.label && gx - lastLbl > 46 && gx < x1 - 30) {
+          lastLbl = gx;
+          var t = svg('text', { x: gx + 3, y: top1 + 9, 'class': 'tl-gapt' + (gp.long ? ' long' : '') }, g);
+          t.textContent = gp.label;
+        }
+      });
+      if (opts.threshold && opts.threshold <= c1) {
+        svg('line', { x1: x0, x2: x1, y1: y1(opts.threshold), y2: y1(opts.threshold), 'class': 'tl-thr' }, g);
+        var tt = svg('text', { x: x1 - 2, y: y1(opts.threshold) - 4, 'text-anchor': 'end', 'class': 'tl-thrt' }, g);
+        tt.textContent = opts.thresholdLabel || fmt(opts.threshold);
+      }
+      // context of the main conversation: an area and a line through its calls
+      var dl = '', first = -1, last = -1;
+      for (var m = 0; m < n; m++) {
+        var v = d.context[m];
+        if (v == null) continue;
+        dl += (first < 0 ? 'M' : 'L') + cx(m).toFixed(1) + ',' + y1(v).toFixed(1);
+        if (first < 0) first = m;
+        last = m;
+      }
+      if (first >= 0) {
+        svg('path', { d: dl + 'L' + cx(last).toFixed(1) + ',' + b1 + 'L' + cx(first).toFixed(1) + ',' + b1 + 'Z', 'class': 'tl-area' }, g);
+        svg('path', { d: dl, 'class': 'tl-line' }, g);
+      }
+      for (var s = 0; s < n; s++) {
+        if (d.subContext[s] != null) svg('circle', { cx: cx(s), cy: y1(d.subContext[s]), r: n > 800 ? 1.3 : 2, 'class': 'tl-sub' }, g);
+        if (d.rebuild[s]) {
+          var rv = d.context[s] != null ? d.context[s] : d.subContext[s];
+          svg('circle', { cx: cx(s), cy: y1(rv || 0), r: 4, 'class': 'tl-rb' }, g);
+        }
+      }
+      // weighted tokens of every call
+      var bw = Math.max(0.6, Math.min(14, band * (n > 200 ? 0.9 : 0.72)));
+      for (var b = 0; b < n; b++) {
+        var bx = cx(b) - bw / 2, acc = 0;
+        if (d.parts && !d.rebuild[b]) {
+          d.parts[b].forEach(function (p) {
+            if (!(p.v > 0)) return;
+            var ya = y2(acc + p.v);
+            svg('rect', { x: bx, y: ya, width: bw, height: Math.max(0.5, y2(acc) - ya), style: 'fill:' + p.color }, g);
+            acc += p.v;
+          });
+        } else {
+          var w = d.weighted[b] || 0, yw = y2(w);
+          svg('rect', { x: bx, y: yw, width: bw, height: Math.max(w > 0 ? 0.8 : 0, b2 - yw),
+            style: 'fill:' + (d.rebuild[b] ? 'var(--bad)' : d.barColor[b]) }, g);
+        }
+        if (d.rebuild[b]) {
+          var ty = y2(d.weighted[b] || 0) - 3;
+          svg('path', { d: 'M' + (cx(b) - 4) + ',' + (ty - 6) + 'L' + (cx(b) + 4) + ',' + (ty - 6) + 'L' + cx(b) + ',' + ty + 'Z', 'class': 'tl-rbm' }, g);
+        }
+      }
+      // requests and compactions on the row between the two panes
+      svg('line', { x1: x0, x2: x1, y1: mTop + MR / 2, y2: mTop + MR / 2, 'class': 'tl-mrow' }, g);
+      (d.marks || []).forEach(function (mk) {
+        var mx = x0 + mk.i * band + (mk.kind === 'compact' ? 0 : band / 2), my = mTop + MR / 2;
+        if (mk.kind === 'compact') {
+          svg('line', { x1: mx, x2: mx, y1: top1, y2: b2, 'class': 'tl-cmp' }, g);
+          svg('rect', { x: mx - 4, y: my - 4, width: 8, height: 8, rx: 1.5, 'class': 'tl-cmpm' }, g);
+        } else {
+          svg('path', { d: 'M' + (mx - 4.5) + ',' + (my - 4) + 'L' + (mx + 4.5) + ',' + (my - 4) + 'L' + mx + ',' + (my + 4) + 'Z',
+            'class': 'tl-pr' + (mk.notif ? ' notif' : '') }, g);
+        }
+      });
+      // pointer
+      var guide = svg('line', { y1: top1, y2: b2, 'class': 'guide', visibility: 'hidden' }, g);
+      var hit = svg('rect', { x: x0, y: top1, width: x1 - x0, height: b2 - top1, 'class': 'hit' }, root);
+      columns(el, hit, n, function (i, ev) {
+        guide.setAttribute('x1', cx(i)); guide.setAttribute('x2', cx(i)); guide.setAttribute('visibility', 'visible');
+        if (opts.tip) tip.show(ev.clientX, ev.clientY - 8, opts.tip(i));
+      }, function () { guide.setAttribute('visibility', 'hidden'); }, opts.onClick || null);
+      if (opts.legend) legend(el, opts.legend, null, null);
+    }
+    mount(el, draw);
+  }
+
+  window.Charts = { stacked: stacked, line: line, bars: bars, donut: donut, spark: spark, timeline: timeline,
     tip: tip, color: color, colors: COLORS, fmtTok: fmtTok, ticks: ticks };
 })();

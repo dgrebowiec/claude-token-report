@@ -14,7 +14,7 @@ import webbrowser
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Optional, Sequence
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from .. import __version__, i18n
 from ..i18n import L
@@ -116,6 +116,16 @@ class Handler(BaseHTTPRequestHandler):
                     raise FilterError(L("/api/meta nie ma parametrów",
                                         "/api/meta takes no parameters"))
                 self._json(store.meta())
+            elif name == "sessions":
+                self._json(store.sessions_list(params))
+            elif name.startswith("session/"):
+                ident = unquote(name[len("session/"):])
+                try:
+                    self._json(store.session(ident, params))
+                except KeyError:
+                    self._json({"error": L(f"nie znaleziono sesji '{ident}'",
+                                           f"no session matching '{ident}'")},
+                               HTTPStatus.NOT_FOUND)
             else:
                 self._json(store.endpoint(name, params))
         except FilterError as e:
@@ -141,7 +151,9 @@ class Handler(BaseHTTPRequestHandler):
             self._asset(path[len("/assets/"):])
         elif path == "/api/ping":
             self._json({"ok": True, "version": __version__})
-        elif path.startswith("/api/") and path[len("/api/"):] in ("meta",) + ENDPOINTS:
+        elif path.startswith("/api/") and path[len("/api/"):] in ("meta", "sessions") + ENDPOINTS:
+            self._api(path[len("/api/"):], parts.query)
+        elif path.startswith("/api/session/") and len(path) > len("/api/session/"):
             self._api(path[len("/api/"):], parts.query)
         else:
             self._not_found()

@@ -1,5 +1,5 @@
 /* claude-token-report dashboard: the exploration views (Overview, Cache, Context, Tools,
- * Models & projects). Each one is registered with Dash.view() and draws the JSON of its
+ * Models & projects, Habits, Sessions and one session). Each one is registered with Dash.view() and draws the JSON of its
  * endpoints with the shared helpers of dashboard.js and the charts of charts.js.
  * Texts of the views extend the dictionary of dashboard.js (Dash.i18n); the "?" help comes
  * from /api/meta (tooltips.py).
@@ -189,7 +189,7 @@
     Charts.donut(el, items, opts);
   }
 
-  /* where the session view lives (built in a later step) */
+  /* the session view (#/session/<id>) keeps the current filters in its links */
   function sessionHref(id) { return D.link('session', { arg: id }); }
   function sessionLink(id) {
     return h('a.m', { href: sessionHref(id), onclick: function (e) { e.stopPropagation(); } }, String(id).slice(0, 8));
@@ -765,9 +765,411 @@
     }
   });
 
-  // ------------------------------------------------------------------ one session (built in step 8)
+  // ------------------------------------------------------------------ Sessions and one session
 
-  D.view('session', { endpoints: [], render: function (root) {
-    root.appendChild(D.stateBox('soon', t('soon_title'), t('soon_text')));
-  } });
+  Object.assign(D.i18n.pl, {
+    sl_count: '{n} sesji w tym okresie', sl_found: 'Pasujące do „{q}”: {n}',
+    sl_search: 'Szukaj po temacie albo id sesji', sl_search_priv: 'Szukaj po id sesji (tematy są ukryte)',
+    sl_none: 'Żadna sesja nie pasuje do wyszukiwania.', sl_prev: 'Poprzednie', sl_next: 'Następne',
+    sl_page: '{a}–{b} z {n}', sl_hint: 'Kliknij sesję, żeby zobaczyć jej oś czasu: każde wywołanie, kontekst, przebudowy cache i narzędzia.',
+    col_start: 'start', col_dur: 'czas trwania', col_sub: 'subag.', col_maxctx: 'maks. kontekst', col_cmp: 'kompakt.',
+    col_rb: 'przebudowy', col_prompts: 'prośby', col_weighted2: 'ważone',
+    s_back: 'Wszystkie sesje', s_untitled: 'Sesja bez tematu', s_branch: 'gałąź {v}',
+    s_w_sub: '{v} na wywołanie', s_ctx: 'Maks. kontekst', s_ctx_sub: '{n} wywołań ≥ {v}',
+    s_req: 'Prośby', s_req_sub: '{n} powiadomień', s_cmp: 'Kompaktowania', s_rb: 'Przebudowy cache',
+    s_rb_sub: 'nadmiar {v} · {p}', s_rb_none: 'cache działał bez przerw', s_sub: 'Subagenci',
+    s_sub_sub: '{p} zużycia', s_dur: 'Czas trwania',
+    s_tl: 'Oś czasu sesji', s_tl_hint: 'Każda kolumna to jedno wywołanie modelu, w kolejności. Linia u góry: kontekst głównej rozmowy (kropki: subagenci); słupki u dołu: tokeny ważone wywołania. Pionowe kreski to przerwy, czerwone znaczniki to przebudowy cache, trójkąty to Twoje prośby, kwadraty kompaktowania.',
+    s_l_ctx: 'kontekst', s_l_sub: 'kontekst subagenta', s_l_w: 'tokeny ważone', s_l_rb: 'przebudowa cache',
+    s_l_pr: 'prośba', s_l_cmp: 'kompaktowanie', s_l_gap: 'przerwa ≥ 5 min',
+    s_tt_ctx: 'kontekst', s_tt_w: 'ważone', s_tt_sub: 'subagent', s_tt_rb: 'przebudowa cache', s_tt_rb_v: '{c}, przerwa {g} min, nadmiar {w}',
+    s_tt_tool: 'narzędzie', s_tt_effort: 'effort',
+    s_top: 'Najdroższe wywołania', s_top_hint: 'Dziesięć wywołań, które kosztowały najwięcej tokenów ważonych.',
+    col_no: '#', col_where2: 'gdzie', col_tools: 'narzędzia', col_rb1: 'przebudowa', main: 'główna',
+    s_tools: 'Narzędzia w tej sesji', s_tools_hint: 'Koszt wyników to zapis wyniku do kontekstu i jego ponowne czytanie w kolejnych wywołaniach.',
+    s_big: 'Największe wyniki narzędzi', s_hints: 'Wnioski dla tej sesji',
+    s_hints_hint: 'Karta nawyków policzona tylko dla tej sesji.', s_hints_few: 'Za mało danych, żeby ocenić nawyki tej jednej sesji.',
+    s_hints_ok: 'Każdy oceniony obszar tej sesji jest „dobrze”.',
+    s_models: 'Modele', s_agents: 'Subagenci', s_files: 'Pliki', s_files_more: 'pokazano {a} z {b}',
+    s_search: 'Najczęstsze wyszukiwania (Grep/Glob)', s_skills: 'Skille', s_prompts: 'Prośby',
+    s_prompts_priv: '{n} próśb — treść ukryta w trybie prywatnym.', s_notif: 'powiadomienie',
+    s_effort: 'Effort', s_ultra: 'Ultracode', s_fast: 'Tryb fast', s_info: 'O sesji',
+    col_subcalls: 'w tym subag.', col_input: 'wejście', col_cread: 'odczyt cache', col_cwrite: 'zapis cache',
+    col_output: 'wyjście', col_task: 'zadanie', col_reads: 'odczyty', col_edits: 'zmiany', col_file: 'plik',
+    col_id: 'id', s_none: 'brak', s_nf: 'Nie znaleziono sesji'
+  });
+  Object.assign(D.i18n.en, {
+    sl_count: '{n} sessions in this period', sl_found: 'Matching “{q}”: {n}',
+    sl_search: 'Search by topic or session id', sl_search_priv: 'Search by session id (topics are hidden)',
+    sl_none: 'No session matches the search.', sl_prev: 'Previous', sl_next: 'Next',
+    sl_page: '{a}–{b} of {n}', sl_hint: 'Click a session to see its timeline: every call, the context, cache rewrites and tools.',
+    col_start: 'start', col_dur: 'duration', col_sub: 'sub', col_maxctx: 'max context', col_cmp: 'compact.',
+    col_rb: 'rewrites', col_prompts: 'prompts', col_weighted2: 'weighted',
+    s_back: 'All sessions', s_untitled: 'Session without a topic', s_branch: 'branch {v}',
+    s_w_sub: '{v} per call', s_ctx: 'Max context', s_ctx_sub: '{n} calls ≥ {v}',
+    s_req: 'Prompts', s_req_sub: '{n} notifications', s_cmp: 'Compactions', s_rb: 'Cache rewrites',
+    s_rb_sub: 'extra {v} · {p}', s_rb_none: 'the cache never expired', s_sub: 'Subagents',
+    s_sub_sub: '{p} of usage', s_dur: 'Duration',
+    s_tl: 'Session timeline', s_tl_hint: 'Every column is one model call, in order. The line on top: context of the main conversation (dots: subagents); the bars below: weighted tokens of the call. Vertical lines are pauses, red marks cache rewrites, triangles your prompts, squares compactions.',
+    s_l_ctx: 'context', s_l_sub: 'subagent context', s_l_w: 'weighted tokens', s_l_rb: 'cache rewrite',
+    s_l_pr: 'prompt', s_l_cmp: 'compaction', s_l_gap: 'pause ≥ 5 min',
+    s_tt_ctx: 'context', s_tt_w: 'weighted', s_tt_sub: 'subagent', s_tt_rb: 'cache rewrite', s_tt_rb_v: '{c}, pause {g} min, extra {w}',
+    s_tt_tool: 'tool', s_tt_effort: 'effort',
+    s_top: 'Costliest calls', s_top_hint: 'The ten calls that cost the most weighted tokens.',
+    col_no: '#', col_where2: 'where', col_tools: 'tools', col_rb1: 'rewrite', main: 'main',
+    s_tools: 'Tools in this session', s_tools_hint: 'Result cost is writing the result into the context and re-reading it in the later calls.',
+    s_big: 'Largest tool results', s_hints: 'Takeaways for this session',
+    s_hints_hint: 'The habit card computed for this session only.', s_hints_few: 'Too little data to rate the habits of this one session.',
+    s_hints_ok: 'Every rated area of this session is “good”.',
+    s_models: 'Models', s_agents: 'Subagents', s_files: 'Files', s_files_more: 'showing {a} of {b}',
+    s_search: 'Most frequent searches (Grep/Glob)', s_skills: 'Skills', s_prompts: 'Prompts',
+    s_prompts_priv: '{n} prompts — text hidden in private mode.', s_notif: 'notification',
+    s_effort: 'Effort', s_ultra: 'Ultracode', s_fast: 'Fast mode', s_info: 'About the session',
+    col_subcalls: 'of it sub', col_input: 'input', col_cread: 'cache read', col_cwrite: 'cache write',
+    col_output: 'output', col_task: 'task', col_reads: 'reads', col_edits: 'edits', col_file: 'file',
+    col_id: 'id', s_none: 'none', s_nf: 'Session not found'
+  });
+
+  var GAP_MIN = 5; // a pause marked on the timeline, in minutes
+  var PAGE = 50;
+
+  function fmtDur(min) {
+    min = Math.round(+min || 0);
+    if (min < 60) return min + ' min';
+    return Math.floor(min / 60) + ' h ' + String(min % 60).padStart(2, '0') + ' min';
+  }
+  function fmtSec(iso) {
+    var d = new Date(iso);
+    return isNaN(d) ? '—' : d.toLocaleString(D.lang, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  }
+
+  /* a table sorted and paged by the server: clicking a header changes the route */
+  function serverTable(cols, rows, sort, dir, onSort, onRow) {
+    var wrap = h('div.tbl-wrap.sl-tbl'), tbl = h('table.tbl'), hr = h('tr'), tbody = h('tbody');
+    cols.forEach(function (c) {
+      var th = h('th' + (c.num ? '.n' : ''), { scope: 'col' });
+      if (c.sort === false) th.appendChild(document.createTextNode(c.label));
+      else {
+        th.appendChild(h('button', { type: 'button', onclick: function () {
+          onSort(c.key, sort === c.key ? (dir === 'desc' ? 'asc' : 'desc') : (c.num || c.key === 'start' ? 'desc' : 'asc'));
+        } }, c.label));
+        if (sort === c.key) th.setAttribute('aria-sort', dir === 'desc' ? 'descending' : 'ascending');
+      }
+      if (c.help) { var q = D.help(c.help); if (q) th.appendChild(q); }
+      hr.appendChild(th);
+    });
+    rows.forEach(function (row) {
+      var tr = h('tr.click', { tabindex: '0' });
+      cols.forEach(function (c) {
+        var out = c.fmt ? c.fmt(row[c.key], row) : row[c.key];
+        var td = h('td' + (c.num ? '.n' : '') + (c.cls ? '.' + c.cls : ''), out == null ? '' : out);
+        if (c.cls && c.cls.indexOf('t') >= 0 && typeof out === 'string') td.title = out;
+        tr.appendChild(td);
+      });
+      tr.addEventListener('click', function () { onRow(row); });
+      tr.addEventListener('keydown', function (e) { if (e.key === 'Enter') onRow(row); });
+      tbody.appendChild(tr);
+    });
+    tbl.appendChild(h('thead', hr)); tbl.appendChild(tbody); wrap.appendChild(tbl);
+    return wrap;
+  }
+
+  var search = { pending: false, value: '', timer: null };
+
+  function setExtra(changes) {
+    var extra = Object.assign({}, D.route.extra, changes);
+    Object.keys(extra).forEach(function (k) { if (extra[k] == null || extra[k] === '') delete extra[k]; });
+    D.go({ extra: extra });
+  }
+
+  D.view('sessions', {
+    endpoints: ['sessions'],
+    allowEmpty: false,
+    params: function (ep, ctx) {
+      var x = ctx.extra || {};
+      return { sort: x.sort, dir: x.dir, offset: x.o, limit: PAGE, q: x.q };
+    },
+    render: function (root, data, ctx) {
+      var s = data.sessions, x = ctx.extra || {};
+      var input = h('input.ctl.sess-q', { type: 'search', value: x.q || '',
+        placeholder: s.searchable ? t('sl_search') : t('sl_search_priv'), 'aria-label': s.searchable ? t('sl_search') : t('sl_search_priv') });
+      input.addEventListener('input', function () {
+        search.pending = true; search.value = input.value;
+        clearTimeout(search.timer);
+        search.timer = setTimeout(function () { setExtra({ q: input.value.trim() || null, o: null }); }, 300);
+      });
+      var head = h('div.sl-head', [h('div.sl-count', s.q ? t('sl_found', { n: fmt.int(s.total), q: s.q }) : t('sl_count', { n: fmt.int(s.total) })), input]);
+      var p = D.panel(t('v_sessions'), { help: 'sessions', hint: t('sl_hint') });
+      p.appendChild(head);
+      root.appendChild(p);
+      if (search.pending) {
+        search.pending = false;
+        input.value = search.value;
+        input.focus();
+        input.setSelectionRange(input.value.length, input.value.length);
+      }
+      if (!s.rows.length) { p.appendChild(muted(t('sl_none'))); return; }
+      var total = s.total_weighted || 0;
+      var cols = [
+        { key: 'session', label: t('col_session'), sort: false, cls: 'm', fmt: function (v) { return sessionLink(v); } },
+        { key: 'start', label: t('col_start'), cls: 'nw', fmt: function (v) { return fmt.datetime(v); } },
+        { key: 'duration', label: t('col_dur'), num: true, fmt: fmtDur },
+        { key: 'project', label: t('col_project'), cls: 't tp', fmt: function (v) { return projectLink(v); } },
+        s.searchable ? { key: 'topic', label: t('col_topic'), cls: 't tt' } : null,
+        { key: 'calls', label: t('col_calls'), num: true, fmt: fmt.int },
+        { key: 'weighted', label: t('col_weighted2'), num: true, help: 'weighted', fmt: function (v) {
+          return h('span', [tok(v), h('small.muted-s', ' ' + fmt.pct(pctOf(v, total)))]);
+        } },
+        { key: 'rebuilds', label: t('col_rb'), num: true, help: 'rebuild', fmt: function (v, r) {
+          return v ? h('span', [fmt.int(v), h('small.muted-s', ' ' + tok(r.rebuild_waste))]) : '0';
+        } },
+        { key: 'sub_pct', label: t('col_sub'), num: true, help: 'subshare', fmt: function (v) { return fmt.pct(v, 0); } },
+        { key: 'max_context', label: t('col_maxctx'), num: true, help: 'maxctx', fmt: tok },
+        { key: 'prompts', label: t('col_prompts'), num: true, fmt: fmt.int },
+        { key: 'compactions', label: t('col_cmp'), num: true, fmt: fmt.int }
+      ].filter(Boolean);
+      p.appendChild(serverTable(cols, s.rows, s.sort, s.dir, function (key, dir) {
+        setExtra({ sort: key === 'weighted' ? null : key, dir: dir, o: null });
+      }, function (r) { location.hash = sessionHref(r.session); }));
+      if (s.total > s.limit) {
+        var a = s.offset + 1, b = Math.min(s.offset + s.rows.length, s.total);
+        p.appendChild(h('div.pager', [
+          h('button.btn', { type: 'button', disabled: s.offset <= 0 ? true : null, onclick: function () {
+            setExtra({ o: Math.max(0, s.offset - s.limit) || null });
+          } }, '← ' + t('sl_prev')),
+          h('span.muted', t('sl_page', { a: fmt.int(a), b: fmt.int(b), n: fmt.int(s.total) })),
+          h('button.btn', { type: 'button', disabled: b >= s.total ? true : null, onclick: function () {
+            setExtra({ o: s.offset + s.limit });
+          } }, t('sl_next') + ' →')]));
+      }
+    }
+  });
+
+  /* index of the first call at or after an ISO time (calls in time order), -1 past the end */
+  function callAt(times, iso) {
+    var x = Date.parse(iso), lo = 0, hi = times.length;
+    while (lo < hi) { var mid = (lo + hi) >> 1; if (times[mid] < x) lo = mid + 1; else hi = mid; }
+    return lo < times.length ? lo : -1;
+  }
+
+  function callTip(c, i) {
+    var rows = [
+      { label: c.sub ? (t('s_tt_sub') + (c.agent_type ? ': ' + c.agent_type : '')) : t('main'), value: c.model },
+      { label: t('s_tt_ctx'), value: tok(c.context) },
+      { label: t('s_tt_w'), value: tok(c.weighted) }
+    ];
+    ['input', 'cache_read', 'cache_write_5m', 'cache_write_1h', 'output'].forEach(function (k) {
+      if (c.by_type[k]) rows.push({ color: TYPE_COLORS[k], label: t('t_' + k), value: tok(c.by_type[k]) });
+    });
+    c.tools.slice(0, 6).forEach(function (x) {
+      rows.push({ label: x.name + (x.input ? ' · ' + x.input : ''), value: x.tokens == null ? '—' : tok(x.tokens) });
+    });
+    if (c.tools.length > 6) rows.push({ label: '…', value: '+' + (c.tools.length - 6) });
+    var out = { title: '#' + (i + 1) + ' · ' + fmtSec(c.time), rows: rows };
+    if (c.rebuild) out.foot = [t('s_tt_rb'), t('s_tt_rb_v', { c: c.rebuild.cause_name, g: fmt.num(c.rebuild.gap, 0), w: tok(c.rebuild.waste) })];
+    return out;
+  }
+
+  function timelinePanel(s) {
+    var tl = s.timeline, n = tl.length;
+    var times = tl.map(function (c) { return Date.parse(c.time); });
+    var gaps = [];
+    for (var i = 1; i < n; i++) {
+      var g = (times[i] - times[i - 1]) / 60000;
+      if (g >= GAP_MIN) gaps.push({ i: i, min: g, long: g > 60, label: g >= 60 ? fmtDur(g) : Math.round(g) + ' min' });
+    }
+    var marks = [];
+    s.prompts.forEach(function (p) {
+      var at = callAt(times, p.time);
+      if (at >= 0) marks.push({ i: at, kind: 'prompt', notif: p.kind !== 'prompt' });
+    });
+    s.compactions.forEach(function (c) {
+      var at = callAt(times, c.time);
+      if (at >= 0 && !c.sub) marks.push({ i: at, kind: 'compact' });
+    });
+    var stack = n <= 600;
+    var d = {
+      n: n,
+      context: tl.map(function (c) { return c.sub ? null : c.context; }),
+      subContext: tl.map(function (c) { return c.sub ? c.context : null; }),
+      weighted: tl.map(function (c) { return c.weighted; }),
+      parts: stack ? tl.map(function (c) {
+        return ['cache_read', 'input', 'cache_write_5m', 'cache_write_1h', 'output'].map(function (k) {
+          return { v: c.by_type[k] || 0, color: TYPE_COLORS[k] };
+        });
+      }) : null,
+      barColor: tl.map(function (c) { return c.sub ? 'var(--s4)' : 'var(--s1)'; }),
+      rebuild: tl.map(function (c) { return !!c.rebuild; }),
+      gaps: gaps, marks: marks
+    };
+    var el = box();
+    var legend = [
+      { label: t('s_l_ctx'), color: 'var(--s1)' },
+      { label: t('s_l_sub'), color: 'var(--s4)' },
+      { label: t('s_l_w'), color: stack ? 'var(--s2)' : 'var(--s1)' },
+      { label: t('s_l_rb'), color: 'var(--bad)' },
+      { label: t('s_l_pr'), color: 'var(--acc)' },
+      { label: t('s_l_cmp'), color: 'var(--s5)' },
+      { label: t('s_l_gap'), color: 'var(--line2)' }
+    ];
+    var p = sect(t('s_tl'), { hint: t('s_tl_hint') }, [el]);
+    p.classList.add('tl-panel');
+    Charts.timeline(el, d, {
+      threshold: s.detail.long_context.threshold, aria: t('s_tl'), legend: legend,
+      label: function (i) { return fmt.time(tl[i].time); },
+      tip: function (i) { return callTip(tl[i], i); }
+    });
+    return p;
+  }
+
+  function sessionHints(hb) {
+    var p = D.panel(t('s_hints'), { hint: t('s_hints_hint') });
+    var rated = hb.habits.filter(function (x) { return x.status !== 'na'; });
+    if (!rated.length) { p.appendChild(muted(t('s_hints_few') + ' ' + (hb.habits[0] ? hb.habits[0].verdict : ''))); return p; }
+    var order = { bad: 0, warn: 1, good: 2 };
+    rated.sort(function (a, b) { return order[a.status] - order[b.status] || b.cost_weighted - a.cost_weighted; });
+    var probs = rated.filter(function (x) { return x.status !== 'good'; });
+    if (!probs.length) p.appendChild(h('div.sig-ok', [D.status('good'), h('span', t('s_hints_ok'))]));
+    // a short row per rated area; the full card (why, all actions) is on the Habits view
+    p.appendChild(h('ul.sigs.s-hints', rated.map(function (x) {
+      return h('li.hc-' + x.status, [
+        h('div.sig-head', [D.status(x.status, x.status_name), h('b', x.title),
+          h('span.s-hval', metricText(x.metric.value, x.metric.unit)),
+          h('span.sig-cost', x.cost_weighted ? costText(x) : '')]),
+        h('p', x.verdict),
+        x.status !== 'good' && x.actions.length ? h('p.s-do', richText(x.actions[0])) : null]);
+    })));
+    p.appendChild(h('a.more', { href: D.link('habits') }, t('o_sig_all') + ' →'));
+    return p;
+  }
+
+  function kv(label, value) { return [h('dt', label), h('dd', value)]; }
+
+  D.view('session', {
+    endpoints: function (ctx) { return ctx.arg ? ['session/' + encodeURIComponent(ctx.arg)] : []; },
+    allowEmpty: true,
+    render: function (root, data, ctx) {
+      if (!ctx.arg) { location.hash = D.link('sessions'); return; }
+      var s = data[Object.keys(data)[0]], d = s.detail, tl = s.timeline;
+      document.getElementById('title').textContent = t('v_session') + ' ' + d.id.slice(0, 8);
+      var back = h('a.back', { href: D.link('sessions') }, '← ' + t('s_back'));
+      var sub = [d.project, d.branch ? t('s_branch', { v: d.branch }) : null,
+        fmt.datetime(d.start) + ' → ' + fmt.datetime(d.end), d.version ? 'Claude Code ' + d.version : null].filter(Boolean);
+      root.appendChild(h('div.s-head', [back,
+        h('h2.s-title', { title: d.topic || '' }, d.topic || t('s_untitled')),
+        h('div.s-meta', [h('code', d.id)].concat(sub.map(function (x) { return h('span', x); })))]));
+
+      var subW = d.agents.reduce(function (a, x) { return a + x.weighted; }, 0);
+      var cards = h('div.cards');
+      cards.appendChild(D.card({ cls: 'hero', label: t('c_weighted'), help: 'weighted', value: tok(d.weighted),
+        sub: t('s_w_sub', { v: tok(d.calls ? d.weighted / d.calls : 0) }) + ' · ' + t('calls_n', { n: fmt.int(d.calls) }) }));
+      cards.appendChild(D.card({ label: t('s_dur'), value: fmtDur(d.duration) }));
+      cards.appendChild(D.card({ label: t('s_ctx'), help: 'maxctx', value: tok(d.max_context),
+        sub: t('s_ctx_sub', { n: fmt.int(d.long_context.calls), v: tok(d.long_context.threshold) }) }));
+      cards.appendChild(D.card({ label: t('s_rb'), help: 'rebuild', value: fmt.int(d.rebuilds.count),
+        sub: d.rebuilds.count ? t('s_rb_sub', { v: tok(d.rebuilds.waste), p: fmt.pct(d.rebuilds.waste_pct) }) : t('s_rb_none') }));
+      cards.appendChild(D.card({ label: t('s_req'), value: fmt.int(d.requests),
+        sub: d.notifications ? t('s_req_sub', { n: fmt.int(d.notifications) }) : null }));
+      cards.appendChild(D.card({ label: t('s_cmp'), value: fmt.int(d.compactions) }));
+      cards.appendChild(D.card({ label: t('s_sub'), help: 'subshare', value: fmt.int(d.agents.length),
+        sub: t('s_sub_sub', { p: fmt.pct(pctOf(subW, d.weighted)) }) }));
+      root.appendChild(cards);
+
+      var stack = h('div.stack');
+      root.appendChild(stack);
+      stack.appendChild(timelinePanel(s));
+      stack.appendChild(sessionHints(s.habits));
+
+      // the costliest calls
+      var top = tl.slice().sort(function (a, b) { return b.weighted - a.weighted; }).slice(0, 10);
+      var topTbl = D.table([
+        { key: 'i', label: t('col_no'), num: true, fmt: function (v) { return '#' + (v + 1); } },
+        { key: 'time', label: t('col_time'), cls: 'nw', fmt: function (v) { return fmt.time(v); } },
+        { key: 'sub', label: t('col_where2'), value: function (r) { return r.sub ? (r.agent_type || t('s_tt_sub')) : t('main'); } },
+        { key: 'model', label: t('col_model'), cls: 'm' },
+        { key: 'context', label: t('col_ctx'), num: true, fmt: tok },
+        { key: 'weighted', label: t('col_weighted2'), num: true, fmt: tok },
+        { key: 'tools', label: t('col_tools'), sort: false, cls: 't', fmt: function (v) {
+          return v.map(function (x) { return x.name; }).join(', ');
+        } },
+        { key: 'rebuild', label: t('col_rb1'), sort: false, fmt: function (v) {
+          return v ? h('span.st.st-bad', v.cause_name + ' · ' + fmt.num(v.gap, 0) + ' min') : '';
+        } }
+      ], top, { sort: 'weighted' });
+      stack.appendChild(sect(t('s_top'), { hint: t('s_top_hint') }, [topTbl]));
+
+      // tools
+      var toolBars = box();
+      var big = s.top_results.length ? D.table([
+        { key: 'i', label: t('col_no'), num: true, fmt: function (v) { return '#' + (v + 1); } },
+        { key: 'name', label: t('col_tool') },
+        { key: 'input', label: t('col_input'), cls: 't', sort: false },
+        { key: 'tokens', label: t('col_tokens'), num: true, fmt: tok },
+        { key: 'result_cost', label: t('col_weighted2'), num: true, fmt: tok }
+      ], s.top_results, { sort: 'tokens' }) : muted(t('s_none'));
+      stack.appendChild(grid(
+        sect(t('s_tools'), { help: 'uses', hint: t('s_tools_hint') }, [toolBars]),
+        sect(t('s_big'), {}, [big])));
+      Charts.bars(toolBars, s.tools.map(function (r) {
+        return { label: r.name, value: r.weighted, sub: fmt.int(r.uses) + '×' };
+      }), { limit: 12 });
+
+      // models, subagents, files
+      var models = D.table([
+        { key: 'model', label: t('col_model'), cls: 'm' },
+        { key: 'calls', label: t('col_calls'), num: true, fmt: fmt.int },
+        { key: 'sub_calls', label: t('col_subcalls'), num: true, fmt: fmt.int },
+        { key: 'cr', label: t('col_cread'), num: true, value: function (r) { return r.tokens.cache_read; }, fmt: tok },
+        { key: 'cw', label: t('col_cwrite'), num: true, value: function (r) { return r.tokens.cache_write_5m + r.tokens.cache_write_1h; }, fmt: tok },
+        { key: 'out', label: t('col_output'), num: true, value: function (r) { return r.tokens.output; }, fmt: tok },
+        { key: 'weighted', label: t('col_weighted2'), num: true, fmt: tok },
+        { key: 'share', label: '%', num: true, fmt: function (v) { return fmt.pct(v, 0); } }
+      ], d.models, { sort: 'weighted' });
+      var info = h('dl.s-kv', [].concat(
+        kv(t('s_effort'), d.efforts.map(function (e) { return e.name + ' ' + fmt.pct(e.share, 0); }).join(' · ') || '—'),
+        kv(t('s_ultra'), d.ultracode),
+        kv(t('s_fast'), d.fast.calls ? t('calls_n', { n: fmt.int(d.fast.calls) }) : t('s_none')),
+        d.skills.length ? kv(t('s_skills'), d.skills.map(function (x) { return x.name + ' ×' + x.uses; }).join(', ')) : []));
+      stack.appendChild(sect(t('s_models'), {}, [models]));
+      stack.appendChild(sect(t('s_info'), {}, [info]));
+      if (d.agents.length) {
+        stack.appendChild(sect(t('s_agents') + ' (' + d.agents.length + ')', { help: 'agents' }, [shortTable([
+          { key: 'id', label: t('col_id'), cls: 'm' },
+          { key: 'type', label: t('col_type') },
+          { key: 'models', label: t('col_model'), cls: 'm', sort: false, fmt: function (v) { return v.join(', '); } },
+          { key: 'calls', label: t('col_calls'), num: true, fmt: fmt.int },
+          { key: 'weighted', label: t('col_weighted2'), num: true, fmt: tok },
+          { key: 'share', label: '%', num: true, fmt: function (v) { return fmt.pct(v, 0); } },
+          d.agents.some(function (a) { return a.task; }) ? { key: 'task', label: t('col_task'), cls: 't tt' } : null
+        ].filter(Boolean), d.agents, { sort: 'weighted' }, 10)]));
+      }
+      var filesKids = [];
+      if (d.files.length) {
+        filesKids.push(D.table([
+          { key: 'name', label: t('col_file'), cls: 't' },
+          { key: 'reads', label: t('col_reads'), num: true, fmt: fmt.int },
+          { key: 'edits', label: t('col_edits'), num: true, fmt: fmt.int },
+          { key: 'weighted', label: t('col_weighted2'), num: true, fmt: tok }
+        ], d.files, { sort: 'weighted' }));
+        if (d.n_files > d.files.length) filesKids.push(note(t('s_files_more', { a: d.files.length, b: fmt.int(d.n_files) })));
+      }
+      var right = [];
+      if (d.searches.length) {
+        right.push(sect(t('s_search'), {}, [h('ul.s-srch', d.searches.map(function (x) {
+          return h('li', [h('code', x.pattern), h('span.muted-s', ' ×' + x.count)]);
+        }))]));
+      }
+      var reqs = s.prompts.filter(function (p) { return p.kind === 'prompt'; });
+      var pr;
+      if (!reqs.length) pr = muted(t('s_none'));
+      else if (!reqs.some(function (p) { return p.text; })) pr = muted(t('s_prompts_priv', { n: fmt.int(reqs.length) }));
+      else pr = h('ol.s-prompts', s.prompts.map(function (p) {
+        return h('li' + (p.kind !== 'prompt' ? '.notif' : ''), [h('time', fmt.time(p.time)),
+          h('span', p.kind !== 'prompt' ? '(' + t('s_notif') + ') ' + p.text : p.text)]);
+      }));
+      right.push(sect(t('s_prompts') + ' (' + reqs.length + ')', {}, [pr]));
+      stack.appendChild(grid(d.files.length ? sect(t('s_files'), { help: 'files' }, filesKids) : null,
+        h('div.stack.flat', right)));
+    }
+  });
 })();

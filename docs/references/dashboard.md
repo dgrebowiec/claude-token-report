@@ -56,6 +56,8 @@ nie odczyta danych z API).
 | `GET /api/context?…` | zużycie wg długości kontekstu, długie rozmowy, wzrost kosztu |
 | `GET /api/tools?…` | użycie narzędzi i największe pojedyncze wyniki (sekcja „Narzędzia”) |
 | `GET /api/habits?…` | karta oceny nawyków i wynik ogólny (sekcja „Karta nawyków”) |
+| `GET /api/sessions?…` | lista sesji z filtrami, wyszukiwaniem, sortowaniem i stronicowaniem (sekcja „Sesje”) |
+| `GET /api/session/<id>` | jedna sesja: szczegóły, oś czasu, narzędzia, karta nawyków; 404 bez dopasowania (sekcja „Sesje”) |
 | `POST /api/reload` | wczytuje transkrypty od nowa, zwraca to co `/api/meta` |
 
 ## API
@@ -227,6 +229,63 @@ Odpowiedź `/api/habits`: `score`, `statuses [{key, name, count}]` (kolejność 
 nazwy rodziny poleceń Bash, nazwy skilli idą przez `Namer`, nazwy plików ponownych odczytów — przez `Namer`
 w `aggregate()`, a mapa projektu ma `na` (jak w raporcie).
 
+## Sesje
+
+**`GET /api/sessions`** — `DataStore.sessions_list(query)`. Parametry: filtry (`from`, `to`, `project`, `model`)
+oraz `sort` (`start`, `duration`, `calls`, `weighted` — domyślnie, `sub_pct`, `max_context`, `compactions`,
+`rebuilds`, `rebuild_waste`, `prompts`, `project`, `topic`), `dir` (`asc`/`desc`; domyślnie `desc`, dla
+`project`/`topic` `asc`), `offset` (≥ 0), `limit` (1–500, domyślnie 50), `q` (wyszukiwanie: prefiks id sesji
+albo fragment tematu bez rozróżniania wielkości liter; przy `--private` tylko id). Zła wartość → 400.
+Sortowanie i stronicowanie robi serwer; remisy — nowsze sesje pierwsze. Odpowiedź: `{total, offset, limit,
+sort, dir, q, searchable, total_weighted, rows, filters, empty}`, wiersz: `{session, project, topic (≤ 160
+znaków, "" przy --private), start, end, duration (min), calls, weighted, raw, sub_pct, max_context,
+compactions, prompts, rebuilds, rebuild_waste, ttl ("5m"/"1h"/"mixed"/null)}`. Liczby dotyczą wywołań sesji
+w filtrach (`aggregate()` → `by_session`, `rebuilds.by_session`); kompaktowania i prośby — całej sesji
+(z `SessionMeta`). Wiersze są cache'owane na zestaw filtrów do `reload`.
+
+**`GET /api/session/<id>`** — `DataStore.session(ident, query)`. `id` może być prefiksem albo fragmentem: jak
+`find_session()` w `transcripts.py` (dokładne > prefiks > zawiera, przy remisie sesja z najpóźniejszym
+wywołaniem; `latest` = najnowsza). Pokazuje **całą sesję**, niezależnie od filtrów strony (filtry są tylko
+sprawdzane, żeby link z przefiltrowanego widoku działał), więc liczby są te same co w
+`claude-token-report --session <id>` (o ile sesja mieści się w `--days`). Wynik cache'owany na sesję. Pola:
+
+- `detail` — `session_detail()` jako JSON: `id, project, topic, branch, version, start, end, duration, calls,
+  weighted, raw, max_context, requests, notifications, compactions, rebuilds {count, waste, waste_pct,
+  longest_gap}, long_context {threshold, calls, weighted}, models [{model, calls, sub_calls, weighted, raw,
+  share, tokens}], efforts, fast, ultracode, agents [{id, type, task, models, calls, weighted, share}], skills
+  [{name, uses}] (przy `--private` przez `Namer.skill`), files (top 15) + n_files, searches`.
+- `timeline` — każde wywołanie w kolejności czasu: `{i, time, model, context, weighted, raw, by_type (tylko
+  niezerowe rodzaje), sub, agent, agent_type, effort, tools [{key, name, tokens|null, input, hidden}], rebuild}`;
+  `rebuild` (z `iter_rebuilds()` + `rebuild_cause()` z czasami kompaktowań sesji) to `{cause, cause_name, gap
+  (min), waste, ttl}` albo `null`. Opis wejścia narzędzia — `describe_input()` (przy `--private` tylko
+  zanonimizowane nazwy plików).
+- `prompts` — `[{time, kind ("prompt"/"notif"), text ≤ 300 znaków}]`, przy `--private` `text: ""`;
+  `compactions` — `[{time, sub}]`.
+- `tools` — `tool_usage()` sesji (jak wiersze `/api/tools`), `top_results` — 10 największych wyników z `i`
+  (numer wywołania).
+- `habits` — karta nawyków policzona tylko dla tej sesji (`aggregate()` + `habits()` na jej wywołaniach,
+  format `/api/habits`); poniżej `FEW_CALLS` wywołań wszystkie obszary mają `na`.
+
+Pomiar (prawdziwe dane): sesja z 2 003 wywołaniami — 0,37 s, 1,1 MB JSON.
+
+**Widok Sesje** (`#/sessions?sort=…&dir=…&o=…&q=…`): licznik sesji, pole wyszukiwania (opóźnienie 300 ms,
+fokus i wpisany tekst zostają po przerysowaniu; przy `--private` tylko po id), tabela sortowana przez serwer
+(`serverTable()` — klik w nagłówek zmienia hash), 50 wierszy na stronę z „Poprzednie / Następne”. Klik w wiersz
+otwiera sesję, klik w projekt ustawia filtr projektu.
+
+**Widok sesji** (`#/session/<id>`): link „Wszystkie sesje”, temat (albo „Sesja bez tematu”), id, projekt,
+gałąź, czas, wersja Claude Code; karty (tokeny ważone, czas trwania, maks. kontekst i liczba wywołań ≥ 150k,
+przebudowy cache z nadmiarem, prośby i powiadomienia, kompaktowania, subagenci i ich udział); **oś czasu**
+(`Charts.timeline`): kolumna = wywołanie; u góry kontekst głównej rozmowy (linia + pole) i subagentów (kropki),
+przerywana linia progu `LONG_CONTEXT`; pośrodku rząd znaczników próśb (trójkąty, puste = powiadomienia)
+i kompaktowań (kwadraty + pionowa linia); u dołu słupki tokenów ważonych (do 600 wywołań skumulowane wg rodzaju
+tokenów, powyżej jednym kolorem: główna / subagent), przebudowy na czerwono z trójkątem; pionowe kreski to
+przerwy ≥ 5 min (podpis czasu, mocniejsze > 60 min); tooltip: numer, czas, model, kontekst, tokeny wg rodzaju,
+narzędzia z rozmiarem wyniku, przebudowa (przyczyna, przerwa, nadmiar). Dalej: „Wnioski dla tej sesji” (oceniane
+obszary: status, metryka, koszt, werdykt, pierwsze działanie; link do Nawyków), najdroższe wywołania (10),
+narzędzia sesji (ranking) i największe wyniki, modele, „O sesji” (effort, ultracode, fast, skille),
+subagenci, pliki, wyszukiwania, prośby (przy `--private` tylko liczba).
+
 ## Strona
 
 Pliki w `token_report/assets/dashboard/` (wszystkie na białej liście `ASSET_TYPES`, bez CDN i bibliotek):
@@ -237,7 +296,7 @@ Pliki w `token_report/assets/dashboard/` (wszystkie na białej liście `ASSET_TY
 | `dashboard.css` | motywy, układ, karty, panele, tabele, statusy, wykresy, stany (ładowanie, błąd, brak danych) |
 | `charts.js` | `window.Charts` — własne wykresy SVG i wspólny tooltip |
 | `dashboard.js` | `window.Dash` — słownik pl/en, routing, filtry, API, tabele, karty, zaślepki widoków |
-| `views.js` | widoki eksploracji (Przegląd, Cache, Kontekst, Narzędzia, Modele i projekty) i zaślepka `session`; dopisuje swoje teksty do `Dash.i18n`; ładowany po `dashboard.js` |
+| `views.js` | widoki (Przegląd, Nawyki, Cache, Kontekst, Narzędzia, Modele i projekty, Sesje, sesja); dopisuje swoje teksty do `Dash.i18n`; ładowany po `dashboard.js` |
 
 **Układ.** Pasek boczny z widokami: Przegląd, Nawyki, Cache, Kontekst, Narzędzia, Modele i projekty, Sesje,
 Trend; na dole tryb prywatny (gdy `--private`), czas wczytania, liczba wywołań i zakres (`--days`), wersja.
@@ -293,9 +352,8 @@ robi wiersze klikalne (także Enter).
 
 Każdy widok pobiera swoje endpointy z bieżącymi filtrami; przy `empty: true` zamiast wykresów jest stan „Brak
 danych w tym okresie”. Panele mają krótkie objaśnienie „co to znaczy / co robić” (teksty w `views.js`), a znaki
-„?” — teksty z `tooltips.py` (`/api/meta` → `help`). Odnośniki do sesji prowadzą na `#/session/<id>`
-(z zachowaniem filtrów; widok sesji powstaje w kroku 8, do tego czasu „w przygotowaniu”) — funkcja
-`sessionHref()` w `views.js`. Nazwa projektu w tabelach to link, który ustawia filtr projektu w bieżącym widoku.
+„?” — teksty z `tooltips.py` (`/api/meta` → `help`). Odnośniki do sesji (Cache, Kontekst, Narzędzia,
+Nawyki, Sesje) prowadzą na `#/session/<id>` z zachowaniem filtrów — funkcja `sessionHref()` w `views.js`. Nazwa projektu w tabelach to link, który ustawia filtr projektu w bieżącym widoku.
 
 | widok | co pokazuje | dane |
 |---|---|---|
