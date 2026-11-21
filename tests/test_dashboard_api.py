@@ -13,6 +13,7 @@ from token_report.dashboard import server as dash
 from token_report.habits import AREA_KEYS
 from token_report.naming import Namer
 from token_report.stats import aggregate
+from token_report.tooltips import HELP
 from token_report.transcripts import load
 
 OTHER_PROJECT = "-home-user-secretapp"
@@ -79,6 +80,8 @@ class ApiTest(_ServerCase):
                          {"claude-opus-5", "claude-sonnet-5", "claude-haiku-4-5"})
         self.assertFalse(meta["private"])
         self.assertEqual(meta["lang"], "en")
+        self.assertEqual(set(meta["help"]), set(HELP))  # texts of the "?" marks, from tooltips.py
+        self.assertTrue(all(isinstance(v, str) and v for v in meta["help"].values()))
 
     def test_overview_matches_aggregate(self):
         calls, sessions = load(self.root, None, None)

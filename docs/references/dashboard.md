@@ -91,7 +91,8 @@ daty ISO). Pozycje list mają klucz techniczny obok nazwy wyświetlanej (`{"key"
 i `empty` (`true`, gdy filtr nie objął żadnego wywołania — liczby są wtedy zerami, nie błędem).
 
 - `/api/meta`: `version`, `lang`, `private`, `days`, `loaded_at`, `n_calls`, `range {from, to}`,
-  `projects [{key, name, calls}]`, `models [{key, name, calls}]` (malejąco wg liczby wywołań).
+  `projects [{key, name, calls}]`, `models [{key, name, calls}]` (malejąco wg liczby wywołań),
+  `help {klucz: tekst}` (teksty pomocy „?” z `tooltips.py` w języku interfejsu).
 - `/api/overview`: `summary` (`calls`, `weighted`, `raw`, `sessions`, `subagents`, `turns`, `cache_hit`,
   `first_day`, `last_day`, `active_days`); `tokens [{key, name, tokens, weighted, share}]` dla
   `TOKEN_TYPES`; `timeline {kind: day|week, periods [{key: data poniedziałku/dnia, label, weighted, raw,
@@ -211,6 +212,79 @@ Odpowiedź `/api/habits`: `score`, `statuses [{key, name, count}]` (kolejność 
 nazwy rodziny poleceń Bash, nazwy skilli idą przez `Namer`, nazwy plików ponownych odczytów — przez `Namer`
 w `aggregate()`, a mapa projektu ma `na` (jak w raporcie).
 
+## Strona
+
+Pliki w `token_report/assets/dashboard/` (wszystkie na białej liście `ASSET_TYPES`, bez CDN i bibliotek):
+
+| plik | zawartość |
+|---|---|
+| `index.html` | szkielet: pasek boczny (`#nav`, `#side-foot`), górny pasek (`#title`, `#filters`), treść widoku (`#view`), `#tip`, `#toast`; mały skrypt w `<head>` ustawia zapamiętany motyw przed pierwszym malowaniem |
+| `dashboard.css` | motywy, układ, karty, panele, tabele, statusy, wykresy, stany (ładowanie, błąd, brak danych) |
+| `charts.js` | `window.Charts` — własne wykresy SVG i wspólny tooltip |
+| `dashboard.js` | `window.Dash` — słownik pl/en, routing, filtry, API, tabele, widoki |
+
+**Układ.** Pasek boczny z widokami: Przegląd, Nawyki, Cache, Kontekst, Narzędzia, Modele i projekty, Sesje,
+Trend; na dole tryb prywatny (gdy `--private`), czas wczytania, liczba wywołań i zakres (`--days`), wersja.
+Górny pasek: tytuł widoku, okres (7 dni / 30 dni / wszystko / własny zakres z dwoma polami daty), projekt,
+model (listy z `/api/meta`), „Odśwież” (`POST /api/reload`, potem nowe `meta` i ponowne pobranie widoku)
+i przełącznik motywu. Poniżej 900 px pasek boczny chowa się pod przyciskiem menu, poniżej 560 px filtry
+zajmują całą szerokość; strona działa od 360 px.
+
+**Routing.** Widok i filtry są w hashu: `#/<widok>[/<argument>]?p=7d|30d|all|custom&from=…&to=…&project=…&model=…`
+(wartości domyślne — `p=30d`, brak projektu i modelu — są pomijane), więc link i odświeżenie strony zachowują
+stan. Okresy 7 i 30 dni liczone są wstecz od dzisiaj (`from` = dziś − 6 / − 29), „wszystko” nie ma filtra dat,
+„zakres” przekazuje `from`/`to`. Nieznany widok, projekt lub model z linku jest pomijany (adres poprawiany przez
+`history.replaceState`). Inne parametry trafiają do `ctx.extra` widoku (np. sortowanie w kroku 8).
+
+**Ładowanie i błędy.** Każde przejście anuluje poprzednie zapytanie (`AbortController`). Nowy widok pokazuje
+szkielet kart, zmiana filtra w tym samym widoku przyciemnia starą treść; u góry jest pasek postępu, a po 2 s
+licznik „Liczę dane dla tego filtra… N s” (pierwsze zapytanie z nowym filtrem liczy `aggregate()`). Błąd API
+pokazuje komunikat z odpowiedzi (`error`) albo „brak połączenia z serwerem” i przycisk „Spróbuj ponownie”.
+Odpowiedź z `empty: true` daje stan „Brak danych w tym okresie” z przyciskiem „Pokaż całą historię”.
+Zapytanie anulowane przez stronę serwer kończy bez tracebacku w terminalu (`DashboardServer.handle_error`
+pomija `ConnectionError`, np. `BrokenPipeError`).
+
+**Motywy.** Jasny i ciemny; domyślnie wg `prefers-color-scheme`, przełącznik zapisuje wybór w `localStorage`
+(`ctr-theme`) i ustawia `data-theme` na `<html>`. Paleta i serie `--s1..--s4` jak w raporcie HTML
+(`assets/report.css`), plus `--s5`, `--s6` dla wykresów z większą liczbą serii. Statusy `good` / `warn` /
+`bad` / `na` (`Dash.status()`) mają ikonę o innym kształcie (koło z ✓, trójkąt z !, ośmiokąt z ✕,
+przerywany okrąg) i tekst, więc nie zależą od samego koloru. `prefers-reduced-motion` wyłącza animacje.
+
+**Teksty.** Interfejs ma jeden słownik `I18N {pl, en}` w `dashboard.js` (`Dash.t(key, vars)`); język wybiera
+`/api/meta` (`lang`, czyli `-l`). Pomoc „?” (`Dash.help(key)`) bierze teksty z `/api/meta` → `help`, czyli
+z `token_report/tooltips.py` (`HELP`) — bez kopiowania. Liczby: `Dash.fmt.tok` jak `fmt_tok` (k / M / B),
+`int` ze spacją tysięcy, `pct`, `date`, `datetime`.
+
+**Wykresy** (`charts.js`, każdy przerysowuje się przy zmianie szerokości kontenera, `opts.fmt` formatuje
+wartości, `opts.empty` to tekst przy braku danych):
+
+| funkcja | wykres |
+|---|---|
+| `Charts.stacked(el, {labels, series: [{name, values, color?}]}, opts)` | słupki skumulowane w czasie; tooltip z wartościami serii i sumą, legenda z sumami (klik ukrywa serię), `opts.label(i)` / `opts.title(i)` / `opts.onClick(i)` |
+| `Charts.line(el, {labels, series}, opts)` | linie (`null` = przerwa), `opts.area`, `opts.yMax`, `opts.bands [{from, to, color}]` (np. pasy progów), prowadnica i tooltip |
+| `Charts.bars(el, [{label, value, color?, sub?}], opts)` | poziomy ranking (wiersze HTML), `opts.onClick(item)` — klik / Enter, `opts.limit`, `opts.tip(item)` |
+| `Charts.donut(el, [{label, value, color?}], opts)` | donut z legendą i %, `opts.total` (np. 100 — reszta pierścienia pusta), `opts.center {value, label}`, `opts.size` |
+| `Charts.spark(el, values, opts)` | sparkline; z `opts.labels` tooltip punktu |
+
+`Charts.tip.show(x, y, treść)` / `hide()` to wspólny tooltip (tekst albo `{title, rows: [{color, label,
+value}], foot: [etykieta, wartość]}`; zawartość zawsze przez `textContent`).
+
+**Tabele.** `Dash.table(cols, rows, {sort, dir, onRow, limit})`: klik w nagłówek sortuje (drugi klik odwraca,
+`aria-sort`), kolumna `{key, label, num?, fmt(v, row)?, value(row)?, help?, sort: false?, cls?}`; `onRow`
+robi wiersze klikalne (także Enter).
+
+**Widok Przegląd** (na razie same karty): tokeny ważone (ze sparkline osi czasu i średnią na aktywny dzień),
+trafienie cache (pierścień), wywołania (średnio na wywołanie), sesje (+ subagenci), Twoje prośby (wywołania
+na prośbę), tokeny surowe, aktywne dni (zakres) — dane z `/api/overview` → `summary` i `timeline`.
+Pozostałe widoki pokazują „w przygotowaniu” do kroków 6–9.
+
+**Dodanie widoku:** w `dashboard.js` `view('<klucz>', {endpoints: ['cache'], render(root, data, ctx),
+skeleton?(root), allowEmpty?, params?(endpoint, ctx)})` — `data.cache` to JSON endpointu pobrany z bieżącymi
+filtrami, `ctx` ma `route`, `filters`, `meta`, `arg`, `extra`; nazwa w `I18N` jako `v_<klucz>`, ikona w `P`
+i klucz w `NAV`. Odnośnik z zachowaniem filtrów: `Dash.link('session', {arg: id})`, zmiana filtra:
+`Dash.go({project: 'x'})`. **Dodanie wykresu:** funkcja w `charts.js` wg wzoru `stacked()` (rysowanie w
+`draw()`, `mount(el, draw)` dla przerysowania, `tip` do tooltipu), eksport w `window.Charts`.
+
 ## Układ plików
 
 - `token_report/cli.py` — `main()` przekazuje `dashboard …` do `token_report.dashboard.server.main()`,
@@ -224,7 +298,7 @@ w `aggregate()`, a mapa projektu ma `na` (jak w raporcie).
   `iter_tool_results()` i `result_weight()`.
 - `token_report/habits.py` — karta nawyków (`Habit`, `habits()`, `habit_score()`, `habits_json()`);
   progi „źle” i zdania porad z `tips.py`.
-- `token_report/assets/dashboard/` — pliki strony (`index.html`); w `pyproject.toml` objęte
+- `token_report/assets/dashboard/` — pliki strony (`index.html`, `dashboard.css`, `charts.js`, `dashboard.js`; sekcja „Strona”); w `pyproject.toml` objęte
   `package-data` (`assets/dashboard/*`), a pakiet `token_report.dashboard` jest na liście `packages`.
 - Testy: `tests/test_dashboard_server.py`, `tests/test_dashboard_api.py`, `tests/test_tools_usage.py`,
   `tests/test_habits.py`.

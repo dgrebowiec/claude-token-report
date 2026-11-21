@@ -3,6 +3,7 @@ import contextlib
 import http.client
 import io
 import json
+import os
 import socket
 import tempfile
 import threading
@@ -62,6 +63,36 @@ class ServerTest(unittest.TestCase):
                 resp, _ = self.get(path)
                 self.assertEqual(resp.status, 404)
                 self.assertEqual(resp.getheader("X-Content-Type-Options"), "nosniff")
+
+    def test_page_assets(self):
+        resp, body = self.get("/")
+        page = body.decode("utf-8")
+        for name, ctype in dash.ASSET_TYPES.items():
+            with self.subTest(name=name):
+                resp, body = self.get("/assets/" + name)
+                self.assertEqual(resp.status, 200)
+                self.assertEqual(resp.getheader("Content-Type"), ctype)
+                self.assertEqual(resp.getheader("X-Content-Type-Options"), "nosniff")
+                self.assertTrue(body)
+                if name != "index.html":
+                    self.assertIn(f'"/assets/{name}"', page)  # the page loads every listed file
+
+    def test_assets_load_nothing_from_outside(self):
+        """no URL in the page files except the SVG namespace (an identifier, never fetched)"""
+        for name in dash.ASSET_TYPES:
+            with self.subTest(name=name):
+                with open(os.path.join(dash.ASSETS, name), encoding="utf-8") as f:
+                    text = f.read().replace("http://www.w3.org/2000/svg", "")
+                self.assertNotRegex(text, r"https?://|//[a-z0-9.-]+\.[a-z]{2,}/")
+
+    def test_cancelled_request_prints_no_traceback(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            try:
+                raise BrokenPipeError(32, "Broken pipe")
+            except BrokenPipeError:
+                self.srv.handle_error(None, ("127.0.0.1", 1))
+        self.assertEqual(err.getvalue(), "")
 
     def test_binds_only_to_loopback(self):
         self.assertEqual(self.srv.server_address[0], "127.0.0.1")

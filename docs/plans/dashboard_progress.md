@@ -96,3 +96,40 @@ Plan: [dashboard.md](dashboard.md)
   gdyby dominowała zbyt często w „zrób najpierw”, warto ją przyciąć (np. liczyć tylko szukanie w głównej
   rozmowie) — do oceny przy widoku w kroku 7.
 - **Dalej:** krok 5 — strona dashboardu.
+
+## 2026-11-21 — Krok 5: Strona dashboardu: układ, nawigacja, filtry, własne wykresy SVG — DONE
+
+- **Zrobiono:** `index.html` (pasek boczny z 8 widokami, górny pasek filtrów: 7 dni / 30 dni / wszystko / zakres
+  z polami daty, projekt, model, „Odśwież”, przełącznik motywu; stopka z trybem prywatnym, czasem wczytania,
+  liczbą wywołań, wersją), `dashboard.css` (jasny/ciemny motyw wg `prefers-color-scheme` + `localStorage`,
+  karty, panele, tabele, statusy z ikoną i tekstem, stany ładowania/błędu/braku danych, układ od 360 px),
+  `charts.js` (`Charts.stacked/line/bars/donut/spark` + wspólny tooltip, przerysowanie przy zmianie szerokości),
+  `dashboard.js` (słownik pl/en, routing w hashu, filtry, `fetch` z `AbortController`, licznik „Liczę… N s”,
+  sortowalne tabele `Dash.table`, pomoc „?”, widok Przegląd z kartami; pozostałe widoki — „w przygotowaniu”).
+- **Zmienione pliki:** `token_report/assets/dashboard/index.html`, `dashboard.css`, `charts.js`, `dashboard.js`
+  (nowe 3); `token_report/dashboard/server.py` — 3 pliki w `ASSET_TYPES`, `DashboardServer.handle_error`;
+  `token_report/dashboard/api.py` — `help` w `/api/meta`; `tests/test_dashboard_server.py` — 3 testy (assety
+  z typem i podpięte w stronie, brak URL-i, anulowane zapytanie bez tracebacku); `tests/test_dashboard_api.py`
+  — `help` w `test_meta`; `docs/references/dashboard.md` — sekcja „Strona”.
+- **Weryfikacja:** `python3 -m unittest` → 172 testy, OK (było 169). Przeglądarka (`agent-browser`, prawdziwe
+  dane, cała historia 23,6 tys. wywołań): brak błędów w konsoli; 30 dni → 279.8M, „7 dni” → 45.1M (hash
+  `#/overview?p=7d`), po odświeżeniu strony widok i filtr zostają; filtr projektu przelicza karty; zakres
+  2020-01 → „Brak danych w tym okresie”; nieznany widok/projekt z linku jest pomijany; „Odśwież” → toast
+  „Reloaded: 12 704 calls”; serwer zatrzymany → „Brak połączenia z serwerem”; wszystkie komponenty wykresów
+  i tabela (sortowanie, `aria-sort`) sprawdzone przez wstrzyknięcie na danych `/api/overview`; EN + `--private`
+  (plakietka trybu prywatnego); 360 px bez poziomego przewijania (menu jako szuflada). Żądania sieciowe:
+  tylko `127.0.0.1`; `grep -E "https?://"` w assetach — tylko przestrzeń nazw SVG. Zrzuty (poza repo):
+  `/tmp/claude-1000/dashboard-shots/` — `overview-light.png`, `overview-dark.png`, `charts-dark.png`,
+  `charts-light.png`, `mobile-light.png`, `mobile-menu.png`, `en-private-light.png`, `empty-light.png`,
+  `error-light.png`.
+- **Decyzje / odstępstwa od planu:** `help` (teksty „?” z `tooltips.py`) dodane do `/api/meta` już teraz
+  (w planie krok 6, pkt 6) — karty Przeglądu go potrzebują. Domyślny okres strony to 30 dni (pierwsze
+  `aggregate()` całej historii trwa długo); okresy 7/30 dni liczone od dzisiaj. Wartości domyślne nie trafiają
+  do hasha (`#/overview` = 30 dni). Ranking `Charts.bars` to wiersze HTML (lepsze zawijanie i obcinanie
+  etykiet), reszta wykresów to SVG. Serie `--s5`, `--s6` dopisane do palety (5 rodzajów tokenów).
+  `DashboardServer.handle_error` pomija `ConnectionError`: strona anuluje zapytania przy zmianie filtra,
+  a serwer wypisywał wtedy traceback `BrokenPipeError`.
+- **Pułapki:** `.btn.icon` ma wyższą specyficzność niż `.menu-btn` — ukrycie przycisku menu wymaga `.top .menu-btn`.
+  Proces w tle uruchomiony przez `nohup … &` ignoruje SIGINT — zatrzymuj go SIGTERM, a `pkill -f` z nawiasem
+  (`[t]oken_report`) i w osobnym wywołaniu, bo inaczej dopasuje własną powłokę.
+- **Dalej:** krok 6 — widoki eksploracji (`Dash.view(...)`, wykresy z `Charts`, `help` już jest w meta).

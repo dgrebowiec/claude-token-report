@@ -22,6 +22,7 @@ from ..pricing import TOKEN_TYPES, type_name
 from ..report_text import cause_name
 from ..stats import (CAUSES, CTX_BUCKETS, GAP_BUCKETS, LONG_CONTEXT, Bucket, Stats, aggregate,
                      cache_hit, ctx_growth, timeline_kind)
+from ..tooltips import HELP
 from ..tools_usage import ToolRow, TopResult, tool_totals, tool_usage, top_results
 from ..transcripts import Call, SessionKey, SessionMeta, load
 
@@ -207,6 +208,7 @@ class DataStore:
                              for k, n in self.projects.most_common()],
                 "models": [{"key": k, "name": k, "calls": n}
                            for k, n in self.models.most_common()],
+                "help": {k: L(pl, en) for k, (pl, en) in HELP.items()},  # texts of the "?" marks
             }
 
     def endpoint(self, name: str, query: Mapping[str, Sequence[str]]) -> Dict[str, Any]:

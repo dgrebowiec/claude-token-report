@@ -8,7 +8,7 @@
 | 2 | JSON API z filtrami (okres, projekt, model) na istniejących obliczeniach | DONE |
 | 3 | Statystyki użycia narzędzi | DONE |
 | 4 | Karta oceny nawyków (logika: dobrze / do poprawy / źle, koszt, co zrobić) | DONE |
-| 5 | Strona dashboardu: układ, nawigacja, filtry, własne wykresy SVG | TODO |
+| 5 | Strona dashboardu: układ, nawigacja, filtry, własne wykresy SVG | DONE |
 | 6 | Widoki eksploracji: przegląd, cache, kontekst, narzędzia, modele i projekty | TODO |
 | 7 | Widok nawyków: karta oceny na stronie | TODO |
 | 8 | Sesje: lista i drill-down z osią czasu jednej sesji | TODO |
@@ -468,5 +468,7 @@ Plan jest skończony, gdy:
 - 2026-11-21 (krok 4): mapa projektu ocenia „źle” tylko za CLAUDE.md > 200 linii; rzeczy szukane
   w kilku rozmowach i duży plik to „do poprawy”, bo porada w `tips.py` sama jest warunkowa („jeśli naprawdę
   ich brakuje”) i nie ma progu liczbowego.
+- 2026-11-21 (krok 5): `help` (teksty „?” z `tooltips.py`) w `/api/meta` dodane w kroku 5 zamiast 6 —
+  potrzebne już kartom Przeglądu; krok 6 pkt 6 jest przez to częściowo zrobiony (zostaje użycie w widokach).
 
 ## Otwarte pytania

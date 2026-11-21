@@ -28,6 +28,9 @@ ASSETS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))
 # the only files /assets/<name> serves; anything else is a 404, so no path can leave the folder
 ASSET_TYPES = {
     "index.html": "text/html; charset=utf-8",
+    "dashboard.css": "text/css; charset=utf-8",
+    "charts.js": "text/javascript; charset=utf-8",
+    "dashboard.js": "text/javascript; charset=utf-8",
 }
 
 
@@ -170,6 +173,13 @@ class DashboardServer(ThreadingHTTPServer):
         except BaseException:
             self.server_close()
             raise
+
+    def handle_error(self, request: object, client_address: object) -> None:
+        # the page cancels a request when the filters change before the answer is ready:
+        # writing to the closed socket is expected then and must not print a traceback
+        if isinstance(sys.exc_info()[1], ConnectionError):
+            return
+        super().handle_error(request, client_address)  # type: ignore[arg-type]
 
     @property
     def url(self) -> str:
