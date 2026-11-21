@@ -13,8 +13,10 @@
 | 7 | Widok nawyków: karta oceny na stronie | TODO |
 | 8 | Sesje: lista i drill-down z osią czasu jednej sesji | TODO |
 | 9 | Trend poprawy: wskaźniki nawyków tydzień po tygodniu | TODO |
-| 10 | README i dokumentacja dashboardu | TODO |
-| 11 | Weryfikacja końcowa | TODO |
+| 10 | Wykresy w czasie w każdej zakładce | TODO |
+| 11 | Efektywność: ile pracy za tokeny, w czasie i przed/po zmianie | TODO |
+| 12 | README i dokumentacja dashboardu | TODO |
+| 13 | Weryfikacja końcowa | TODO |
 
 Statusy: `TODO` — nie zaczęty, `IN_PROGRESS` — w trakcie (może być tylko jeden), `DONE` — ukończony i zweryfikowany.
 
@@ -427,10 +429,72 @@ Plan jest skończony, gdy:
 - **Weryfikacja:** testy: `python3 -m unittest`; urządzenie: `agent-browser`, zrzut poza repo.
 - **Dokumentacja:** `docs/references/dashboard.md` — sekcja „Trend”.
 
-### Krok 10: README i dokumentacja dashboardu
+### Krok 10: Wykresy w czasie w każdej zakładce
+
+- **Po co:** właściciel (2026-11-21): „chcę w poszczególnych zakładkach również mieć wykres w czasie dotyczący
+  danej kategorii” — żeby widzieć, czy dany obszar się poprawia, a nie tylko stan za okres.
+- **Zależy od:** 6, 7, 8
+- **Wejście (wiążące):** `token_report/dashboard/api.py:232–430` — `timeline_json`, buildery widoków;
+  `token_report/stats.py:206–214` — `timeline_kind`, `week_key`; `token_report/assets/dashboard/views.js`,
+  `charts.js` — `Charts.line/stacked`.
+- **Model:** opus
+- **Co zrobić:**
+  1. Wspólna funkcja w `api.py` dzieląca wybrane wywołania na kubełki dzień/tydzień tak jak `timeline_kind`
+     (ten sam podział osi we wszystkich zakładkach) i licząca serię wskazanej miary; każdy builder dostaje pole
+     `series` z etykietami osi i seriami.
+  2. Serie na zakładkę: **Cache** — trafienie cache % i koszt przebudów (% zużycia) w czasie; **Kontekst** —
+     średni i maksymalny kontekst oraz średni koszt wywołania; **Narzędzia** — udział tokenów ważonych 5
+     największych narzędzi (skumulowane) i rozmiar wyników; **Modele i projekty** — tokeny ważone wg modelu
+     i wg 5 największych projektów (reszta „inne”); **Nawyki** — wynik ogólny (z kroku 9, jeśli gotowy; inaczej
+     pomiń); **Sesje** — liczba sesji i mediana tokenów na sesję.
+  3. Na stronie wykres w czasie na górze każdej zakładki, pod kartami, z krótkim „co to znaczy”; pusty okres →
+     komunikat „brak danych w tym okresie”.
+  4. Testy w `tests/test_dashboard_api.py`: `series` ma tyle punktów, ile kubełków osi, i sumy zgadzają się
+     z wartościami za cały okres (dla tokenów).
+- **Kryteria akceptacji:** każda zakładka (poza Przeglądem, który już ma oś czasu) ma wykres w czasie swojej
+  kategorii; filtry projekt/model/okres działają na wykres; testy przechodzą.
+- **Weryfikacja:** testy: `python3 -m unittest`; urządzenie: `agent-browser`, zrzuty zakładek poza repo.
+- **Dokumentacja:** `docs/references/dashboard.md` — przy każdym widoku opis wykresu w czasie.
+
+### Krok 11: Efektywność: ile pracy za tokeny, w czasie i przed/po zmianie
+
+- **Po co:** właściciel (2026-11-21): „chcę widzieć w czasie nie tylko ilość zużytych tokenów, ale proporcję, ile
+  zrealizowałem pracy za te tokeny — np. przed optymalizacją 20 dużych zadań, po optymalizacji 30”. Sam spadek
+  tokenów nie mówi, czy to oszczędność, czy po prostu mniej pracy.
+- **Zależy od:** 2, 5
+- **Wejście (wiążące):** `token_report/transcripts.py:25–75` — `Prompt`, `SessionMeta`, `Call.tools` (nazwa
+  i wejście narzędzia); `token_report/dashboard/api.py`; `token_report/assets/dashboard/views.js`, `charts.js`.
+- **Model:** opus
+- **Co zrobić:**
+  1. Nowy moduł `token_report/work.py`: miary wykonanej pracy z transkryptów, liczone na wywołaniach z filtrów
+     (główna sesja i subagenci razem): **commity** (polecenia Bash z `git commit`, bez `--amend`), **zmienione
+     linie** (linie `new_string` w Edit/MultiEdit i `content` w Write; NotebookEdit tak samo), **edytowane pliki**
+     (unikalne ścieżki na dzień), **zadania** = prośby użytkownika (`Prompt.kind == "prompt"`), po których w tej
+     samej sesji przed następną prośbą była co najmniej jedna edycja albo commit (prośba „z efektem”), **sesje
+     z efektem**. Każda miara ma krótką definicję w `L(pl, en)`; ograniczenia (praca poza Claude się nie liczy,
+     duże i małe zadania liczą się tak samo) w dokumentacji i w „?” na stronie.
+  2. `GET /api/work?…` (te same filtry): sumy za okres, seria w czasie (dzień/tydzień jak oś Przeglądu) z pracą
+     i tokenami ważonymi, wskaźniki **tokenów ważonych na jednostkę** i **jednostek na 1M tokenów ważonych**
+     dla każdej miary; parametr `split=RRRR-MM-DD` zwraca porównanie „przed / po” (dzienna średnia pracy, tokenów
+     i tokenów na jednostkę w obu częściach, zmiana %), bez `split` — porównanie pierwszej i drugiej połowy okresu.
+  3. Nowa zakładka **Efektywność**: przełącznik miary (domyślnie „zadania”; commity, linie, pliki, sesje),
+     wykres praca (słupki) i tokeny (linia, druga oś) w czasie, wykres tokenów na jednostkę w czasie (niżej =
+     lepiej), sekcja „Przed / po” z wyborem daty podziału (pole daty; data zapamiętana w `localStorage`), pionowa
+     kreska tej daty na wykresach i karty „przed: 20 zadań, 1,2M tok./zadanie → po: 30 zadań, 0,7M tok./zadanie
+     (−42%)”. Wynik przy małej liczbie jednostek (< 5 w części) oznaczony jako niepewny.
+  4. Na Przeglądzie karta „tokeny na zadanie” z odnośnikiem do Efektywności.
+  5. Testy `tests/test_work.py`: syntetyczne transkrypty — commit liczony, `--amend` nie, linie z Edit/Write,
+     prośba bez edycji nie jest zadaniem, podział `split` liczy obie części poprawnie.
+- **Kryteria akceptacji:** zakładka pokazuje pracę i tokeny w czasie oraz porównanie przed/po dla wybranej daty;
+  liczba commitów za 7 dni zgadza się z ręcznym przeliczeniem (`grep` po transkryptach, wynik w dzienniku);
+  `--private` nie ujawnia ścieżek plików ani treści poleceń; testy przechodzą.
+- **Weryfikacja:** testy: `python3 -m unittest`; urządzenie: `agent-browser`, zrzuty (pl, en) poza repo.
+- **Dokumentacja:** `docs/references/dashboard.md` — sekcja „Efektywność” (definicje miar, ograniczenia).
+
+### Krok 12: README i dokumentacja dashboardu
 
 - **Po co:** użytkownik ma wiedzieć, że dashboard istnieje i jak go używać.
-- **Zależy od:** 6, 7, 8, 9
+- **Zależy od:** 6, 7, 8, 9, 10, 11
 - **Wejście (wiążące):** `README.md` — spis treści i sekcje użycia; `docs/references/dashboard.md`;
   `token_report/__init__.py` — wersja.
 - **Model:** sonnet
@@ -442,11 +506,11 @@ Plan jest skończony, gdy:
 - **Weryfikacja:** brak (przegląd treści).
 - **Dokumentacja:** `README.md`, `docs/references/dashboard.md`.
 
-### Krok 11: Weryfikacja końcowa
+### Krok 13: Weryfikacja końcowa
 
 - **Po co:** potwierdza, że całość działa i wygląda dobrze na prawdziwych danych.
-- **Zależy od:** 1–10
-- **Wejście (wiążące):** ten plan (kryteria kroków 1–10); `dashboard_progress.md`; `docs/references/dashboard.md`.
+- **Zależy od:** 1–12
+- **Wejście (wiążące):** ten plan (kryteria kroków 1–12); `dashboard_progress.md`; `docs/references/dashboard.md`.
 - **Model:** sonnet
 - **Effort:** medium
 - **Co zrobić:**
@@ -473,5 +537,8 @@ Plan jest skończony, gdy:
 - 2026-11-21 (krok 6): widoki są w nowym pliku `token_report/assets/dashboard/views.js` (na białej liście,
   ładowany po `dashboard.js`), a nie w `dashboard.js` — ten miałby ponad 1300 linii. Odnośniki do sesji
   prowadzą na `#/session/<id>` (zaślepka „w przygotowaniu” do kroku 8; adres w `sessionHref()`).
+
+- 2026-11-21 (prośba właściciela): dodane kroki 10 (wykresy w czasie w każdej zakładce) i 11 (efektywność:
+  praca za tokeny, przed/po); README i weryfikacja końcowa przesunięte na 12 i 13.
 
 ## Otwarte pytania
