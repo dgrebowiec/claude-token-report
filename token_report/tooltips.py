@@ -115,9 +115,17 @@ HELP = {  # tooltip texts for the "?" marks in the HTML report: key -> (pl, en)
                 "Counted when the conversation is ≥20k tokens and ≥50% of it was written."),
     "waste": ("O ile więcej zużyły te odbudowy niż zwykły odczyt z cache.",
               "How much more those rebuilds used than a normal cache read."),
-    "reread": ("Odczyty (narzędzie Read) fragmentu pliku, który już był w rozmowie — bez zmian "
-               "ani kompakcji pomiędzy.", "Read tool calls for a part of a file already in the "
-               "conversation — no edit or compaction in between."),
+    "reread": ("Odczyty (narzędzie Read) fragmentu pliku, który już był w rozmowie — bez edycji, "
+               "kompakcji ani polecenia Bash z nazwą tego pliku pomiędzy. Obrazy się nie liczą (ta sama "
+               "nazwa to zwykle nowy zrzut).", "Read tool calls for a part of a file already in the "
+               "conversation — no edit, compaction or Bash command naming the file in between. Images "
+               "don't count (the same name is usually a new screenshot)."),
+    "overhead": ("Mediana kontekstu pierwszego wywołania rozmowy: prompt systemowy, CLAUDE.md, opisy "
+                 "narzędzi, serwerów MCP i skilli. Model czyta go przy każdym wywołaniu. Zmniejszysz go, "
+                 "wyłączając nieużywane serwery MCP (/mcp) i skracając CLAUDE.md.",
+                 "The median context of a conversation's first call: system prompt, CLAUDE.md, tool, "
+                 "MCP server and skill descriptions. The model reads it on every call. Disable unused "
+                 "MCP servers (/mcp) and shorten CLAUDE.md to cut it."),
     "projectmap": ("Pliki i symbole (klasy, funkcje), których Claude szukał w kilku rozmowach "
                    "— każda nowa rozmowa odkrywa je od zera. Jedna linia w CLAUDE.md oszczędza to "
                    "szukanie. „duży” = ponad 800 linii, Claude czyta go kawałkami.",

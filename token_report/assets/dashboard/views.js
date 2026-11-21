@@ -32,9 +32,8 @@
     k_ttl: 'Czas życia cache w sesjach', k_ttl_hint: 'Cache 5 min jest tańszy w zapisie, 1 h przeżywa dłuższe przerwy (zapis x2). Przy częstych przerwach 5–60 min cache 1 h zwykle się opłaca.',
     k_ttl_5m: '5 min', k_ttl_1h: '1 h', k_ttl_mixed: 'mieszany', k_sessions: 'sesje',
     k_top: 'Najdroższe przebudowy', k_top_hint: 'Pojedyncze zapisy rozmowy od nowa z największym nadmiarem. Kliknij sesję, żeby ją otworzyć.',
-    k_files: 'Najczęściej czytane ponownie', k_files_hint: 'Odczyty (Read) fragmentu pliku, który już był w rozmowie bez zmian. Model ma go w kontekście — powtórka to zwykle zbędny koszt.',
+    k_files: 'Najczęściej czytane ponownie', k_files_hint: 'Pliki, które Claude czytał drugi raz, choć ten sam fragment był już w rozmowie i się nie zmienił. Co możesz zrobić: wskazuj dokładne miejsce (plik:linie), długie plany i notatki, do których Claude wraca, skracaj albo dziel. Poniżej ok. 5% odczytów to nie problem.',
     k_files_none: 'Brak ponownych odczytów w tym okresie.', k_rb_none: 'Brak przebudów cache w tym okresie.',
-    k_oh_note: 'Stały narzut = mediana kontekstu pierwszego wywołania rozmowy (prompt systemowy, CLAUDE.md, narzędzia, MCP, opisy skilli). Jest czytany przy każdym wywołaniu; zmniejszysz go, wyłączając nieużywane serwery MCP (/mcp) i skracając CLAUDE.md.',
     col_time: 'czas', col_session: 'sesja', col_project: 'projekt', col_where: 'gdzie', col_ctx: 'kontekst',
     col_gap: 'przerwa', col_cause: 'przyczyna', col_waste: 'nadmiar', col_file: 'plik', col_count: 'razy',
     sub: 'subagent', main: 'główna', min: '{v} min',
@@ -104,9 +103,8 @@
     k_ttl: 'Cache lifetime of the sessions', k_ttl_hint: 'The 5-minute cache is cheaper to write, the 1-hour one survives longer pauses (write x2). With frequent 5–60 minute pauses the 1-hour cache usually pays off.',
     k_ttl_5m: '5 min', k_ttl_1h: '1 h', k_ttl_mixed: 'mixed', k_sessions: 'sessions',
     k_top: 'Costliest rewrites', k_top_hint: 'Single rewrites of the conversation with the most extra. Click a session to open it.',
-    k_files: 'Most re-read files', k_files_hint: 'Reads (Read) of a part of a file that was already in the conversation unchanged. The model has it in context — a repeat is usually wasted.',
+    k_files: 'Most re-read files', k_files_hint: 'Files Claude read again although the same part was already in the conversation, unchanged. What you can do: point to the exact place (file:lines); shorten or split long plans and notes Claude keeps coming back to. Below about 5% of reads it is not a problem.',
     k_files_none: 'No repeated reads in this period.', k_rb_none: 'No cache rewrites in this period.',
-    k_oh_note: 'Fixed overhead = the median context of a conversation’s first call (system prompt, CLAUDE.md, tools, MCP, skill descriptions). It is read on every call; disable unused MCP servers (/mcp) and shorten CLAUDE.md to cut it.',
     col_time: 'time', col_session: 'session', col_project: 'project', col_where: 'where', col_ctx: 'context',
     col_gap: 'pause', col_cause: 'cause', col_waste: 'extra', col_file: 'file', col_count: 'times',
     sub: 'subagent', main: 'main', min: '{v} min',
@@ -294,7 +292,7 @@
           sub: t('k_waste_sub', { v: tok(rb.waste) }) }),
         D.card({ label: t('k_rr'), help: 'reread', value: fmt.num(rr.pct, 0), unit: '%',
           sub: t('k_rr_sub', { a: fmt.int(rr.repeats), b: fmt.int(rr.reads) }) }),
-        D.card({ label: t('k_oh'), value: tok(oh.tokens), sub: t('k_oh_sub', { v: fmt.pct(oh.pct) }) })
+        D.card({ label: t('k_oh'), help: 'overhead', value: tok(oh.tokens), sub: t('k_oh_sub', { v: fmt.pct(oh.pct) }) })
       ]));
       if (c.cache_hit != null) {
         Charts.donut(ring, [{ label: t('hit_good'), value: c.cache_hit, color: 'var(--s3)' }],
@@ -319,8 +317,7 @@
           { key: 'cause_name', label: t('col_cause') },
           { key: 'waste', label: t('col_waste'), num: true, fmt: tok }
         ], topRows, { sort: 'waste' }) : muted(t('k_rb_none'))]),
-        sect(t('k_files'), { help: 'reread', hint: t('k_files_hint') }, [files]),
-        note(t('k_oh_note'))
+        sect(t('k_files'), { help: 'reread', hint: t('k_files_hint') }, [files])
       ]));
       var ctxTypes = ['cache_read', 'cache_write_5m', 'cache_write_1h', 'input'];
       donut(mix, ctxTypes.map(function (k) {
