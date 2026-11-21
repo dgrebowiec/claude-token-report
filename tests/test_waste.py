@@ -83,7 +83,9 @@ class SkillsTest(unittest.TestCase):
         self.assertEqual(sk.unused_tokens(), int(200 / CHARS_PER_TOKEN) * 2 + int(80 / CHARS_PER_TOKEN))
 
     def test_slash_command_counts_as_use(self):
-        w = find_waste([_call(0, [], [])], self._sessions(["/plan-tracker next step"]))
+        sessions = self._sessions()
+        sessions[("proj", "s1")].prompts = [Prompt(T0, "command", "/plan-tracker next step")]
+        w = find_waste([_call(0, [], [])], sessions)
         self.assertEqual(dict(w.skills.used), {"plan-tracker": 1})
 
 
@@ -115,6 +117,27 @@ class LoaderTest(unittest.TestCase):
         skills = sessions[("proj", "s1")].skills
         self.assertEqual(set(skills), {"plan-tracker", "anthropic-skills:pdf"})
         self.assertEqual(skills["plan-tracker"], len("- plan-tracker: Plans work.\n"))
+
+
+class SlashCommandTest(unittest.TestCase):
+    def test_commands_are_not_requests(self):
+        def user(n, text):
+            return {"type": "user", "timestamp": f"2026-09-01T10:0{n}:00Z", "cwd": "/p",
+                    "message": {"role": "user", "content": text}}
+        cmd = "<command-name>/clear</command-name><command-args></command-args>"
+        records = [user(0, "fix the bug"), user(1, cmd), user(2, "/com"),
+                   user(3, "<command-name>/compact</command-name><command-args>x</command-args>"),
+                   user(4, "second request")]
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, "proj", "s1.jsonl")
+            os.makedirs(os.path.dirname(path))
+            with open(path, "w") as f:
+                f.write("\n".join(json.dumps(r) for r in records))
+            _calls, sessions = load(root, None, None)
+        prompts = sessions[("proj", "s1")].prompts
+        self.assertEqual([p.kind for p in prompts],
+                         ["prompt", "command", "command", "command", "prompt"])
+        self.assertEqual(sessions[("proj", "s1")].topic, "fix the bug")
 
 
 class RenderTest(unittest.TestCase):

@@ -956,7 +956,7 @@
     s_hints_ok: 'Każdy oceniony obszar tej sesji jest „dobrze”.',
     s_models: 'Modele', s_agents: 'Subagenci', s_files: 'Pliki', s_files_more: 'pokazano {a} z {b}',
     s_search: 'Najczęstsze wyszukiwania (Grep/Glob)', s_skills: 'Skille', s_prompts: 'Prośby',
-    s_prompts_priv: '{n} próśb — treść ukryta w trybie prywatnym.', s_notif: 'powiadomienie',
+    s_prompts_priv: '{n} próśb — treść ukryta w trybie prywatnym.', s_notif: 'powiadomienie', s_command: 'polecenie',
     s_effort: 'Effort', s_ultra: 'Ultracode', s_fast: 'Tryb fast', s_info: 'O sesji',
     col_subcalls: 'w tym subag.', col_input: 'wejście', col_cread: 'odczyt cache', col_cwrite: 'zapis cache',
     col_output: 'wyjście', col_task: 'zadanie', col_reads: 'odczyty', col_edits: 'zmiany', col_file: 'plik',
@@ -996,7 +996,7 @@
     s_hints_ok: 'Every rated area of this session is “good”.',
     s_models: 'Models', s_agents: 'Subagents', s_files: 'Files', s_files_more: 'showing {a} of {b}',
     s_search: 'Most frequent searches (Grep/Glob)', s_skills: 'Skills', s_prompts: 'Prompts',
-    s_prompts_priv: '{n} prompts — text hidden in private mode.', s_notif: 'notification',
+    s_prompts_priv: '{n} prompts — text hidden in private mode.', s_notif: 'notification', s_command: 'command',
     s_effort: 'Effort', s_ultra: 'Ultracode', s_fast: 'Fast mode', s_info: 'About the session',
     col_subcalls: 'of it sub', col_input: 'input', col_cread: 'cache read', col_cwrite: 'cache write',
     col_output: 'output', col_task: 'task', col_reads: 'reads', col_edits: 'edits', col_file: 'file',
@@ -1414,7 +1414,7 @@
       else if (!reqs.some(function (p) { return p.text; })) pr = muted(t('s_prompts_priv', { n: fmt.int(reqs.length) }));
       else pr = h('ol.s-prompts', s.prompts.map(function (p) {
         return h('li' + (p.kind !== 'prompt' ? '.notif' : ''), [h('time', fmt.time(p.time)),
-          h('span', p.kind !== 'prompt' ? '(' + t('s_notif') + ') ' + p.text : p.text)]);
+          h('span', p.kind !== 'prompt' ? '(' + t(p.kind === 'command' ? 's_command' : 's_notif') + ') ' + p.text : p.text)]);
       }));
       right.push(sect(t('s_prompts') + ' (' + reqs.length + ')', {}, [pr]));
       stack.appendChild(grid(d.files.length ? sect(t('s_files'), { help: 'files' }, filesKids) : null,

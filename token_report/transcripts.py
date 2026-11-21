@@ -24,7 +24,8 @@ class TranscriptFile(NamedTuple):
 
 class Prompt(NamedTuple):
     time: datetime.datetime
-    kind: str  # "prompt" (typed by the user) or "notif" (background task notification)
+    kind: str  # "prompt" (typed by the user), "command" (a slash command: /clear, /compact, /skill)
+    # or "notif" (background task notification). Only "prompt" is a user request.
     text: str
 
 
@@ -329,10 +330,12 @@ class _Loader:
             text, kind = _clean_prompt(summary.group(1) if summary else raw), "notif"
         else:
             text, kind = _clean_prompt(raw), "prompt"
+            if "<command-name>" in raw or (text.startswith("/") and len(text.split()) == 1):
+                kind = "command"
         if not text or text.startswith(("Caveat:", "[Request interrupted")):
             return
         bare_command = text.startswith("/") and len(text.split()) == 1
-        if kind == "prompt" and not sess.topic and not bare_command:
+        if kind == "prompt" and not sess.topic and not bare_command:  # (commands never are)
             sess.topic = text[:150]
         if self.in_window(t):
             sess.prompts.append(Prompt(t, kind, text[:300]))

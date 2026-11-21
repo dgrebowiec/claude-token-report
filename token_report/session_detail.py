@@ -210,7 +210,7 @@ def session_detail(key: SessionKey, calls: List[Call], meta: Optional[SessionMet
         raw=sum(c.raw for c in calls),
         max_context=max((c.context for c in calls if not c.is_subagent), default=0),
         requests=len(requests),
-        notifications=len(prompts) - len(requests),
+        notifications=sum(1 for p in prompts if p.kind == "notif"),
         compactions=len(meta.compactions) if meta else 0,
         rebuilds=rebuilds,
         long_calls=len(long_calls),

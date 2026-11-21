@@ -225,7 +225,7 @@ class ApiTest(_ServerCase):
         self.assertEqual(first["project"], "/home/user/myproj")
         self.assertEqual(first["topic"], "fix the login bug ultracode")
         self.assertEqual((first["calls"], first["compactions"], first["rebuilds"]), (7, 1, 1))
-        self.assertEqual(first["prompts"], 3)  # /compact is typed too
+        self.assertEqual(first["prompts"], 2)  # /compact is a command, not a request
         self.assertGreater(first["sub_pct"], 0)
         self.assertGreater(first["rebuild_waste"], 0)
         self.assertEqual(first["duration"], 69.0)
@@ -319,7 +319,8 @@ class ApiTest(_ServerCase):
         self.assertEqual([t["name"] for t in rebuilt[0]["tools"]], ["Bash", "Edit"])
         self.assertEqual(sum(1 for c in tl if c["sub"]), 2)
         self.assertEqual([p["text"] for p in data["prompts"] if p["kind"] == "prompt"],
-                         ["fix the login bug ultracode", "/compact", "now add a test"])
+                         ["fix the login bug ultracode", "now add a test"])
+        self.assertEqual([p["text"] for p in data["prompts"] if p["kind"] == "command"], ["/compact"])
         self.assertEqual(len(data["compactions"]), 1)
         self.assertEqual([h["key"] for h in data["habits"]["habits"]], list(AREA_KEYS))
         self.assertEqual({r["key"] for r in data["tools"]},

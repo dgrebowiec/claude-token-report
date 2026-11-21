@@ -520,7 +520,8 @@ def _session_phases(out: _Lines, ctx: ReportContext) -> None:
         weighted = sum(c.weighted for c in calls)
         raw = sum(c.raw for c in calls)
         max_ctx = max((c.context for c in calls if not c.is_subagent), default=0)
-        tag = L("powiad.", "notif.") if prompt.kind == "notif" else L("prośba", "request")
+        tag = {"notif": L("powiad.", "notif."), "command": L("polec.", "command")}.get(
+            prompt.kind, L("prośba", "request"))
         out.add(f" {s.dim(f'{prompt.time.astimezone():%m-%d %H:%M}')}  {tag:<8}{len(calls):>5} "
                 f"{L('wyw.', 'calls')}{fmt_tok(raw):>8} {L('sur.', 'raw')}"
                 f"{s.bold(f'{fmt_tok(weighted):>7}')} "

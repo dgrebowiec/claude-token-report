@@ -288,7 +288,7 @@ na pierwszym wywołaniu zakresu nie jest widoczna (brak poprzedniego wywołania)
   `rebuild` (z `iter_rebuilds()` + `rebuild_cause()` z czasami kompaktowań sesji) to `{cause, cause_name, gap
   (min), waste, ttl}` albo `null`. Opis wejścia narzędzia — `describe_input()` (przy `--private` tylko
   zanonimizowane nazwy plików).
-- `prompts` — `[{time, kind ("prompt"/"notif"), text ≤ 300 znaków}]`, przy `--private` `text: ""`;
+- `prompts` — `[{time, kind ("prompt" = prośba; "command" = komenda ukośnikowa /clear, /compact, /skill — nie liczy się jako prośba ani zadanie; "notif"), text ≤ 300 znaków}]`, przy `--private` `text: ""`;
   `compactions` — `[{time, sub}]`.
 - `tools` — `tool_usage()` sesji (jak wiersze `/api/tools`), `top_results` — 10 największych wyników z `i`
   (numer wywołania).
@@ -394,7 +394,7 @@ czy po prostu mniej pracy.
 
 | klucz | miara | definicja |
 |---|---|---|
-| `tasks` | zadania | prośba użytkownika (`Prompt.kind == "prompt"`), po której w tej samej sesji, przed następną prośbą, była co najmniej jedna edycja albo commit; liczona w chwili pierwszej takiej zmiany |
+| `tasks` | zadania | prośba użytkownika (`Prompt.kind == "prompt"`; komendy `/clear`, `/compact`… nie są prośbami), po której w tej samej sesji, przed następną prośbą, była co najmniej jedna edycja albo commit; liczona w chwili pierwszej takiej zmiany |
 | `commits` | commity | segmenty polecenia Bash (podział po `&&`, `\|\|`, `;`, `\|`, nowej linii) zaczynające się od `git … commit` (także `git -C <dir>`, zmienne środowiska przed), bez `--amend` (`count_commits()`) |
 | `lines` | zmienione linie | linie `new_string` (Edit, każdy wpis MultiEdit), `content` (Write), `new_source` (NotebookEdit) — zapisany tekst, nie różnica |
 | `files` | edytowane pliki | różne ścieżki edytowane danego (lokalnego) dnia; ten sam plik w dwa dni liczy się dwa razy |

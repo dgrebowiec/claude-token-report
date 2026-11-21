@@ -244,7 +244,7 @@ def _skill_usage(calls: Iterable["Call"], sessions: Mapping["SessionKey", "Sessi
         used = {str((i or {}).get("skill") or "") for n, i in tools_by_session.get(key, [])
                 if n == "Skill"}
         used.update(p.text.split()[0].lstrip("/") for p in meta.prompts  # typed /skill-name
-                    if p.kind == "prompt" and p.text.startswith("/")
+                    if p.kind == "command" and p.text.startswith("/")
                     and p.text.split()[0].lstrip("/") in meta.skills)
         used.discard("")
         for skill in used:
