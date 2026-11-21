@@ -543,6 +543,24 @@ także ikona w `P` i klucz w `NAV` (`dashboard.js`). Odnośnik z zachowaniem fil
 `Dash.go({project: 'x'})`. **Dodanie wykresu:** funkcja w `charts.js` wg wzoru `stacked()` (rysowanie w
 `draw()`, `mount(el, draw)` dla przerysowania, `tip` do tooltipu), eksport w `window.Charts`.
 
+## Ograniczenia
+
+Z weryfikacji końcowej na prawdziwych danych (ok. 24 tys. wywołań, 35 dni):
+
+- **Pierwsze otwarcie zakładki jest wolniejsze.** Zimne `/api/habits` dla całej historii trwa ok. 7 s,
+  `/api/trends` ok. 3 s, `/api/tools` dla 7 dni ok. 3 s, `/api/overview` ok. 2 s; kolejne wywołania z tym samym
+  filtrem są z cache (do „Odśwież”). Strona w tym czasie pokazuje szkielet kart i pasek postępu, więc nie wygląda
+  na zawieszoną. Każda zmiana filtra liczy się od nowa (osobny cache na zestaw filtrów).
+- **Wczytanie transkryptów** przy starcie to kilka sekund (`loading transcripts…`); `--days N` skraca je i pamięć.
+- **Karta „Twoje prośby”** liczy prośby w okresie filtra (tak samo jak raport tekstowy); prośby sesji spoza okresu
+  się nie wliczają, choć sesja trafia do liczby sesji, jeśli ma wywołanie w okresie.
+- **Pusty zakres dat** pokazuje komunikat „Brak danych w tym okresie” z przyciskiem „Pokaż całą historię” we
+  wszystkich widokach.
+- **Wąski ekran (360 px):** bez poziomego przewijania strony; szerokie tabele przewijają się w swoim ramku, długie
+  nazwy w legendach się łamią.
+- **`--private`:** żadnej ścieżki `/home/…` ani treści próśb w stronie; projekty to `project-N`.
+- Dashboard liczy na bieżąco z transkryptów: dane z sesji trwających po starcie serwera widać dopiero po „Odśwież”.
+
 ## Układ plików
 
 - `token_report/cli.py` — `main()` przekazuje `dashboard …` do `token_report.dashboard.server.main()`,

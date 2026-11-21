@@ -72,6 +72,16 @@ class TurnsAndOverheadTest(unittest.TestCase):
         stats = aggregate(calls, {KEY: meta}, Namer(False), hotspots=False)
         self.assertEqual(stats.turns, 2)
 
+    def test_turns_outside_the_span_are_not_counted(self):
+        day = T0.astimezone().date()
+        old = T0 - datetime.timedelta(days=10)
+        meta = SessionMeta("proj", prompts=[Prompt(old, "prompt", "a"), Prompt(T0, "prompt", "b")])
+        calls = [_call(0, cache_write=BIG, one_hour=True)]
+        stats = aggregate(calls, {KEY: meta}, Namer(False), hotspots=False, span=(day, None))
+        self.assertEqual(stats.turns, 1)
+        stats = aggregate(calls, {KEY: meta}, Namer(False), hotspots=False)
+        self.assertEqual(stats.turns, 2)
+
     def test_overhead_is_the_first_call_context(self):
         calls = [_call(0, cache_write=40_000, one_hour=True),
                  _call(1, cache_read=40_000)]

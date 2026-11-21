@@ -298,3 +298,27 @@ Plan: [dashboard.md](dashboard.md)
 - Pułapka: `agent-browser` bez własnej sesji używa wspólnej przeglądarki (inny agent trzymał kartę na innym porcie)
   — zrzut wyszedł z cudzego serwera bez `--private`; użyj `AGENT_BROWSER_SESSION=<nazwa>` i sprawdź `get url`.
 - **Dalej:** krok 13 — weryfikacja końcowa.
+
+## 2026-11-21 — Krok 13: Weryfikacja końcowa — DONE
+
+- **Testy:** `python3 -m unittest` → 199 OK (po poprawkach niżej; wcześniej 198).
+- **Instalacja:** `pip install` do venv w scratchpadzie (poza repo) i `claude-token-report dashboard --no-browser`
+  z zainstalowanego pakietu: strona i `/assets/{dashboard.js,views.js,charts.js,dashboard.css}` → 200 (package-data OK).
+  Uwaga: wykonano `pip install .`, nie `-e` (edytowalna instalacja nie sprawdza package-data).
+- **Przeglądarka (`agent-browser`, sesja `final13`):** wszystkie 9 widoków + `#/session/<id>` w: en jasny 1280 px,
+  pl `--private` ciemny 360 px, en jasny 360 px, pusty zakres (`p=custom` 2027-01) — brak `undefined`/`NaN`,
+  brak `/home/` w `--private`, brak błędów konsoli, pusty zakres → „Brak danych w tym okresie”.
+  Zrzuty (poza repo): `/tmp/claude-1000/dashboard-shots/final-*.png` (en-light-*, pl-private-dark-360-*,
+  pl-private-session, empty-range*, cold-habits, en-light-360-models{,2}).
+- **Wydajność (zimne, cała historia ~24 tys. wywołań):** habits 7,1 s (wcześniej szacowane 25 s), trends 2,8 s,
+  tools 7 dni 2,9 s, overview 2,4 s, work 0,2 s. Przy zimnym otwarciu zakładki widać szkielet kart i pasek
+  postępu (zrzut `final-cold-habits.png`) — nie wygląda na zawieszoną; przyspieszania nie robiono.
+- **Naprawione:** (1) „Twoje prośby” 714 vs 667 w raporcie tekstowym: dashboard ładuje całą historię, więc
+  `aggregate()` liczył wszystkie prośby sesji, także sprzed okresu. Nowy parametr `span` w `stats.aggregate()`
+  (używany w `DataStore.stats()`), test `test_turns_outside_the_span_are_not_counted`; po poprawce 667 = 667.
+  (2) 360 px, en, „Modele i projekty”: przycisk legendy z długą nazwą projektu rozpychał stronę (366 > 345 px);
+  `.legend button` dostał `max-width:100%` i łamanie wyrazów.
+- **Kryteria „Cel i definicja”:** polecenie i `python3 -m token_report dashboard` + `--no-browser` — OK;
+  widoki pl/en z filtrami także `--private` — OK; unittest OK; README i dokumentacja — OK (sekcja „Ograniczenia”
+  w `docs/references/dashboard.md`); sprawdzenie w przeglądarce — OK.
+- **Dalej:** plan ukończony.

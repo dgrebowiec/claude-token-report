@@ -234,8 +234,19 @@ def ctx_growth(stats: Stats) -> Optional[Tuple[float, float, str]]:
 
 # --------------------------------------------------------------------------- aggregation
 
+def _in_span(t: datetime.datetime, span: Tuple[Optional[datetime.date], Optional[datetime.date]]) -> bool:
+    first, last = span
+    if not (first or last):
+        return True
+    day = t.astimezone().date()
+    return not ((first and day < first) or (last and day > last))
+
+
 def aggregate(calls: List[Call], sessions: Mapping[SessionKey, SessionMeta],
-              namer: Namer, hotspots: bool = True) -> Stats:
+              namer: Namer, hotspots: bool = True,
+              span: Tuple[Optional[datetime.date], Optional[datetime.date]] = (None, None)) -> Stats:
+    """`span`: local days (both ends included) that count as the period for the user's requests,
+    when `sessions` hold prompts from a wider window than `calls` (the dashboard loads everything)"""
     stats = Stats(n_calls=len(calls))
     by_file: DefaultDict[FileKey, List[Call]] = collections.defaultdict(list)
     for call in calls:
@@ -246,7 +257,7 @@ def aggregate(calls: List[Call], sessions: Mapping[SessionKey, SessionMeta],
         meta = sessions.get(key)
         sess.compactions = len(meta.compactions) if meta else 0
         if meta:
-            stats.turns += sum(1 for p in meta.prompts if p.kind == "prompt")
+            stats.turns += sum(1 for p in meta.prompts if p.kind == "prompt" and _in_span(p.time, span))
         ttl = _ttl_kind(sess)
         if ttl:
             stats.ttl_sessions[ttl] += 1

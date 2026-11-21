@@ -181,7 +181,7 @@ class DataStore:
         with self._lock:  # the Namer is shared and not thread-safe
             stats = self._stats.get(f)
             if stats is None:
-                stats = aggregate(calls, self.sessions, self.namer)
+                stats = aggregate(calls, self.sessions, self.namer, span=(f.from_, f.to))
                 self._stats[f] = stats
             return stats
 

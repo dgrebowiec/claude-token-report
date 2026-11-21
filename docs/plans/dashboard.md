@@ -16,7 +16,7 @@
 | 10 | Wykresy w czasie w każdej zakładce | DONE |
 | 11 | Efektywność: ile pracy za tokeny, w czasie i przed/po zmianie | DONE |
 | 12 | README i dokumentacja dashboardu | DONE |
-| 13 | Weryfikacja końcowa | TODO |
+| 13 | Weryfikacja końcowa | DONE |
 
 Statusy: `TODO` — nie zaczęty, `IN_PROGRESS` — w trakcie (może być tylko jeden), `DONE` — ukończony i zweryfikowany.
 
