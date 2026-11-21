@@ -26,7 +26,7 @@ from ..pricing import TOKEN_TYPES, model_weight, type_name, unknown_models
 from ..report_text import cause_name
 from ..session_detail import SessionDetail, effort_name, session_detail, ultracode_text
 from ..stats import (CAUSES, CTX_BUCKETS, FEW_CALLS, GAP_BUCKETS, LONG_CONTEXT, Bucket, Stats,
-                     _ttl_kind, aggregate, cache_hit, ctx_growth, iter_rebuilds, rebuild_cause,
+                     _ttl_kind, aggregate, cache_hit, cache_write_share, ctx_growth, iter_rebuilds, rebuild_cause,
                      timeline_kind)
 from ..tooltips import HELP
 from ..tools_usage import (ToolRow, TopResult, describe_input, iter_tool_weights, tool_key,
@@ -531,6 +531,7 @@ def summary_json(stats: Stats) -> Dict[str, Any]:
     return {"calls": stats.n_calls, "weighted": _r(stats.weighted), "raw": stats.raw,
             "sessions": stats.n_sessions, "subagents": stats.n_subagents, "turns": stats.turns,
             "cache_hit": None if hit is None else _r(hit),
+            "cache_write_share": _r(cache_write_share(stats)),
             "first_day": min(dates).isoformat() if dates else None,
             "last_day": max(dates).isoformat() if dates else None,
             "active_days": len(dates)}
@@ -823,6 +824,7 @@ def cache_json(stats: Stats, store: Optional[DataStore] = None,
     return {
         "series": store.series("cache", f or Filters(), cache_series) if store else None,
         "cache_hit": None if hit is None else _r(hit),
+        "cache_write_share": _r(cache_write_share(stats)),
         "tokens": {t: stats.tokens[t] for t in TOKEN_TYPES},
         "rebuilds": {
             "count": rb.count, "waste": _r(rb.waste), "waste_pct": _r(pct(rb.waste, total), 2),

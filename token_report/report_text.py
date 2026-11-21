@@ -18,7 +18,7 @@ from .pricing import TOKEN_TYPES, TYPE_WEIGHTS, model_weight, type_name, unknown
 from .session_detail import SessionDetail, effort_name, fmt_duration, ultracode_text
 from .stats import (CAUSE_COMPACT, CAUSE_EXPIRED, CAUSE_MODEL, CAUSE_OTHER, CAUSES, CTX_BUCKETS,
                     FEW_CALLS, GAP_BUCKETS, LONG_CONTEXT, TOP_REBUILDS, Bucket, Stats,
-                    cache_hit, ctx_growth, timeline_kind)
+                    cache_hit, cache_write_share, ctx_growth, timeline_kind)
 from .tips import tips
 from .transcripts import TranscriptFile, load
 from .waste import advice, bash_note, skills_note
@@ -199,7 +199,10 @@ def _summary(out: _Lines, stats: Stats) -> None:
          highlight=True)
     if hit is not None:
         item(L("trafienia w cache", "cache hit rate"), f"{hit:.1f}%",
-             L("powyżej ~90% to dobry wynik", "above ~90% is good"))
+             L(f"powyżej ~90% to dobry wynik; zapisy do cache to {cache_write_share(stats):.0f}% "
+               f"zużycia ważonego",
+               f"above ~90% is good; cache writes are {cache_write_share(stats):.0f}% of "
+               f"weighted usage"))
     if stats.n_calls:
         ctx_tokens = raw - stats.tokens["output"]
         item(L("średnio na wywołanie", "average per call"), fmt_tok(stats.weighted / stats.n_calls),

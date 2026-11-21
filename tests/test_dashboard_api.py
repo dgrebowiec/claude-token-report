@@ -95,6 +95,8 @@ class ApiTest(_ServerCase):
                          (stats.n_calls, stats.raw, stats.n_sessions, stats.n_subagents))
         self.assertAlmostEqual(s["weighted"], stats.weighted, delta=0.1)
         self.assertEqual(sum(t["tokens"] for t in data["tokens"]), stats.raw)
+        writes = sum(t["weighted"] for t in data["tokens"] if t["key"].startswith("cache_write"))
+        self.assertAlmostEqual(s["cache_write_share"], writes / stats.weighted * 100, delta=0.1)
         self.assertAlmostEqual(sum(a["weighted"] for a in data["activities"]), stats.weighted,
                                delta=1)
         self.assertAlmostEqual(sum(p["weighted"] for p in data["timeline"]["periods"]),

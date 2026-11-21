@@ -58,6 +58,7 @@ class Call:
     result_chars: Dict[Any, int] = field(default_factory=dict)  # tool id -> chars of its result
     effort: Optional[str] = None  # effort level the call ran with (low ... max)
     speed: Optional[str] = None  # "fast" in fast mode
+    text_chars: int = 0  # characters of the visible text the model wrote (thinking is not stored)
     # filled in by _finish() once the last usage record of the message is known
     tokens: Dict[str, int] = field(default_factory=dict)
     weighted_by_type: Dict[str, float] = field(default_factory=dict)
@@ -311,6 +312,9 @@ class _Loader:
             call.usage = message["usage"]  # a message is logged in parts; the last usage wins
             call.speed = call.usage.get("speed") or call.speed
         for i, block in enumerate(content):
+            if isinstance(block, dict) and block.get("type") == "text" and \
+                    isinstance(block.get("text"), str):
+                call.text_chars += len(block["text"])
             if isinstance(block, dict) and block.get("type") == "tool_use":
                 call.tools[block.get("id") or (len(call.tools), i)] = (
                     block.get("name"), block.get("input") or {})

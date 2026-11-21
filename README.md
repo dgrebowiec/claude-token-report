@@ -24,7 +24,7 @@ Real usage from one week, with project names, file names and prompts hidden (`--
  model calls                      5 386   42 conversations, 88 subagents
  raw tokens                      778.8M   all tokens counted equally
  weighted tokens                  85.7M   main measure — load on your limit (--explain)
- cache hit rate                   96.5%   above ~90% is good
+ cache hit rate                   96.5%   above ~90% is good; cache writes are 37% of weighted usage
  average per call                   16k   weighted; avg context 144k
 
 -- TOKEN TYPES — raw vs weighted -----------------------------------------------------------
@@ -90,7 +90,7 @@ The bar after `│` shows the row's share of the total (in the period table: of 
  model calls                      5 386   42 conversations, 88 subagents
  raw tokens                      778.8M   all tokens counted equally
  weighted tokens                  85.7M   main measure — load on your limit (--explain)
- cache hit rate                   96.5%   above ~90% is good
+ cache hit rate                   96.5%   above ~90% is good; cache writes are 37% of weighted usage
  average per call                   16k   weighted; avg context 144k
 
 -- TOKEN TYPES — raw vs weighted -----------------------------------------------------------

@@ -97,14 +97,14 @@ i `empty` (`true`, gdy filtr nie objął żadnego wywołania — liczby są wted
 - `/api/meta`: `version`, `lang`, `private`, `days`, `loaded_at`, `n_calls`, `range {from, to}`,
   `projects [{key, name, calls}]`, `models [{key, name, calls}]` (malejąco wg liczby wywołań),
   `help {klucz: tekst}` (teksty pomocy „?” z `tooltips.py` w języku interfejsu).
-- `/api/overview`: `summary` (`calls`, `weighted`, `raw`, `sessions`, `subagents`, `turns`, `cache_hit`,
+- `/api/overview`: `summary` (`calls`, `weighted`, `raw`, `sessions`, `subagents`, `turns`, `cache_hit`, `cache_write_share` (% zużycia ważonego z zapisów do cache),
   `first_day`, `last_day`, `active_days`); `tokens [{key, name, tokens, weighted, share}]` dla
   `TOKEN_TYPES`; `timeline {kind: day|week, periods [{key: data poniedziałku/dnia, label, weighted, raw,
   calls, weighted_by_type}]}` (`kind` wg `timeline_kind()`); `activities`, `models`, `projects`
   `[{key, name, weighted, raw, calls, share}]` malejąco (`models` także z `weight` — waga modelu
   z `pricing.model_weight()`); `unknown_models` (modele spoza cennika liczone z wagą Opus 5); `sides`
   (`main`/`sub`, z `avg_context`); `agent_types` (z `avg_context`).
-- `/api/cache`: `cache_hit`, `tokens` (surowe wg rodzaju), `rebuilds {count, waste, waste_pct,
+- `/api/cache`: `cache_hit`, `cache_write_share`, `tokens` (surowe wg rodzaju), `rebuilds {count, waste, waste_pct,
   by_cause [{key, name, count, waste}], by_gap [{key, count}], top [{waste, time, session, project,
   subagent, context, gap_minutes, cause, cause_name}], sessions}`, `ttl_sessions {5m, 1h, mixed}`,
   `rereads {reads, repeats, pct, files [{name, count}]}` (10 plików), `overhead {tokens, weighted, pct}`.
@@ -218,7 +218,9 @@ obszaru — nigdy `good`.
 | mapa projektu i CLAUDE.md (`project_map`) | liczba rzeczy szukanych w kilku rozmowach, których nie ma w CLAUDE.md (2 główne projekty) | `good` bez takich rzeczy; `warn`, gdy są albo gdy często czytany plik ma ≥ 800 linii; `bad`, gdy plik instrukcji ma > 200 linii (`LONG_INSTRUCTIONS`) | 0 (nie da się policzyć) | mapa projektu (`--project-map`), `.claude/rules/` z `paths:`, podział dużego pliku |
 | ponowne odczyty (`rereads`) | % odczytów fragmentów już w rozmowie | ≤ 10 / > 20 (`REREAD_PCT`), ocena od 20 odczytów (`REREAD_MIN_READS`) | koszt wyników Read × udział powtórzeń | reguła w CLAUDE.md, Read z offset/limit |
 | szukanie i czytanie (`explore`) | `EXPLORE_KEYS` w % zużycia | ≤ 15 / > 25 (`EXPLORE_PCT`) | nadwyżka ponad próg „dobrze” | wskazuj pliki i funkcje, mapa w CLAUDE.md, subagent do szukania |
-| długość odpowiedzi (`output`) | tokeny ważone wyjścia w % | ≤ 20 / > 35 (`OUTPUT_PCT`) | nadwyżka ponad próg „dobrze” | niższy effort, zwięzłe odpowiedzi w CLAUDE.md |
+| długość odpowiedzi (`output`) | tokeny ważone wyjścia **na prośbę użytkownika** (bezwzględnie, jednostka `tokens`; nie udział w zużyciu, więc nie rośnie, gdy spada reszta) | ≤ 100k / > 150k (`OUTPUT_GOOD_TOKENS`, `OUTPUT_BAD_TOKENS` w `tips.py`) | nadwyżka ponad próg „dobrze” × liczba próśb | zależnie od największej części wyjścia: niższy effort (myślenie), punktowe zmiany zamiast przepisywania plików, skrypty w plikach, wąskie zadania dla subagentów; reguła zwięzłych odpowiedzi tylko gdy widoczny tekst ≥ 15% i nie ma jej w `~/.claude/CLAUDE.md` |
+
+Długość odpowiedzi — szczegóły. Wartość = (tokeny ważone wyjścia wszystkich wywołań) / (prośby użytkownika; komendy `/clear`, `/compact`… nie są prośbami). Opis karty pokazuje podział na głównych rozmowę i subagentów oraz na części wyjścia: widoczny tekst (`Call.text_chars`), wejścia narzędzi (Write/Edit/MultiEdit/NotebookEdit, Bash, Agent, inne) liczone ze znaków przez `CHARS_PER_TOKEN` (2,1; przy przekroczeniu wyjścia skalowane w dół) oraz reszta = myślenie + narzut (szacunek; treść myślenia nie jest w transkryptach). Progi z danych (2026-10-19..11-21): tygodnie pełne 113k / 123k / 147k / 162k, dni z ≥ 8 prośbami (n = 33) mają kwartyle 47k / 71k / 107k; „dobrze” ≤ 100k ≈ górny kwartyl dni, „źle” > 150k = powyżej trzech z czterech pełnych tygodni. Typowy podział: widoczny tekst 4–9%, Write/Edit 15–24%, Bash 25–32%, myślenie i narzut ~40–47%; subagenci to ~2/3 wyjścia. Jeśli `~/.claude/CLAUDE.md` (albo `$CLAUDE_CONFIG_DIR`) zawiera już regułę o zwięzłych odpowiedziach (słowa: concise, zwięźle, brief, terse, short answers, krótko), karta to mówi zamiast ją proponować. Trend: `thresholds.good` (100k) rysuje przerywaną linię „dobrze”, `higher_is_better = false`.
 | stały narzut (`overhead`) | `overhead_tokens` (mediana kontekstu pierwszego wywołania) | ≤ 25k / > 50k tokenów | `overhead_weighted ×` część ponad 25k | wyłącz nieużywane MCP (`/mcp`), skróć CLAUDE.md |
 | duże wyniki narzędzi (`big_results`) | koszt wyników ≥ 5k tokenów (poza Bash) w % | ≤ 5 / > 15 | ich koszt wyniku (ponowne czytanie liczone do najbliższego `/compact`) | wg narzędzia: Read fragmentami, węższe zapytania MCP, krótkie podsumowanie subagenta, konkretne pytanie w WebFetch; `/compact` po pracy z dużymi wynikami |
 | subagenci do szukania (`subagents`) | % szukania i czytania wykonanego w subagentach (wyżej = lepiej) | ≥ 30 / < 10; `good`, gdy szukanie to < 10% zużycia | `(30% szukania − szukanie w subagentach) × 0,5` | „użyj subagenta Explore, żeby znalazł…” |

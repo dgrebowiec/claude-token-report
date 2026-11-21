@@ -341,7 +341,7 @@
         sub: t('per_day', { v: tok(s.active_days ? s.weighted / s.active_days : 0) }), viz: spark }));
       var ring = box();
       cards.appendChild(D.card({ label: t('c_hit'), help: 'hit', value: s.cache_hit == null ? '—' : fmt.num(s.cache_hit),
-        unit: s.cache_hit == null ? null : '%', sub: t('hit_good'), corner: ring }));
+        unit: s.cache_hit == null ? null : '%', sub: t('hit_good') + ' · ' + t('hit_writes', { v: fmt.num(s.cache_write_share, 0) }), corner: ring }));
       cards.appendChild(D.card({ label: t('c_calls'), help: 'calls', value: fmt.int(s.calls),
         sub: t('per_call', { v: tok(s.calls ? s.weighted / s.calls : 0) }) }));
       cards.appendChild(D.card({ label: t('c_sessions'), help: 'side', value: fmt.int(s.sessions),
@@ -396,7 +396,7 @@
       var ring = box();
       root.appendChild(h('div.cards', [
         D.card({ cls: 'hero', label: t('c_hit'), help: 'hit', value: c.cache_hit == null ? '—' : fmt.num(c.cache_hit),
-          unit: c.cache_hit == null ? null : '%', sub: t('k_hit_sub'), corner: ring }),
+          unit: c.cache_hit == null ? null : '%', sub: t('k_hit_sub') + ' · ' + t('hit_writes', { v: fmt.num(c.cache_write_share, 0) }), corner: ring }),
         D.card({ label: t('k_rb'), help: 'rebuild', value: fmt.int(rb.count), sub: t('k_rb_sub', { n: fmt.int(rb.sessions) }) }),
         D.card({ label: t('k_waste'), help: 'waste', value: fmt.num(rb.waste_pct), unit: '%',
           sub: t('k_waste_sub', { v: tok(rb.waste) }) }),

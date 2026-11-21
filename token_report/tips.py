@@ -21,7 +21,12 @@ LONG_CTX_PCT = 20
 REBUILD_WASTE_PCT = 3
 EXPLORE_PCT = 25
 REREAD_MIN_READS, REREAD_PCT = 20, 20
-OUTPUT_PCT = 35
+# response length: weighted output tokens per user request (absolute, so a fall of the other costs
+# does not move it, unlike a share of usage). Calibrated on the owner's data, 2026-10-19..11-21:
+# weekly values 113k, 123k, 147k, 162k (full weeks); per day (>= 8 requests, n=33) the quartiles
+# are 47k / 71k / 107k. "good" (<= 100k) is about the upper day quartile, "bad" (> 150k) is above
+# three of the four full weeks. Re-measure with the script in docs/references/dashboard.md.
+OUTPUT_GOOD_TOKENS, OUTPUT_BAD_TOKENS = 100_000, 150_000
 TOP_MODEL_PCT, EXPENSIVE_MODEL_WEIGHT = 80, 0.8
 HOTSPOT_TIP_PROJECTS = 2
 NOISE_PCT = 1  # weighted percent of usage in long unlimited shell results
@@ -57,8 +62,12 @@ def subagent_note() -> str:
 
 
 def action_output() -> str:
-    return L("Niższy poziom effort albo prośba o zwięzłe odpowiedzi to zmniejszy.",
-             "A lower effort level or asking for concise answers reduces it.")
+    return L("Największe części wyjścia to myślenie, kod zapisywany przez Write/Edit i długie "
+             "skrypty w poleceniach: niższy effort, małe zmiany zamiast przepisywania plików i "
+             "skrypty w plikach zmniejszą je. Sam widoczny tekst to zwykle kilka procent.",
+             "The biggest parts of the output are thinking, code written by Write/Edit and long "
+             "scripts in commands: a lower effort, small edits instead of rewriting files and "
+             "scripts kept in files reduce it. Visible text alone is usually a few percent.")
 
 
 def action_model() -> str:
@@ -156,13 +165,15 @@ def tips(stats: Stats, ctx: Optional["ReportContext"] = None) -> List[str]:
             f"{pct(rr.repeats, rr.reads):.0f}% of file reads were for parts already in the "
             f"conversation (unchanged in between).{hint('cache', '--cache')}"))
 
-    output_share = pct(stats.weighted_by_type["output"], total)
-    if output_share > OUTPUT_PCT:
+    per_request = stats.weighted_by_type["output"] / stats.turns if stats.turns else 0.0
+    if per_request > OUTPUT_BAD_TOKENS:
         out.append(L(
-            f"Odpowiedzi modelu (tekst, kod, myślenie) to {output_share:.0f}% zużycia. "
-            f"{action_output()}",
-            f"Model output (text, code, thinking) is {output_share:.0f}% of usage. "
-            f"{action_output()}"))
+            f"Wyjście modelu (myślenie, kod, polecenia, tekst) to ok. {per_request / 1000:.0f}k "
+            f"tokenów ważonych na prośbę ({pct(stats.weighted_by_type['output'], total):.0f}% "
+            f"zużycia). {action_output()}",
+            f"Model output (thinking, code, commands, text) is about {per_request / 1000:.0f}k "
+            f"weighted tokens per request ({pct(stats.weighted_by_type['output'], total):.0f}% "
+            f"of usage). {action_output()}"))
 
     if stats.by_model:
         top_model, top = max(stats.by_model.items(), key=lambda kv: kv[1].weighted)

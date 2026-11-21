@@ -3,6 +3,7 @@
 import datetime
 import json
 import unittest
+from unittest import mock
 
 from token_report import i18n
 from token_report.habits import (AREA_KEYS, BAD, DO_FIRST, GOOD, NA, NEEDS_HOTSPOTS, WARN, Habit,
@@ -217,12 +218,64 @@ class AreaTest(_Case):
         s.by_activity["read"].weighted = 50.0
         self.assertStatus(area("explore", s), GOOD)
 
-    def test_output(self):
+    def _output_calls(self, output_tokens, n=FEW_CALLS, **kw):
+        calls = []
+        for i in range(n):
+            call = make_call(i, **kw)
+            call.usage = dict(USAGE, output_tokens=output_tokens)
+            call._finish()
+            calls.append(call)
+        return calls
+
+    def test_output_is_per_request(self):
+        # opus-5 output weighs 5, so 20k tokens x 5 = 100k weighted per call
+        calls = self._output_calls(20_000, n=FEW_CALLS)
+        s = stats_of(n=FEW_CALLS)
+        s.turns = FEW_CALLS  # one call per request: 100k weighted per request
+        self.assertStatus(area("output", s, calls), GOOD)
+        s.turns = FEW_CALLS // 2  # 200k per request
+        h = area("output", s, calls)
+        self.assertStatus(h, BAD)
+        self.assertEqual(h.metric["unit"], "tokens")
+        self.assertAlmostEqual(h.metric["value"], 200_000)
+        s.turns = 0
+        self.assertStatus(area("output", s, calls), NA)
+
+    def test_output_does_not_depend_on_the_rest_of_usage(self):
+        calls = self._output_calls(20_000)
+        s = stats_of(weighted=1000.0)
+        s.turns = FEW_CALLS
+        a = area("output", s, calls).metric["value"]
+        s = stats_of(weighted=9_000_000.0)
+        s.turns = FEW_CALLS
+        self.assertEqual(area("output", s, calls).metric["value"], a)
+
+    def test_output_split_and_actions(self):
+        calls = self._output_calls(10_000, tools=[("Write", {"content": "x" * 10_500})])
+        for c in calls:
+            c.text_chars = 2_100
         s = stats_of()
-        s.weighted_by_type["output"] = 500.0
-        self.assertStatus(area("output", s), BAD)
-        s.weighted_by_type["output"] = 100.0
-        self.assertStatus(area("output", s), GOOD)
+        s.turns = FEW_CALLS
+        with mock.patch("token_report.habits.concise_rule_found", return_value=False):
+            h = area("output", s, calls)
+        self.assertIn("visible text 10%", h.verdict)  # 2.1k chars = 1k of 10k output tokens
+        self.assertIn("Write/Edit", h.verdict)
+        self.assertTrue(any("targeted edits" in a for a in h.actions))
+        self.assertTrue(any("shorter answers change little" in a for a in h.actions))
+
+    def test_concise_rule_detection(self):
+        import os
+        import tempfile
+        from token_report.habits import concise_rule_found
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "CLAUDE.md")
+            self.assertFalse(concise_rule_found([path]))
+            with open(path, "w") as f:
+                f.write("- Concise replies: no preamble\n")
+            self.assertTrue(concise_rule_found([path]))
+            with open(path, "w") as f:
+                f.write("- Odpowiadaj zwięźle\n")
+            self.assertTrue(concise_rule_found([path]))
 
     def test_overhead(self):
         s = stats_of()

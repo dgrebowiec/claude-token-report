@@ -32,10 +32,14 @@ HELP = {  # tooltip texts for the "?" marks in the HTML report: key -> (pl, en)
               "by itself — compare it with weighted tokens."),
     "hit": ("Jaka część rozmowy była tanim powtórnym odczytem z cache. Powyżej ~90% to dobry "
             "wynik; spadki = przerwy dłuższe niż czas życia cache (5 min lub 1 h) "
-            "albo zmiana modelu.",
+            "albo zmiana modelu. Wysoki wynik nie znaczy „tanio”: zapisy do cache są rzadkie, "
+            "ale ważą 1,25–2 razy więcej niż zwykłe wejście i potrafią być ok. jedną trzecią "
+            "zużycia ważonego (pokazane obok).",
             "How much of the conversation was cheap re-reading from cache. Above ~90% is good; "
             "drops = breaks longer than the cache lifetime (5 minutes or 1 hour) "
-            "or a model switch."),
+            "or a model switch. A high rate does not mean cheap: cache writes are rare but "
+            "weigh 1.25-2x normal input and can be about a third of the weighted usage "
+            "(shown next to it)."),
     "avgcall": ("Ile tokenów ważonych zużywa średnio jedno wywołanie modelu.",
                 "How many weighted tokens one model call uses on average."),
     "weight": ("Mnożnik rodzaju tokenu z cennika API: odczyt z cache kosztuje 10% zwykłego "

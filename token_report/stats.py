@@ -215,6 +215,13 @@ def week_key(loc: datetime.datetime) -> str:
     return f"{y}-W{w:02d} ({monday:%m-%d}..{monday + datetime.timedelta(days=6):%m-%d})"
 
 
+def cache_write_share(stats: "Stats") -> float:
+    """percent of the weighted usage that is cache writes (5 min and 1 h): a high hit rate does
+    not make a conversation cheap when its context is written to the cache again and again"""
+    return pct(stats.weighted_by_type["cache_write_5m"] + stats.weighted_by_type["cache_write_1h"],
+               stats.weighted)
+
+
 def cache_hit(tokens: Mapping[str, float]) -> Optional[float]:
     ctx = context_size(tokens)
     return pct(tokens["cache_read"], ctx) if ctx else None

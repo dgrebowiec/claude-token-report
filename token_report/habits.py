@@ -16,6 +16,7 @@ from __future__ import annotations
 import bisect
 import collections
 import os
+import re
 from dataclasses import dataclass, field
 from typing import (TYPE_CHECKING, Any, Counter, DefaultDict, Dict, Iterable, List, Mapping,
                     Optional, Sequence)
@@ -28,13 +29,13 @@ from .pricing import model_weight, weighted_by_type
 from .report_text import cause_name
 from .stats import CAUSE_COMPACT, CAUSE_EXPIRED, CAUSE_MODEL, FEW_CALLS, LONG_CONTEXT, Stats
 from .tips import (EXPENSIVE_MODEL_WEIGHT, EXPLORE_PCT, HOTSPOT_TIP_PROJECTS, LONG_CTX_PCT,
-                   NOISE_PCT, OUTPUT_PCT, REBUILD_WASTE_PCT, REREAD_MIN_READS, REREAD_PCT,
+                   NOISE_PCT, OUTPUT_BAD_TOKENS, OUTPUT_GOOD_TOKENS, REBUILD_WASTE_PCT, REREAD_MIN_READS, REREAD_PCT,
                    TOP_MODEL_PCT, UNUSED_SKILL_SHARE, UNUSED_SKILLS_MIN, action_bash_rule,
                    action_cache, action_explore, action_large_file, action_long_context,
                    action_long_instructions, action_model, action_named_skill, action_output,
                    action_project_map, action_unused_skills, subagent_note)
 from .tools_usage import tool_key
-from .waste import advice, iter_tool_results, result_weight
+from .waste import CHARS_PER_TOKEN, advice, iter_tool_results, result_weight
 
 if TYPE_CHECKING:
     from .naming import Namer
@@ -52,7 +53,6 @@ TOP_MODEL_GOOD_PCT = 50  # simple activities on an expensive model: tip above 80
 UNUSED_SKILL_GOOD_SHARE = 0.25  # skills never used: tip at 50%
 REREAD_GOOD_PCT = 10  # repeated reads: tip above 20%
 EXPLORE_GOOD_PCT = 15  # searching and reading code: tip above 25%
-OUTPUT_GOOD_PCT = 20  # model output: tip above 35%
 # no tip for these: the fixed start of a conversation (system prompt, tools, CLAUDE.md, skills),
 # Claude Code alone is ~15-20k tokens of it
 OVERHEAD_GOOD_TOKENS, OVERHEAD_BAD_TOKENS = 25_000, 50_000
@@ -136,6 +136,9 @@ class _Facts:
     model_saving: float = 0.0  # what those would weigh less on CHEAP_MODEL
     known_results: int = 0  # tool results of a known size
     read_cost: float = 0.0  # result cost of all Read results
+    out_main: float = 0.0  # weighted output tokens: main conversation
+    out_sub: float = 0.0  # ... subagents
+    out_parts: Dict[str, float] = field(default_factory=dict)  # weighted output by OUTPUT_PARTS
     big_count: int = 0
     big_cost: float = 0.0
     big_tools: Counter[str] = field(default_factory=collections.Counter)
@@ -145,6 +148,46 @@ class _Facts:
     @property
     def explore(self) -> float:
         return self.explore_main + self.explore_sub
+
+
+# where the output tokens go. Thinking is not stored in transcripts, so it is the remainder after
+# the estimated visible text and tool-call inputs (it also holds the small per-call overhead).
+OUTPUT_PARTS = ("text", "edits", "bash", "agents", "tools", "thinking")
+_EDIT_TOOLS = frozenset({"Write", "Edit", "MultiEdit", "NotebookEdit"})
+_AGENT_TOOLS = frozenset({"Agent", "Task"})
+
+
+def _string_chars(value: Any) -> int:
+    if isinstance(value, str):
+        return len(value)
+    if isinstance(value, dict):
+        return sum(_string_chars(v) for v in value.values())
+    if isinstance(value, list):
+        return sum(_string_chars(v) for v in value)
+    return 0
+
+
+def output_parts(call: "Call") -> Dict[str, float]:
+    """the weighted output of one call split by OUTPUT_PARTS; characters become tokens at
+    CHARS_PER_TOKEN (the same measured ratio as for tool results), scaled down if they would
+    exceed the call's output"""
+    out_tokens = call.tokens.get("output", 0)
+    weighted = call.weighted_by_type.get("output", 0.0)
+    chars = dict.fromkeys(OUTPUT_PARTS, 0.0)
+    chars["text"] = float(call.text_chars)
+    for name, tool_input in call.tools.values():
+        part = ("edits" if name in _EDIT_TOOLS else "bash" if name == "Bash"
+                else "agents" if name in _AGENT_TOOLS else "tools")
+        chars[part] += _string_chars(tool_input)
+    if not out_tokens or not weighted:
+        return dict.fromkeys(OUTPUT_PARTS, 0.0)
+    est = {k: v / CHARS_PER_TOKEN for k, v in chars.items() if k != "thinking"}
+    total = sum(est.values())
+    if total > out_tokens:
+        est = {k: v * out_tokens / total for k, v in est.items()}
+        total = out_tokens
+    est["thinking"] = out_tokens - total
+    return {k: weighted * v / out_tokens for k, v in est.items()}
 
 
 def _compaction_times(sessions: Optional[Mapping["SessionKey", "SessionMeta"]]
@@ -163,6 +206,13 @@ def _collect(calls: Sequence["Call"],
     facts = _Facts()
     cheap_cache: Dict[int, float] = {}
     for call in calls:
+        ow = call.weighted_by_type.get("output", 0.0)
+        if call.is_subagent:
+            facts.out_sub += ow
+        else:
+            facts.out_main += ow
+        for part, w in output_parts(call).items():
+            facts.out_parts[part] = facts.out_parts.get(part, 0.0) + w
         expensive = model_weight(call.model) >= EXPENSIVE_MODEL_WEIGHT
         for key, share in call_activities(call):
             w = call.weighted * share
@@ -572,24 +622,108 @@ def _explore(c: _Ctx) -> Habit:
                  [{"view": "overview"}])
 
 
+# a CLAUDE.md line that already asks for short answers (pl / en), so the card does not suggest it
+_CONCISE_RULE = re.compile(r"concise|zwi[ęe][zź]|\bbrief\b|\bterse\b|short (replies|answers|responses)"
+                           r"|krótki\w* odpowied|krótko", re.I)
+
+
+def concise_rule_found(paths: Optional[Iterable[str]] = None) -> bool:
+    """whether a CLAUDE.md (the global one by default) already asks for concise answers"""
+    if paths is None:
+        base = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
+        paths = [os.path.join(base, "CLAUDE.md")]
+    for path in paths:
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                if _CONCISE_RULE.search(f.read()):
+                    return True
+        except OSError:
+            continue
+    return False
+
+
+def _part_names() -> Dict[str, str]:
+    return {"text": L("widoczny tekst", "visible text"),
+            "edits": L("kod i treść plików (Write/Edit)", "code and file content (Write/Edit)"),
+            "bash": L("polecenia Bash i skrypty", "Bash commands and scripts"),
+            "agents": L("prompty dla subagentów", "subagent prompts"),
+            "tools": L("wejścia innych narzędzi", "inputs of other tools"),
+            "thinking": L("myślenie i narzut (szacunek)", "thinking and overhead (estimate)")}
+
+
 def _output(c: _Ctx) -> Habit:
     key, title = "output", L("Długość odpowiedzi", "Response length")
-    why = L("Token odpowiedzi (tekst, kod, myślenie) waży 5 razy więcej niż token wejścia.",
-            "A response token (text, code, thinking) weighs 5 times more than an input token.")
-    limits = _limits(OUTPUT_GOOD_PCT, OUTPUT_PCT, "%")
+    why = L("Token odpowiedzi waży 5 razy więcej niż token wejścia. Odpowiedź to nie tylko tekst "
+            "dla Ciebie: to też myślenie, kod zapisywany przez Write/Edit, polecenia i skrypty "
+            "oraz prompty dla subagentów.",
+            "A response token weighs 5 times more than an input token. A response is not just "
+            "text for you: it is also thinking, code written by Write/Edit, commands and "
+            "scripts, and prompts for subagents.")
+    limits = _limits(OUTPUT_GOOD_TOKENS, OUTPUT_BAD_TOKENS, "tokens")
     if c.few:
-        return _na(key, title, why, _few(c), limits, "%")
-    value = pct(c.stats.weighted_by_type["output"], c.total)
-    verdict = L(f"Odpowiedzi modelu (tekst, kod, myślenie) to {value:.0f}% zużycia.",
-                f"Model output (text, code, thinking) is {value:.0f}% of usage.")
-    actions = [action_output(),
-               L("Wpisz do CLAUDE.md, jakich odpowiedzi chcesz (np. „zwięźle, bez podsumowań na "
-                 "końcu”).",
-                 "Say in CLAUDE.md what answers you want (e.g. \"concise, no closing summary\").")]
-    return Habit(key, title, _rate(value, OUTPUT_GOOD_PCT, OUTPUT_PCT),
-                 {"value": value, "unit": "%"}, limits,
-                 _excess(value, OUTPUT_GOOD_PCT, c.total), why, verdict, actions,
+        return _na(key, title, why, _few(c), limits, "tokens")
+    f = c.facts
+    turns = c.stats.turns
+    out = f.out_main + f.out_sub
+    if not turns or not out:
+        return _na(key, title, why, L("Za mało danych: brak próśb użytkownika w tym okresie.",
+                                      "Too little data: no user requests in this period."),
+                   limits, "tokens")
+    value = out / turns
+    names = _part_names()
+    share = {k: pct(f.out_parts.get(k, 0.0), out) for k in OUTPUT_PARTS}
+    order = sorted(OUTPUT_PARTS, key=lambda k: -share[k])
+    split = ", ".join(f"{names[k]} {share[k]:.0f}%" for k in order if share[k] >= 1)
+    verdict = L(
+        f"Wyjście modelu to ok. {fmt_tok(value)} tokenów ważonych na prośbę (główna rozmowa "
+        f"{fmt_tok(f.out_main / turns)}, subagenci {fmt_tok(f.out_sub / turns)}) i "
+        f"{pct(out, c.total):.0f}% zużycia. Z czego: {split}.",
+        f"Model output is about {fmt_tok(value)} weighted tokens per request (main conversation "
+        f"{fmt_tok(f.out_main / turns)}, subagents {fmt_tok(f.out_sub / turns)}) and "
+        f"{pct(out, c.total):.0f}% of usage. Of it: {split}.")
+    actions = _output_actions(share, pct(f.out_sub, out))
+    if concise_rule_found():
+        verdict += L(" W CLAUDE.md jest już reguła zwięzłych odpowiedzi.",
+                     " CLAUDE.md already has a concise-answers rule.")
+    elif share["text"] >= 15:
+        actions.append(L("Wpisz do CLAUDE.md, jakich odpowiedzi chcesz (np. „zwięźle, bez "
+                         "podsumowań na końcu”).",
+                         "Say in CLAUDE.md what answers you want (e.g. \"concise, no closing "
+                         "summary\")."))
+    cost = max(0.0, value - OUTPUT_GOOD_TOKENS) * turns
+    return Habit(key, title, _rate(value, OUTPUT_GOOD_TOKENS, OUTPUT_BAD_TOKENS),
+                 {"value": value, "unit": "tokens"}, limits, cost, why, verdict, actions,
                  [{"view": "overview"}])
+
+
+def _output_actions(share: Dict[str, float], sub_share: float) -> List[str]:
+    """advice for the parts of the output that are large; visible text is rarely one of them"""
+    actions = []
+    if share["thinking"] >= 35:
+        actions.append(L("Myślenie to największa część: do zwykłych zadań wybierz niższy effort "
+                         "(/effort medium); wysoki zostaw na trudne.",
+                         "Thinking is the biggest part: for routine tasks pick a lower effort "
+                         "(/effort medium); keep high for hard ones."))
+    if share["edits"] >= 15:
+        actions.append(L("Proś o małe, punktowe zmiany (Edit) zamiast przepisywania całych "
+                         "plików.",
+                         "Ask for small, targeted edits instead of rewriting whole files."))
+    if share["bash"] >= 20:
+        actions.append(L("Długie skrypty (heredoc, python -c) zapisz raz do pliku i uruchamiaj, "
+                         "zamiast wklejać je w każdym poleceniu.",
+                         "Save long scripts (heredoc, python -c) to a file once and run them, "
+                         "instead of pasting them into every command."))
+    if sub_share >= 50:
+        actions.append(L(f"Subagenci piszą {sub_share:.0f}% wyjścia: zlecaj im wąskie zadania i "
+                         f"proś o krótki wynik.",
+                         f"Subagents write {sub_share:.0f}% of the output: give them narrow tasks "
+                         f"and ask for a short result."))
+    if share["text"] < 15:
+        actions.append(L(f"Widoczny tekst to tylko {share['text']:.0f}% wyjścia, więc krótsze "
+                         f"odpowiedzi prawie nic nie zmienią.",
+                         f"Visible text is only {share['text']:.0f}% of the output, so shorter "
+                         f"answers change little."))
+    return actions or [action_output()]
 
 
 def _overhead(c: _Ctx) -> Habit:
