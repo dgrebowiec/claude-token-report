@@ -1,0 +1,191 @@
+"""The dashboard's JSON API: filters, numbers equal to aggregate(), errors and --private."""
+import http.client
+import json
+import os
+import tempfile
+import threading
+import unittest
+
+from tests.test_end_to_end import _assistant, _usage, _user, _write_jsonl, make_transcripts
+from token_report import i18n
+from token_report.dashboard import api
+from token_report.dashboard import server as dash
+from token_report.naming import Namer
+from token_report.stats import aggregate
+from token_report.transcripts import load
+
+OTHER_PROJECT = "-home-user-secretapp"
+OTHER_SESSION = "22222222-aaaa-bbbb-cccc-000000000000"
+OTHER_CWD = "/home/user/secretapp"
+GET_ENDPOINTS = ("meta", "overview", "cache", "context")
+
+
+def make_two_projects(root):
+    """the end-to-end session (2026-09-01) plus one session of another project a day later"""
+    make_transcripts(root)
+    _write_jsonl(os.path.join(root, OTHER_PROJECT, OTHER_SESSION + ".jsonl"), [
+        _user(24 * 60, "rotate the confidential keys", cwd=OTHER_CWD),
+        _assistant(24 * 60 + 1, "o1", _usage(write=25_000), model="claude-sonnet-5",
+                   cwd=OTHER_CWD, tools=[("Read", {"file_path": OTHER_CWD + "/keys.py"})]),
+        _assistant(24 * 60 + 2, "o2", _usage(cache_read=25_000, write=500), model="claude-sonnet-5",
+                   cwd=OTHER_CWD, tools=[("Read", {"file_path": OTHER_CWD + "/keys.py"})]),
+    ])
+
+
+class _ServerCase(unittest.TestCase):
+    private = False
+
+    @classmethod
+    def setUpClass(cls):
+        i18n.set_lang("en")
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.root = os.path.join(cls.tmp.name, "projects")
+        make_two_projects(cls.root)
+        cls.srv = dash.DashboardServer(0, root=cls.root, private=cls.private)
+        cls.thread = threading.Thread(target=cls.srv.serve_forever, daemon=True)
+        cls.thread.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown()
+        cls.srv.server_close()
+        cls.tmp.cleanup()
+
+    def request(self, path, method="GET", headers=None):
+        conn = http.client.HTTPConnection(dash.HOST, self.srv.server_address[1], timeout=10)
+        try:
+            conn.request(method, path, headers=headers or {})
+            resp = conn.getresponse()
+            return resp, resp.read().decode("utf-8")
+        finally:
+            conn.close()
+
+    def get_json(self, path, status=200):
+        resp, body = self.request(path)
+        self.assertEqual(resp.status, status, body)
+        self.assertTrue(resp.getheader("Content-Type").startswith("application/json"))
+        return json.loads(body)
+
+
+class ApiTest(_ServerCase):
+    def test_meta(self):
+        meta = self.get_json("/api/meta")
+        self.assertEqual(meta["n_calls"], 9)
+        self.assertEqual(meta["range"], {"from": "2026-09-01", "to": "2026-09-02"})
+        self.assertEqual({p["name"]: p["calls"] for p in meta["projects"]},
+                         {"/home/user/myproj": 7, OTHER_CWD: 2})
+        self.assertEqual({m["key"] for m in meta["models"]},
+                         {"claude-opus-5", "claude-sonnet-5", "claude-haiku-4-5"})
+        self.assertFalse(meta["private"])
+        self.assertEqual(meta["lang"], "en")
+
+    def test_overview_matches_aggregate(self):
+        calls, sessions = load(self.root, None, None)
+        stats = aggregate(calls, sessions, Namer(False))
+        data = self.get_json("/api/overview")
+        s = data["summary"]
+        self.assertEqual((s["calls"], s["raw"], s["sessions"], s["subagents"]),
+                         (stats.n_calls, stats.raw, stats.n_sessions, stats.n_subagents))
+        self.assertAlmostEqual(s["weighted"], stats.weighted, delta=0.1)
+        self.assertEqual(sum(t["tokens"] for t in data["tokens"]), stats.raw)
+        self.assertAlmostEqual(sum(a["weighted"] for a in data["activities"]), stats.weighted,
+                               delta=1)
+        self.assertAlmostEqual(sum(p["weighted"] for p in data["timeline"]["periods"]),
+                               stats.weighted, delta=1)
+        self.assertEqual(data["timeline"]["kind"], "day")
+        self.assertEqual([p["key"] for p in data["timeline"]["periods"]],
+                         ["2026-09-01", "2026-09-02"])
+        self.assertEqual({m["key"]: m["calls"] for m in data["models"]},
+                         {k: b.calls for k, b in stats.by_model.items()})
+        self.assertEqual({p["key"] for p in data["sides"]}, {"main", "sub"})
+        act = data["activities"][0]
+        self.assertEqual(set(act), {"key", "name", "weighted", "raw", "calls", "share"})
+        self.assertFalse(data["empty"])
+
+    def test_cache_and_context_match_aggregate(self):
+        calls, sessions = load(self.root, None, None)
+        stats = aggregate(calls, sessions, Namer(False))
+        cache = self.get_json("/api/cache")
+        self.assertEqual(cache["rebuilds"]["count"], stats.rebuilds.count)
+        self.assertAlmostEqual(cache["rebuilds"]["waste"], stats.rebuilds.waste, delta=0.1)
+        self.assertEqual(sum(c["count"] for c in cache["rebuilds"]["by_cause"]),
+                         stats.rebuilds.count)
+        self.assertEqual(cache["rebuilds"]["top"][0]["session"], "11111111-aaaa-bbbb-cccc-000000000000")
+        self.assertEqual(cache["rebuilds"]["top"][0]["project"], "/home/user/myproj")
+        self.assertEqual(cache["rereads"]["repeats"], stats.rereads.repeats)
+        self.assertEqual(cache["overhead"]["tokens"], int(stats.overhead_tokens))
+        ctx = self.get_json("/api/context")
+        self.assertEqual(sum(b["calls"] for b in ctx["by_context"]), stats.n_calls)
+        self.assertEqual(ctx["long_context"]["calls"], stats.long_context.calls)
+
+    def test_project_and_model_filters_narrow_data(self):
+        data = self.get_json("/api/overview?project=" + OTHER_CWD.replace("/", "%2F"))
+        self.assertEqual(data["summary"]["calls"], 2)
+        self.assertEqual([p["key"] for p in data["projects"]], [OTHER_CWD])
+        self.assertEqual(data["filters"]["project"], OTHER_CWD)
+        data = self.get_json("/api/overview?model=claude-sonnet-5")
+        self.assertEqual(data["summary"]["calls"], 4)
+        self.assertEqual([m["key"] for m in data["models"]], ["claude-sonnet-5"])
+        data = self.get_json("/api/overview?model=claude-sonnet-5&project=%2Fhome%2Fuser%2Fmyproj")
+        self.assertEqual(data["summary"]["calls"], 2)
+
+    def test_date_filter(self):
+        data = self.get_json("/api/overview?from=2026-09-02&to=2026-09-02")
+        self.assertEqual(data["summary"]["calls"], 2)
+        data = self.get_json("/api/overview?to=2026-09-01")
+        self.assertEqual(data["summary"]["calls"], 7)
+        data = self.get_json("/api/cache?from=2030-01-01")
+        self.assertTrue(data["empty"])
+        self.assertEqual(data["rebuilds"]["count"], 0)
+        self.get_json("/api/context?from=2030-01-01")
+
+    def test_bad_parameters_are_400(self):
+        for query in ("from=2026-13-01", "from=yesterday", "to=2026-09-01&from=2026-09-02",
+                      "project=nope", "model=gpt", "colour=red", "model=a&model=b"):
+            with self.subTest(query=query):
+                data = self.get_json("/api/overview?" + query, status=400)
+                self.assertIn("error", data)
+        self.get_json("/api/meta?x=1", status=400)
+
+    def test_results_are_cached_until_reload(self):
+        store = self.srv.store
+        f = api.Filters(model="claude-opus-5")
+        self.assertIs(store.stats(f), store.stats(f))
+        resp, body = self.request("/api/reload", method="POST")
+        self.assertEqual(resp.status, 200)
+        self.assertEqual(json.loads(body)["n_calls"], 9)
+        self.assertEqual(store._stats, {})
+
+    def test_foreign_host_is_refused(self):
+        resp, _ = self.request("/api/meta", headers={"Host": "evil.example:80"})
+        self.assertEqual(resp.status, 403)
+        resp, _ = self.request("/api/reload", method="POST", headers={"Host": "evil.example"})
+        self.assertEqual(resp.status, 403)
+
+    def test_unknown_post_is_404(self):
+        resp, _ = self.request("/api/meta", method="POST")
+        self.assertEqual(resp.status, 404)
+
+
+class PrivateApiTest(_ServerCase):
+    private = True
+
+    def test_no_names_or_prompts_leak(self):
+        meta = self.get_json("/api/meta")
+        self.assertTrue(meta["private"])
+        self.assertEqual({p["name"] for p in meta["projects"]}, {"project-1", "project-2"})
+        bodies = [self.request("/api/" + name)[1] for name in GET_ENDPOINTS]
+        bodies += [self.request("/api/" + name + "?project=project-2")[1]
+                   for name in GET_ENDPOINTS[1:]]
+        for body in bodies:
+            for secret in ("myproj", "secretapp", "login", "confidential", "keys.py", "app.py",
+                           "/home/user"):
+                self.assertNotIn(secret, body)
+
+    def test_private_project_filter(self):
+        data = self.get_json("/api/overview?project=project-2")
+        self.assertEqual(data["summary"]["calls"], 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

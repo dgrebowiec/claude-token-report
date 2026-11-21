@@ -24,3 +24,24 @@ Plan: [dashboard.md](dashboard.md)
   opisane w dokumentacji. `--days` i `--private` są na razie tylko zapisane w `DashboardServer` — użyje ich
   `DataStore` w kroku 2.
 - **Dalej:** krok 2 — JSON API z filtrami.
+
+## 2026-11-21 — Krok 2: JSON API z filtrami (okres, projekt, model) — DONE
+
+- **Zrobiono:** `DataStore` (wczytanie raz, `reload()`, `threading.Lock`, cache `aggregate()` wg `Filters`),
+  parsowanie filtrów `from`/`to`/`project`/`model` z 400 dla złych wartości, endpointy `GET /api/meta`,
+  `/api/overview`, `/api/cache`, `/api/context`, `POST /api/reload`; serializacja `*_json(stats)` z kluczami
+  technicznymi obok nazw.
+- **Zmienione pliki:** `token_report/dashboard/api.py` — nowy; `token_report/dashboard/server.py` — `store`
+  w `DashboardServer`, `_api()`, `do_POST`, sprawdzenie `Host`, komunikat „wczytuję transkrypty…”,
+  `--days ≤ 0` → błąd parsera; `tests/test_dashboard_api.py` — 11 testów; `docs/references/dashboard.md` —
+  sekcja „API”.
+- **Weryfikacja:** `python3 -m unittest` → 138 testów, OK (było 127).
+- **Decyzje / odstępstwa od planu:** dodano sprawdzenie nagłówka `Host` (403 dla obcych hostów) przeciw
+  DNS rebinding — bez tego obca strona mogłaby czytać API z transkryptami; nie było w planie, ale to
+  ochrona założenia „tylko localhost”. Filtr `project` przyjmuje nazwę wyświetlaną (przy `--private`
+  `project-N`), bo tylko taką zna strona. Nieznany parametr query to też 400 (`parse_filters(extra=…)`
+  pozwoli dopuścić np. `sort` w kroku 8). Nazwy projektów ustalane raz w kolejności czasu, żeby
+  `project-N` był stały między filtrami.
+- **Pułapka:** w `Rebuilds.top` jest `file_key` z katalogiem projektu (`-home-user-myproj`) — przy
+  `--private` nie wolno go serializować; API zwraca tylko id sesji i nazwę z `Namer`.
+- **Dalej:** krok 3 — statystyki użycia narzędzi (`/api/tools`: wpis w `_ENDPOINTS`).

@@ -5,7 +5,7 @@
 | # | Krok | Status |
 |---|------|--------|
 | 1 | Polecenie `dashboard`: lokalny serwer i otwarcie przeglądarki | DONE |
-| 2 | JSON API z filtrami (okres, projekt, model) na istniejących obliczeniach | TODO |
+| 2 | JSON API z filtrami (okres, projekt, model) na istniejących obliczeniach | DONE |
 | 3 | Statystyki użycia narzędzi | TODO |
 | 4 | Karta oceny nawyków (logika: dobrze / do poprawy / źle, koszt, co zrobić) | TODO |
 | 5 | Strona dashboardu: układ, nawigacja, filtry, własne wykresy SVG | TODO |
@@ -462,5 +462,8 @@ Plan jest skończony, gdy:
 - **Dokumentacja:** `docs/references/dashboard.md` — sekcja „Ograniczenia” uzupełniona o to, co wyszło w testach.
 
 ## Zmiany planu
+
+- 2026-11-21 (krok 2): serwer sprawdza nagłówek `Host` (tylko `127.0.0.1:<port>` / `localhost:<port>`,
+  inaczej 403) — ochrona przed DNS rebinding, dopełnia założenie „tylko localhost”.
 
 ## Otwarte pytania

@@ -14,10 +14,12 @@ import webbrowser
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Optional, Sequence
+from urllib.parse import parse_qs, urlsplit
 
 from .. import __version__, i18n
 from ..i18n import L
 from ..transcripts import default_root
+from .api import ENDPOINTS, DataStore, FilterError
 
 HOST = "127.0.0.1"
 ASSETS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -101,18 +103,59 @@ class Handler(BaseHTTPRequestHandler):
                     .encode("utf-8"))
         self._send(HTTPStatus.OK, body, ctype)
 
+    def _api(self, name: str, query: str) -> None:
+        store: DataStore = self.server.store  # type: ignore[attr-defined]
+        try:
+            params = parse_qs(query, keep_blank_values=True, strict_parsing=False)
+            if name == "meta":
+                if params:
+                    raise FilterError(L("/api/meta nie ma parametrów",
+                                        "/api/meta takes no parameters"))
+                self._json(store.meta())
+            else:
+                self._json(store.endpoint(name, params))
+        except FilterError as e:
+            self._json({"error": str(e)}, HTTPStatus.BAD_REQUEST)
+
+    def _host_ok(self) -> bool:
+        """only requests addressed to this server by its loopback name: a page from elsewhere
+        that rebinds its own domain to 127.0.0.1 sends its domain in Host and is refused"""
+        port = self.server.server_address[1]
+        if (self.headers.get("Host") or "") in (f"{HOST}:{port}", f"localhost:{port}"):
+            return True
+        self._json({"error": "forbidden host"}, HTTPStatus.FORBIDDEN)
+        return False
+
     def do_GET(self) -> None:  # noqa: N802 — stdlib naming
-        path = self.path.split("?", 1)[0]
+        if not self._host_ok():
+            return
+        parts = urlsplit(self.path)
+        path = parts.path
         if path in ("/", "/index.html"):
             self._asset("index.html")
         elif path.startswith("/assets/"):
             self._asset(path[len("/assets/"):])
         elif path == "/api/ping":
             self._json({"ok": True, "version": __version__})
+        elif path.startswith("/api/") and path[len("/api/"):] in ("meta",) + ENDPOINTS:
+            self._api(path[len("/api/"):], parts.query)
         else:
             self._not_found()
 
     do_HEAD = do_GET
+
+    def do_POST(self) -> None:  # noqa: N802 — stdlib naming
+        if not self._host_ok():
+            return
+        length = int(self.headers.get("Content-Length") or 0)
+        if length:
+            self.rfile.read(min(length, 1 << 16))  # the body is not used
+        if urlsplit(self.path).path == "/api/reload":
+            store: DataStore = self.server.store  # type: ignore[attr-defined]
+            store.reload()
+            self._json(store.meta())
+        else:
+            self._not_found()
 
 
 class DashboardServer(ThreadingHTTPServer):
@@ -122,6 +165,11 @@ class DashboardServer(ThreadingHTTPServer):
                  private: bool = False, lang: str = "en") -> None:
         self.root, self.days, self.private, self.lang = root, days, private, lang
         super().__init__((HOST, port), Handler)
+        try:
+            self.store = DataStore(root, days, private)
+        except BaseException:
+            self.server_close()
+            raise
 
     @property
     def url(self) -> str:
@@ -131,11 +179,15 @@ class DashboardServer(ThreadingHTTPServer):
 def main(argv: Optional[Sequence[str]] = None) -> None:
     argv = sys.argv[2:] if argv is None else list(argv)
     i18n.set_lang(i18n.detect_lang(argv))
-    args = build_parser().parse_args(argv)
+    ap = build_parser()
+    args = ap.parse_args(argv)
+    if args.days is not None and args.days <= 0:
+        ap.error(L("--days musi być > 0", "--days must be > 0"))
     root = args.dir or default_root()
     if not os.path.isdir(root):
         sys.exit(L(f"brak katalogu {root} — czy Claude Code był tu używany? (--dir)",
                    f"no directory {root} — has Claude Code been used here? (--dir)"))
+    print(L("wczytuję transkrypty…", "loading transcripts…"), flush=True)
     try:
         server = DashboardServer(args.port, root=root, days=args.days,
                                  private=args.private, lang=args.lang)
