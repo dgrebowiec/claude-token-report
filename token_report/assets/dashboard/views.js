@@ -209,13 +209,21 @@
 
   /* "X over time" panel of a view: `s` is the view's `series` (api.py, the days or weeks of the
      overview timeline), `charts` [{title, draw(el, axis)}] drawn side by side; axis = {labels, title(i)} */
+  /* chart options that hand a drag selection to the page: the whole view narrows to those days / weeks
+     (keys: the ISO date of each column, kind: 'day' | 'week') */
+  function rangeOpts(keys, kind) {
+    return { onRange: function (a, b) { D.zoomDates(keys, kind, a, b); }, onReset: D.zoomReset,
+      zoomed: function () { return D.zoomed; } };
+  }
+
   function overTime(title, hint, s, charts) {
     var p = D.panel(title, { hint: hint });
     p.classList.add('ot');
     if (!s || !s.keys || !s.keys.length) { p.appendChild(muted(t('ot_empty'))); return p; }
     var axis = {
       labels: s.keys.map(function (k) { return fmt.date(k); }),
-      title: function (i) { return s.kind === 'week' ? t('ot_week', { v: fmt.date(s.keys[i]) }) : s.labels[i]; }
+      title: function (i) { return s.kind === 'week' ? t('ot_week', { v: fmt.date(s.keys[i]) }) : s.labels[i]; },
+      range: rangeOpts(s.keys, s.kind)
     };
     var boxes = charts.map(function (c) { return h('div.ot-chart', [h('h3', c.title), box()]); });
     p.appendChild(boxes.length > 1 ? h('div.grid2.gap', boxes) : boxes[0]);
@@ -237,20 +245,20 @@
     return function (el, axis) {
       var series = name == null ? values : [{ name: name, values: values || [], color: opts && opts.color }];
       Charts.line(el, { labels: axis.labels, series: series }, Object.assign({ height: 190, title: axis.title,
-        empty: t('ot_empty') }, opts || {}));
+        empty: t('ot_empty') }, axis.range, opts || {}));
     };
   }
   function otStacked(series, opts) {
     return function (el, axis) {
       Charts.stacked(el, { labels: axis.labels, series: series }, Object.assign({ height: 190, title: axis.title,
-        totalLabel: t('total'), empty: t('ot_empty') }, opts || {}));
+        totalLabel: t('total'), empty: t('ot_empty') }, axis.range, opts || {}));
     };
   }
 
   Object.assign(D.i18n.pl, {
     ot_empty: 'Brak danych w tym okresie.', ot_week: 'tydzień od {v}', ot_loading: 'Liczenie wyniku tydzień po tygodniu…',
-    ot_by_day: 'Oś: kolejne dni wybranego okresu (jak na wykresie w Przeglądzie); filtry projektu i modelu działają też tutaj.',
-    ot_by_week: 'Oś: kolejne tygodnie (okres jest dłuższy niż 31 dni, jak na wykresie w Przeglądzie); filtry projektu i modelu działają też tutaj.',
+    ot_by_day: 'Oś: kolejne dni wybranego okresu (jak na wykresie w Przeglądzie); filtry projektu i modelu działają też tutaj. Przeciągnij po wykresie, żeby zawęzić cały widok do zaznaczonych dni.',
+    ot_by_week: 'Oś: kolejne tygodnie (okres jest dłuższy niż 31 dni, jak na wykresie w Przeglądzie); filtry projektu i modelu działają też tutaj. Przeciągnij po wykresie, żeby zawęzić cały widok do zaznaczonych tygodni.',
     ot_cache: 'Cache w czasie', ot_cache_hint: 'Czy cache działa coraz lepiej? Trafienie powinno trzymać się powyżej ~90%. Skoki nadmiaru przez przebudowy to dni z długimi przerwami albo zmianą modelu w środku rozmowy.',
     ot_hit: 'Trafienie cache (% kontekstu)', ot_waste: 'Nadmiar przez przebudowy (% zużycia)', ot_hit_s: 'trafienie', ot_waste_s: 'nadmiar',
     ot_ctx: 'Kontekst w czasie', ot_ctx_hint: 'Rosnący kontekst główny i rosnący koszt wywołania znaczą coraz dłuższe rozmowy. Spadek po zmianie nawyków (/clear przy nowym zadaniu, /compact w długiej pracy) widać tu wprost.',
@@ -276,8 +284,8 @@
   });
   Object.assign(D.i18n.en, {
     ot_empty: 'No data in this period.', ot_week: 'week of {v}', ot_loading: 'Computing the score week by week…',
-    ot_by_day: 'Axis: the days of the chosen period (as on the Overview chart); the project and model filters apply here too.',
-    ot_by_week: 'Axis: the weeks (the period is longer than 31 days, as on the Overview chart); the project and model filters apply here too.',
+    ot_by_day: 'Axis: the days of the chosen period (as on the Overview chart); the project and model filters apply here too. Drag across a chart to narrow the whole view to the selected days.',
+    ot_by_week: 'Axis: the weeks (the period is longer than 31 days, as on the Overview chart); the project and model filters apply here too. Drag across a chart to narrow the whole view to the selected weeks.',
     ot_cache: 'Cache over time', ot_cache_hint: 'Is the cache working better? The hit rate should stay above ~90%. Spikes of rewrite extra are days with long pauses or a model switch mid-conversation.',
     ot_hit: 'Cache hit (% of the context)', ot_waste: 'Extra from rewrites (% of usage)', ot_hit_s: 'hit', ot_waste_s: 'extra',
     ot_ctx: 'Context over time', ot_ctx_hint: 'A growing main context and a growing cost per call mean longer and longer conversations. A drop after a change of habits (/clear for a new task, /compact in long work) shows here directly.',
@@ -368,7 +376,8 @@
       Charts.stacked(time, { labels: labels, series: types.map(function (x) {
         return { name: t('t_' + x.key), color: TYPE_COLORS[x.key],
           values: per.map(function (p) { return p.weighted_by_type[x.key] || 0; }) };
-      }) }, { title: function (i) { return per[i].label; }, aria: t('o_time'), totalLabel: t('total') });
+      }) }, Object.assign({ title: function (i) { return per[i].label; }, aria: t('o_time'), totalLabel: t('total') },
+        rangeOpts(per.map(function (p) { return p.key; }), o.timeline.kind)));
       Charts.bars(act, o.activities.map(function (a) {
         return { label: a.name, value: a.weighted, sub: fmt.pct(a.share) };
       }), { limit: 10 });
@@ -838,11 +847,11 @@
       el.appendChild(chart);
       Charts.line(chart, { labels: weeks.map(function (w) { return fmt.date(w.start); }),
         series: [{ name: t('ot_score_s'), values: weeks.map(function (w) { return w.score; }) }] },
-        { yMax: 100, height: 190, area: true, fmt: function (v) { return Math.round(v) + ''; }, aria: t('ot_score'),
+        Object.assign({ yMax: 100, height: 190, area: true, fmt: function (v) { return Math.round(v) + ''; }, aria: t('ot_score'),
           title: function (i) { return t('tr_week', { v: weeks[i].key }) + ' · ' + fmt.date(weeks[i].start) + ' – ' + fmt.date(weeks[i].end); },
           refLine: { value: 75, label: t('tr_good_from', { v: 75 }) },
           bands: [{ from: 0, to: 40, color: 'var(--bad)' }, { from: 40, to: 75, color: 'var(--warn)' },
-            { from: 75, to: 100, color: 'var(--good)' }] });
+            { from: 75, to: 100, color: 'var(--good)' }] }, rangeOpts(weeks.map(function (w) { return w.start; }), 'week')));
       el.appendChild(h('a.more', { href: D.link('trend') }, t('ot_more')));
     }).catch(function (e) {
       if (p.isConnected) { el.textContent = ''; el.appendChild(muted(e && e.message ? e.message : String(e))); }
@@ -925,7 +934,7 @@
     s_req: 'Prośby', s_req_sub: '{n} powiadomień', s_cmp: 'Kompaktowania', s_rb: 'Przebudowy cache',
     s_rb_sub: 'nadmiar {v} · {p}', s_rb_none: 'cache działał bez przerw', s_sub: 'Subagenci',
     s_sub_sub: '{p} zużycia', s_dur: 'Czas trwania',
-    s_tl: 'Oś czasu sesji', s_tl_hint: 'Oś pozioma to kolejne wywołania modelu, a nie równy czas: przerwy są ściśnięte do pionowej kreski z podpisem długości. Górny wykres pokazuje, ile tekstu model czyta przy każdym wywołaniu, dolny — ile to wywołanie kosztowało. Co znaczy każdy znacznik, opisuje legenda pod wykresem. Przeciągnij myszą po wykresie, żeby powiększyć fragment; dwuklik albo „Pokaż cały zakres” wraca do całej sesji.',
+    s_tl: 'Oś czasu sesji', s_tl_hint: 'Oś pozioma to kolejne wywołania modelu, a nie równy czas: przerwy są ściśnięte do pionowej kreski z podpisem długości. Górny wykres pokazuje, ile tekstu model czyta przy każdym wywołaniu, dolny — ile to wywołanie kosztowało. Co znaczy każdy znacznik, opisuje legenda pod wykresem. Przeciągnij myszą po wykresie, żeby zawęzić do tego fragmentu cały ekran sesji (karty, najdroższe wywołania, narzędzia, pliki, prośby); dwuklik albo „Pokaż całą sesję” wraca do całej sesji.',
     s_t_top: 'Kontekst: ile model czyta w wywołaniu', s_t_bot: 'Koszt wywołania (tokeny ważone)', s_thr: 'długa rozmowa',
     s_l_ctx: 'Twoja rozmowa', s_n_ctx: 'niebieska linia u góry: ile model czyta w głównej rozmowie. Rośnie z każdą wymianą, spada po kompaktowaniu.',
     s_l_sub: 'subagent', s_n_sub: 'pomarańczowe kropki u góry: każdy „ząbek” to osobny subagent, który startuje z małym kontekstem i rośnie, aż skończy pracę.',
@@ -965,7 +974,7 @@
     s_req: 'Prompts', s_req_sub: '{n} notifications', s_cmp: 'Compactions', s_rb: 'Cache rewrites',
     s_rb_sub: 'extra {v} · {p}', s_rb_none: 'the cache never expired', s_sub: 'Subagents',
     s_sub_sub: '{p} of usage', s_dur: 'Duration',
-    s_tl: 'Session timeline', s_tl_hint: 'The horizontal axis is the model calls in order, not even time: pauses are squeezed into a vertical line labelled with their length. The top chart shows how much text the model reads on each call, the bottom one what that call cost. The legend under the chart explains every mark. Drag across the chart with the mouse to zoom into a part; a double-click or “Show the whole range” goes back to the whole session.',
+    s_tl: 'Session timeline', s_tl_hint: 'The horizontal axis is the model calls in order, not even time: pauses are squeezed into a vertical line labelled with their length. The top chart shows how much text the model reads on each call, the bottom one what that call cost. The legend under the chart explains every mark. Drag across the chart with the mouse to narrow the whole session screen (cards, costliest calls, tools, files, prompts) to that part; a double-click or “Show the whole session” goes back to the whole session.',
     s_t_top: 'Context: what the model reads per call', s_t_bot: 'Call cost (weighted tokens)', s_thr: 'long conversation',
     s_l_ctx: 'your conversation', s_n_ctx: 'blue line at the top: how much the model reads in the main conversation. It grows with every exchange and drops after a compaction.',
     s_l_sub: 'subagent', s_n_sub: 'orange dots at the top: each “tooth” is a separate subagent, which starts with a small context and grows until it finishes.',
@@ -1195,7 +1204,7 @@
       rows.push({ label: x.name + (x.input ? ' · ' + x.input : ''), value: x.tokens == null ? '—' : tok(x.tokens) });
     });
     if (c.tools.length > 6) rows.push({ label: '…', value: '+' + (c.tools.length - 6) });
-    var out = { title: '#' + (i + 1) + ' · ' + fmtSec(c.time), rows: rows };
+    var out = { title: '#' + (c.i + 1) + ' · ' + fmtSec(c.time), rows: rows };
     if (c.rebuild) out.foot = [t('s_tt_rb'), t('s_tt_rb_v', { c: c.rebuild.cause_name, g: fmt.num(c.rebuild.gap, 0), w: tok(c.rebuild.waste) })];
     return out;
   }
@@ -1254,7 +1263,9 @@
       thresholdLabel: t('s_thr') + ' ' + tok(s.detail.long_context.threshold),
       titles: [t('s_t_top'), t('s_t_bot')],
       label: function (i) { return fmt.time(tl[i].time); },
-      tip: function (i) { return callTip(tl[i], i); }
+      tip: function (i) { return callTip(tl[i], i); },
+      onRange: function (a, b) { D.zoomCalls(tl[a].i, tl[b].i); }, onReset: D.zoomReset,
+      zoomed: function () { return D.zoomed; }
     });
     return p;
   }
@@ -1284,6 +1295,7 @@
 
   D.view('session', {
     endpoints: function (ctx) { return ctx.arg ? ['session/' + encodeURIComponent(ctx.arg)] : []; },
+    params: function (ep, ctx) { return ctx.zoom && ctx.zoom.calls ? { calls: ctx.zoom.calls[0] + '-' + ctx.zoom.calls[1] } : {}; },
     allowEmpty: true,
     render: function (root, data, ctx) {
       if (!ctx.arg) { location.hash = D.link('sessions'); return; }
@@ -1472,11 +1484,11 @@
       var chart = box();
       stack.appendChild(sect(t('tr_score'), { hint: t('tr_score_hint', { n: tr.few_calls }) }, [chart]));
       Charts.line(chart, { labels: labels, series: [{ name: t('tr_series'), values: weeks.map(function (w) { return w.score; }) }] },
-        { yMax: 100, height: 220, area: true, fmt: function (v) { return Math.round(v) + ''; },
+        Object.assign({ yMax: 100, height: 220, area: true, fmt: function (v) { return Math.round(v) + ''; },
           title: function (i) { return titles[i]; }, aria: t('tr_score'),
           refLine: { value: 75, label: t('tr_good_from', { v: 75 }) },
           bands: [{ from: 0, to: 40, color: 'var(--bad)' }, { from: 40, to: 75, color: 'var(--warn)' },
-            { from: 75, to: 100, color: 'var(--good)' }] });
+            { from: 75, to: 100, color: 'var(--good)' }] }, rangeOpts(weeks.map(function (w) { return w.start; }), 'week')));
 
       // last weeks vs the ones before
       if (tr.compare) {
@@ -1701,10 +1713,11 @@
       }
 
       Charts.stacked(timeBox, { labels: labels, series: [{ name: me.name, values: s.work[m], color: 'var(--s3)' }] },
-        { height: 240, title: title, fmt: axisNum, totalLabel: false, marker: mark, aria: t('w_time'), empty: t('ot_empty'),
-          line: { name: t('w_tokens'), values: s.weighted, color: 'var(--s2)' } });
+        Object.assign({ height: 240, title: title, fmt: axisNum, totalLabel: false, marker: mark, aria: t('w_time'), empty: t('ot_empty'),
+          line: { name: t('w_tokens'), values: s.weighted, color: 'var(--s2)' } }, rangeOpts(s.keys, s.kind)));
       Charts.line(costBox, { labels: labels, series: [{ name: t('w_per', { u: unit }), values: s.per_unit[m], color: 'var(--s1)' }] },
-        { height: 200, title: title, marker: mark, aria: t('w_cost', { u: unit }), empty: t('ot_empty') });
+        Object.assign({ height: 200, title: title, marker: mark, aria: t('w_cost', { u: unit }), empty: t('ot_empty') },
+          rangeOpts(s.keys, s.kind)));
     }
   });
 

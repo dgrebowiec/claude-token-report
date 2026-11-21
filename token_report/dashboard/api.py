@@ -7,7 +7,9 @@ cached until `reload()`. The handlers in server.py only parse the request and ca
 from __future__ import annotations
 
 import collections
+import dataclasses
 import datetime
+import re
 import statistics
 import threading
 from typing import Any, Callable, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
@@ -41,6 +43,7 @@ SESSION_TOP_RESULTS = 10  # largest tool results of one session
 SESSION_SORTS = ("start", "duration", "calls", "weighted", "sub_pct", "max_context", "compactions",
                  "rebuilds", "rebuild_waste", "prompts", "project", "topic", "raw", "ratio")
 SESSION_PARAMS = ("sort", "dir", "offset", "limit", "q")
+SESSION_DETAIL_PARAMS = ("calls",)  # calls=a-b: only those calls (0-based indexes of the timeline)
 SESSION_LIMIT, SESSION_MAX_LIMIT = 50, 500
 PROMPT_CHARS = 300  # a user request shown on the session timeline is cut to this length
 
@@ -116,7 +119,7 @@ class DataStore:
             self._tools: Dict[Filters, Tuple[List[ToolRow], List[TopResult]]] = {}
             self._habits: Dict[Filters, List[Habit]] = {}
             self._session_rows: Dict[Filters, List[Dict[str, Any]]] = {}
-            self._session_json: Dict[SessionKey, Dict[str, Any]] = {}
+            self._session_json: Dict[Tuple[SessionKey, Optional[Tuple[int, int]]], Dict[str, Any]] = {}
             self._trends: Dict[Filters, Dict[str, Any]] = {}
             self._series: Dict[Tuple[str, Filters], Dict[str, Any]] = {}
             self._work: Dict[Tuple[Filters, Optional[datetime.date]], Dict[str, Any]] = {}
@@ -327,23 +330,34 @@ class DataStore:
 
     def session(self, ident: str, query: Mapping[str, Sequence[str]]) -> Dict[str, Any]:
         """the JSON of /api/session/<id>: the whole session, whatever the filters (they are only
-        checked, so a link from a filtered view works); KeyError when no session matches"""
-        self.parse_filters(query)
+        checked, so a link from a filtered view works); KeyError when no session matches.
+        `calls=a-b` narrows everything but the filters to the calls a..b (0-based, both ends
+        included; b past the end is cut): numbers, tables and requests of that part, with `i`
+        still the index in the whole session."""
+        self.parse_filters(query, SESSION_DETAIL_PARAMS)
         key = self.find_session(ident)
         if key is None:
             raise KeyError(ident)
         with self._lock:
-            cached = self._session_json.get(key)
+            n = len(self.by_session[key])
+        rng = _calls_param(query, n)
+        with self._lock:
+            cached = self._session_json.get((key, rng))
             if cached is not None:
                 return cached
             calls = self.by_session[key]
             meta = self.sessions.get(key)
+            if rng is not None:
+                calls, meta = _slice_session(calls, meta, rng)
             # the Namer is shared and not thread-safe: everything that names things runs locked
             detail = session_detail(key, calls, meta, self.namer)
             stats = aggregate(calls, self.sessions, self.namer)
             card = habits(stats, calls, self.sessions, self.namer)
-            out = session_json(detail, calls, meta, self, stats, card)
-            self._session_json[key] = out
+            out = session_json(detail, calls, meta, self, stats, card,
+                               rng[0] if rng else 0, self.sessions.get(key))
+            if rng is not None:
+                out["range"] = {"from": rng[0], "to": rng[1], "n": n}
+            self._session_json[(key, rng)] = out
             return out
 
     # ------------------------------------------------------------------ trend
@@ -446,6 +460,39 @@ class DataStore:
         out["filters"] = _filters_json(f)
         out["empty"] = stats.n_calls == 0
         return out
+
+
+def _calls_param(query: Mapping[str, Sequence[str]], n: int) -> Optional[Tuple[int, int]]:
+    """`calls=a-b` -> (a, b) cut to the n calls of the session; None for the whole session"""
+    value = _one(query, "calls")
+    if value is None:
+        return None
+    m = re.fullmatch(r"(\d{1,9})-(\d{1,9})", value)
+    if not m or int(m.group(1)) > int(m.group(2)) or int(m.group(1)) >= n:
+        raise FilterError(L(f"'calls' musi mieć postać a-b w granicach 0-{n - 1}",
+                            f"'calls' must look like a-b within 0-{n - 1}"))
+    a, b = int(m.group(1)), min(int(m.group(2)), n - 1)
+    return None if (a, b) == (0, n - 1) else (a, b)
+
+
+def _slice_session(calls: List[Call], meta: Optional[SessionMeta],
+                   rng: Tuple[int, int]) -> Tuple[List[Call], Optional[SessionMeta]]:
+    """the calls a..b and the session meta with only the requests, compactions and ultracode
+    switches that belong to them (a request belongs to the first call at or after it)"""
+    a, b = rng
+    part = calls[a:b + 1]
+    if meta is None:
+        return part, None
+    lo = calls[a - 1].time if a > 0 else None
+    hi = calls[b].time if b < len(calls) - 1 else None
+
+    def inside(t: datetime.datetime) -> bool:
+        return (lo is None or t > lo) and (hi is None or t <= hi)
+
+    return part, dataclasses.replace(
+        meta, prompts=[p for p in meta.prompts if inside(p.time)],
+        compactions=[c for c in meta.compactions if inside(c[0])],
+        ultracode=[t for t in meta.ultracode if inside(t)])
 
 
 def _filters_json(f: Filters) -> Dict[str, Any]:
@@ -944,9 +991,10 @@ def _detail_json(d: SessionDetail, topic: str, namer: Namer) -> Dict[str, Any]:
     }
 
 
-def _timeline_calls(calls: List[Call], meta: Optional[SessionMeta],
-                    namer: Namer) -> List[Dict[str, Any]]:
-    """every call of the session in time order, with its tools and the cache rebuild it made"""
+def _timeline_calls(calls: List[Call], meta: Optional[SessionMeta], namer: Namer,
+                    first: int = 0) -> List[Dict[str, Any]]:
+    """every call of the session in time order, with its tools and the cache rebuild it made;
+    `first` is the index of calls[0] in the whole session (`i` counts from it)"""
     compactions = [t for t, _ in meta.compactions] if meta else []
     rebuilt: Dict[int, Dict[str, Any]] = {}
     for call, prev, gap, waste, ttl in iter_rebuilds(calls):
@@ -962,7 +1010,7 @@ def _timeline_calls(calls: List[Call], meta: Optional[SessionMeta],
     out = []
     for i, c in enumerate(calls):
         out.append({
-            "i": i, "time": _iso(c.time), "model": c.model, "context": c.context,
+            "i": first + i, "time": _iso(c.time), "model": c.model, "context": c.context,
             "weighted": _r(c.weighted), "raw": c.raw,
             "by_type": {t: _r(c.weighted_by_type[t]) for t in TOKEN_TYPES
                         if c.weighted_by_type.get(t)},
@@ -974,20 +1022,23 @@ def _timeline_calls(calls: List[Call], meta: Optional[SessionMeta],
 
 
 def session_json(d: SessionDetail, calls: List[Call], meta: Optional[SessionMeta],
-                 store: DataStore, stats: Stats, card: List[Habit]) -> Dict[str, Any]:
+                 store: DataStore, stats: Stats, card: List[Habit], first: int = 0,
+                 whole: Optional[SessionMeta] = None) -> Dict[str, Any]:
     """one session: its details, the timeline of its calls, requests and compactions, its tools
-    and its habit card. Under --private the requests are listed without their text."""
+    and its habit card. Under --private the requests are listed without their text. For a part of
+    the session (calls[0] is call `first` of it) `whole` is the meta of the whole session: the
+    causes of rebuilds need all its compactions."""
     namer = store.namer
     key = calls[0].session_key
     prompts = meta.prompts if meta else []
     total = d.weighted
     rows = tool_usage(calls, namer)
-    index_of = {id(c): i for i, c in enumerate(calls)}
+    index_of = {id(c): first + i for i, c in enumerate(calls)}
     detail = _detail_json(d, namer.topic(meta.topic if meta else None), namer)
     detail["project"] = store.project_of.get(key, d.project)
     return {
         "detail": detail,
-        "timeline": _timeline_calls(calls, meta, namer),
+        "timeline": _timeline_calls(calls, whole or meta, namer, first),
         "prompts": [{"time": _iso(p.time), "kind": p.kind,
                      "text": "" if namer.private else p.text[:PROMPT_CHARS]} for p in prompts],
         "compactions": [{"time": _iso(t), "sub": fk[2] is not None}

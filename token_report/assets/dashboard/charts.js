@@ -218,9 +218,13 @@
   }
 
   /* drag across the plot to zoom into those columns; double-click or the button shows all again.
-     rangeText(a, b): words for the shown range (absolute indexes) */
-  function brush(el, root, hit, N, off, n, x0, x1, yTop, yb, rangeText) {
-    if (el._zoom) {
+     rangeText(a, b): words for the shown range (absolute indexes).
+     With opts.onRange(a, b) (absolute column indexes, both included) the selection is handed over instead of
+     zooming this chart alone: the page narrows its whole view and draws the chart again; opts.onReset() then
+     answers a double-click while opts.zoomed() says the view is narrowed. */
+  function brush(el, root, hit, N, off, n, x0, x1, yTop, yb, rangeText, opts) {
+    var outer = opts && opts.onRange;
+    if (el._zoom && !outer) {
       var bar = document.createElement('div'); bar.className = 'zoom-bar';
       var lbl = document.createElement('span');
       lbl.textContent = (pl() ? 'Powiększenie: ' : 'Zoomed: ') + rangeText(off, off + n - 1);
@@ -230,7 +234,12 @@
       bar.appendChild(lbl); bar.appendChild(btn);
       el.insertBefore(bar, el.firstChild);
     }
-    if (n < 3) return;
+    if (n < (outer ? 2 : 3)) { // too few columns to select from; a double-click still goes back
+      if (outer) hit.addEventListener('dblclick', function () {
+        if (opts.onReset && opts.zoomed && opts.zoomed()) { tip.hide(); opts.onReset(); }
+      });
+      return;
+    }
     if (!hit.style.cursor) hit.style.cursor = 'crosshair';
     var sel = null, start = -1, sx = 0;
     function pos(ev) {
@@ -258,13 +267,16 @@
       if (!dragged) return;
       el._dragAt = Date.now();
       var ia = Math.max(0, Math.floor(a * n)), ib = Math.min(n, Math.ceil(b * n));
+      if (outer) { tip.hide(); if (ib > ia) outer(off + ia, off + ib - 1); return; }
       if (ib - ia < 2) return;
       el._zoom = [off + ia, off + ib];
       tip.hide();
       el._draw();
     });
     hit.addEventListener('pointercancel', stop);
-    hit.addEventListener('dblclick', function () { if (el._zoom) { el._zoom = null; tip.hide(); el._draw(); } });
+    hit.addEventListener('dblclick', function () {
+      if (outer) { if (opts.onReset && opts.zoomed && opts.zoomed()) { tip.hide(); opts.onReset(); } return; }
+      if (el._zoom) { el._zoom = null; tip.hide(); el._draw(); } });
   }
 
   function axisY(g, yt, y, x0, x1, fmt) {
@@ -408,7 +420,7 @@
           foot: opts.totalLabel === false ? null : [opts.totalLabel || 'Σ', fmt(sums[i])] });
       }, function () { if (hot >= 0) cols[hot].classList.remove('hot'); hot = -1; },
       opts.onClick ? function (i) { opts.onClick(i + off); } : null);
-      brush(el, root, hit, N, off, n, x0, x1, yTop, yb, function (a, b) { return span(labelAll, a, b); });
+      brush(el, root, hit, N, off, n, x0, x1, yTop, yb, function (a, b) { return span(labelAll, a, b); }, opts);
       if (opts.legend !== false && (series.length > 1 || opts.line)) {
         var items = series.map(function (s, k) {
           var t = vals[k].reduce(function (a, v) { return a + (+v || 0); }, 0);
@@ -505,7 +517,7 @@
         tip.show(ev.clientX, hit.getBoundingClientRect().top, { title: title(i), rows: rows });
       }, function () { guide.setAttribute('visibility', 'hidden'); dots.textContent = ''; },
       opts.onClick ? function (i) { opts.onClick(i + off); } : null);
-      brush(el, root, hit, N, off, n, x0, x1, yTop, yb, function (a, b) { return span(labelAll, a, b); });
+      brush(el, root, hit, N, off, n, x0, x1, yTop, yb, function (a, b) { return span(labelAll, a, b); }, opts);
       if (opts.legend !== false && series.length > 1) {
         legend(el, series.map(function (s, k) { return { label: s.name, color: colors[k] }; }), hidden, draw);
       }
@@ -806,7 +818,7 @@
       brush(el, root, hit, N, off, n, x0, x1, top1, b2, function (a, b) {
         var la = opts.label ? opts.label(a) : String(a + 1), lb = opts.label ? opts.label(b) : String(b + 1);
         return la + ' – ' + lb + ' (' + n + (pl() ? ' wywołań' : ' calls') + ')';
-      });
+      }, opts);
       if (opts.legend) legend(el, typeof opts.legend === 'function' ? opts.legend(n) : opts.legend, null, null);
     }
     mount(el, draw);

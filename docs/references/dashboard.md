@@ -265,11 +265,18 @@ compactions, prompts, rebuilds, rebuild_waste, ttl ("5m"/"1h"/"mixed"/null)}`. L
 w filtrach (`aggregate()` → `by_session`, `rebuilds.by_session`); kompaktowania i prośby — całej sesji
 (z `SessionMeta`). Wiersze są cache'owane na zestaw filtrów do `reload`.
 
-**`GET /api/session/<id>`** — `DataStore.session(ident, query)`. `id` może być prefiksem albo fragmentem: jak
+**`GET /api/session/<id>[?calls=a-b]`** — `DataStore.session(ident, query)`. `id` może być prefiksem albo fragmentem: jak
 `find_session()` w `transcripts.py` (dokładne > prefiks > zawiera, przy remisie sesja z najpóźniejszym
 wywołaniem; `latest` = najnowsza). Pokazuje **całą sesję**, niezależnie od filtrów strony (filtry są tylko
 sprawdzane, żeby link z przefiltrowanego widoku działał), więc liczby są te same co w
-`claude-token-report --session <id>` (o ile sesja mieści się w `--days`). Wynik cache'owany na sesję. Pola:
+`claude-token-report --session <id>` (o ile sesja mieści się w `--days`). Wynik cache'owany na sesję (i zakres).
+Opcjonalne `calls=a-b` (0-indeksowane numery wywołań osi czasu, oba końce włącznie; `b` za końcem jest
+przycinane, `a` za końcem, `a > b` albo zły format → 400, całość `0-(n-1)` = cała sesja) zawęża **wszystko poza
+filtrami** do tych wywołań: karty, modele, subagenci, pliki, wyszukiwania, narzędzia, najdroższe wyniki,
+karta nawyków, prośby i kompaktowania (prośba należy do pierwszego wywołania po niej — jak znaczniki na osi
+czasu, `_slice_session()`). `timeline[].i` i `top_results[].i` zostają numerami w całej sesji; odpowiedź ma
+dodatkowo `range {from, to, n}`. Przyczyny przebudów liczone są ze wszystkich kompaktowań sesji, ale przebudowa
+na pierwszym wywołaniu zakresu nie jest widoczna (brak poprzedniego wywołania). Pola:
 
 - `detail` — `session_detail()` jako JSON: `id, project, topic, branch, version, start, end, duration, calls,
   weighted, raw, max_context, requests, notifications, compactions, rebuilds {count, waste, waste_pct,
@@ -320,7 +327,7 @@ i kompaktowań (kwadraty + pionowa linia); u dołu słupki tokenów ważonych (d
 tokenów, powyżej jednym kolorem: główna / subagent), przebudowy na czerwono z trójkątem; pionowe kreski to
 przerwy ≥ 5 min (podpis czasu, mocniejsze > 60 min); legenda pod wykresem opisuje każdy znacznik zdaniem
 (co oznacza i gdzie go szukać, np. pełny trójkąt = Twoja wiadomość, pusty = powiadomienie: zadanie w tle
-skończyło się i samo uruchomiło model); wykres można powiększać przeciągnięciem (sekcja „Strona”); tooltip: numer, czas, model, kontekst, tokeny wg rodzaju,
+skończyło się i samo uruchomiło model); przeciągnięcie po wykresie zawęża cały ekran sesji do wybranych wywołań (`calls=a-b`, sekcja „Strona”); tooltip: numer, czas, model, kontekst, tokeny wg rodzaju,
 narzędzia z rozmiarem wyniku, przebudowa (przyczyna, przerwa, nadmiar). Dalej: „Wnioski dla tej sesji” (oceniane
 obszary: status, metryka, koszt, werdykt, pierwsze działanie; link do Nawyków), najdroższe wywołania (10),
 narzędzia sesji (ranking) i największe wyniki, modele, „O sesji” (effort, ultracode, fast, skille),
@@ -498,7 +505,23 @@ wartości, `opts.empty` to tekst przy braku danych):
 | `Charts.timeline(el, d, opts)` | oś czasu sesji (widok sesji); `opts.legend` — lista pozycji albo funkcja `(widoczne wywołania) → lista` |
 | pozycja legendy `{label, color, shape?, note?, keys?}` | `shape` rysuje znacznik jak na wykresie (`line`, `dots`, `dot`, `tri`, `tri-o`, `compact`, `gap`, `thr`, `rb`, domyślnie kwadrat); z `note` legenda jest siatką opisów („etykieta — wyjaśnienie”), `keys [{color, label}]` dopisuje kolorowe klucze |
 
-**Powiększanie** (`stacked`, `line`, `timeline`): przeciągnięcie myszą po wykresie zaznacza fragment
+**Zawężanie widoku z wykresu** (`opts.onRange(a, b)`, `opts.onReset()`, `opts.zoomed()` w `stacked` / `line` /
+`timeline`): wykres w czasie z kluczami dat kolumn (`views.js` `rangeOpts(keys, kind)`, `keys` i `kind` z osi API)
+nie powiększa się sam, tylko przekazuje zaznaczone kolumny stronie. `Dash.zoomDates(keys, kind, a, b)` zamienia je
+na zakres dat — kolumna dnia to ten dzień, kolumna tygodnia to poniedziałek–niedziela — przycięty do okresu z
+paska filtrów i do dziś, i zapisuje go w hashu jako `z=OD_DO` (`#/cache?z=2026-11-06_2026-11-15`). `apiFilters()`
+podmienia `from`/`to` na ten zakres, więc **każdy panel widoku** pobiera dane od nowa i wszystkie wykresy
+rysują się dla zaznaczonego zakresu (`render()` ma `z` w kluczu odświeżenia). Okres w pasku filtrów (7 dni /
+30 dni / Wszystko / Zakres, projekt, model) zostaje bez zmian i nadal zaznaczony; u góry widoku pojawia się pasek
+„Zawężono do 12–18 lis (zaznaczenie na wykresie) · ↺ Wróć do wybranego zakresu”. Powrót (przycisk albo dwuklik
+na wykresie) usuwa `z`. Zawężenie trafia do historii przeglądarki (zmiana hasha), więc „wstecz” je cofa.
+`z` znika przy zmianie widoku (menu, odnośniki do innych widoków) i okresu; zostaje przy zmianie projektu / modelu
+w tym samym widoku, a numer strony listy (`o`) jest zerowany. Widok sesji używa tego samego `z`, ale jako
+`z=a-b` (numery wywołań osi czasu): `ctx.zoom.calls` → parametr `calls` tego endpointu, pasek „Zawężono do
+wywołań 453–678”, powrót „↺ Pokaż całą sesję”; wykres osi czasu pokazuje wtedy tylko wybrane wywołania.
+Wykresy bez kluczy dat (kubełki kontekstu itd.) i bez `onRange` zachowują powiększenie tylko tego wykresu:
+
+**Powiększanie pojedynczego wykresu** (`stacked`, `line`, `timeline` bez `onRange`): przeciągnięcie myszą po wykresie zaznacza fragment
 i pokazuje tylko te kolumny (`el._zoom = [od, do)`, przy przerysowaniu przy zmianie szerokości zostaje).
 Nad wykresem pojawia się pasek „Powiększenie: <od> – <do>” z przyciskiem „Pokaż cały zakres”; to samo
 robi dwuklik. Każde nowe wywołanie funkcji wykresu (zmiana filtrów, dat) zaczyna bez powiększenia, więc

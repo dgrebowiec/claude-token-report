@@ -579,8 +579,9 @@ the view and filters live in the address, so a link or a refresh keeps them. Vie
 - **Trend**: the habit card week by week and recent weeks against earlier ones.
 
 Every tab except Overview has a chart over time, and every metric has a `?` with an explanation. Drag across
-a chart over time with the mouse to zoom into that part; a double-click or “Show the whole range” goes back
-to the period chosen in the filters.
+a chart over time with the mouse to narrow the whole screen to the selected days or weeks (a bar at the top says
+so); “Back to the chosen range” or a double-click on the chart returns to the period chosen in the filters.
+On a session, dragging across its timeline narrows the rest of the session screen to those calls.
 
 **Privacy.** The server listens on `127.0.0.1` only (there is no option to change that), rejects requests
 with a foreign `Host` header, loads nothing from outside and sends nothing anywhere. It uses no tokens.

@@ -266,6 +266,34 @@ class ApiTest(_ServerCase):
         only = self.get_json("/api/sessions?project=" + quote(OTHER_CWD))["points"]
         self.assertEqual([p[0] for p in only], [OTHER_SESSION])
 
+    def test_session_call_range(self):
+        whole = self.get_json("/api/session/" + SESSION)
+        n = len(whole["timeline"])
+        self.assertNotIn("range", whole)
+        part = self.get_json("/api/session/" + SESSION + "?calls=2-4")
+        self.assertEqual(part["range"], {"from": 2, "to": 4, "n": n})
+        self.assertEqual([c["i"] for c in part["timeline"]], [2, 3, 4])
+        self.assertEqual(part["detail"]["calls"], 3)
+        self.assertAlmostEqual(part["detail"]["weighted"],
+                               sum(c["weighted"] for c in whole["timeline"][2:5]), delta=0.3)
+        self.assertEqual(part["timeline"][0]["time"], whole["timeline"][2]["time"])
+        # the requests and compactions of the part only
+        t0, t1 = whole["timeline"][2]["time"], whole["timeline"][4]["time"]
+        before = whole["timeline"][1]["time"]
+        want = [p for p in whole["prompts"] if before < p["time"] <= t1]
+        self.assertEqual(part["prompts"], want)
+        self.assertEqual(part["detail"]["requests"], sum(1 for p in want if p["kind"] == "prompt"))
+        self.assertLessEqual(len(part["compactions"]), len(whole["compactions"]))
+        self.assertTrue(all(before < c["time"] <= t1 for c in part["compactions"]))
+        # b past the end is cut, the whole range is the whole session
+        tail = self.get_json("/api/session/" + SESSION + "?calls=%d-999" % (n - 2))
+        self.assertEqual([c["i"] for c in tail["timeline"]], [n - 2, n - 1])
+        self.assertEqual(self.get_json("/api/session/" + SESSION + "?calls=0-%d" % (n - 1))["detail"],
+                         whole["detail"])
+        for bad in ("3-1", "x", "5", "%d-%d" % (n, n + 1), "-1-2"):
+            self.get_json("/api/session/" + SESSION + "?calls=" + bad, status=400)
+        self.assertIn("error", self.get_json("/api/session/ffff9999?calls=0-1", status=404))
+
     def test_session_detail(self):
         data = self.get_json("/api/session/11111111-aaaa")  # an id prefix
         calls, sessions = load(self.root, None, None)

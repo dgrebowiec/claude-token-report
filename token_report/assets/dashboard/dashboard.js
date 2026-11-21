@@ -35,7 +35,9 @@
       per_day: '{v} na aktywny dzień', per_call: '{v} na wywołanie', subagents: '+ {n} subagentów',
       hit_good: 'z odczytu cache', raw_sub: 'przeczytane i napisane przez model', per_turn: '{v} wywołań na prośbę',
       range_sub: '{a} – {b}', explain: 'wyjaśnienie', total: 'Razem', no_data: 'brak danych',
-      st_good: 'dobrze', st_warn: 'do poprawy', st_bad: 'źle', st_na: 'brak oceny'
+      st_good: 'dobrze', st_warn: 'do poprawy', st_bad: 'źle', st_na: 'brak oceny',
+      zoom_dates: 'Zawężono do {r} (zaznaczenie na wykresie)', zoom_calls: 'Zawężono do wywołań {a}–{b} (zaznaczenie na wykresie)',
+      zoom_back: '↺ Wróć do wybranego zakresu', zoom_back_s: '↺ Pokaż całą sesję'
     },
     en: {
       v_overview: 'Overview', v_habits: 'Habits', v_cache: 'Cache', v_context: 'Context',
@@ -59,7 +61,9 @@
       per_day: '{v} per active day', per_call: '{v} per call', subagents: '+ {n} subagents',
       hit_good: 'read from cache', raw_sub: 'read and written by the model', per_turn: '{v} calls per prompt',
       range_sub: '{a} – {b}', explain: 'explain', total: 'Total', no_data: 'no data',
-      st_good: 'good', st_warn: 'needs work', st_bad: 'bad', st_na: 'not rated'
+      st_good: 'good', st_warn: 'needs work', st_bad: 'bad', st_na: 'not rated',
+      zoom_dates: 'Narrowed to {r} (selected on a chart)', zoom_calls: 'Narrowed to calls {a}–{b} (selected on a chart)',
+      zoom_back: '↺ Back to the chosen range', zoom_back_s: '↺ Show the whole session'
     }
   };
   var lang = document.documentElement.lang === 'pl' ? 'pl' : 'en';
@@ -167,8 +171,8 @@
     var parts = path.split('/').filter(Boolean);
     var r = { view: parts[0] || 'overview', arg: parts.slice(1).map(decodeURIComponent).join('/') || null,
       p: q.get('p') || DEFAULT_PERIOD, from: q.get('from'), to: q.get('to'),
-      project: q.get('project'), model: q.get('model'), extra: {} };
-    q.forEach(function (v, k) { if (['p', 'from', 'to', 'project', 'model'].indexOf(k) < 0) r.extra[k] = v; });
+      project: q.get('project'), model: q.get('model'), z: q.get('z'), extra: {} };
+    q.forEach(function (v, k) { if (['p', 'from', 'to', 'project', 'model', 'z'].indexOf(k) < 0) r.extra[k] = v; });
     return r;
   }
 
@@ -180,6 +184,7 @@
     if (r.to && !DAY_RE.test(r.to)) r.to = null;
     if (r.from && r.to && r.from > r.to) { var x = r.from; r.from = r.to; r.to = x; }
     if (r.p !== 'custom') { r.from = r.to = null; }
+    if (r.z && !zoomOf(r)) r.z = null;
     var m = S.meta;
     if (m) {
       if (r.project && !m.projects.some(function (p) { return p.key === r.project; })) r.project = null;
@@ -188,12 +193,27 @@
     return r;
   }
 
+  /* the temporary narrowing of a view, set by dragging across a chart (`z` in the hash):
+     {dates: [from, to]} on the views over dates ("2026-11-12_2026-11-18"),
+     {calls: [a, b]} on the session view ("12-40": calls of its timeline); null when absent or invalid */
+  function zoomOf(r) {
+    var z = r && r.z, m;
+    if (!z) return null;
+    if (r.view === 'session') {
+      m = /^(\d{1,9})-(\d{1,9})$/.exec(z);
+      return m && +m[1] <= +m[2] ? { calls: [+m[1], +m[2]] } : null;
+    }
+    m = /^(\d{4}-\d{2}-\d{2})_(\d{4}-\d{2}-\d{2})$/.exec(z);
+    return m && m[1] <= m[2] ? { dates: [m[1], m[2]] } : null;
+  }
+
   function buildHash(r) {
     var q = new URLSearchParams();
     if (r.p && r.p !== DEFAULT_PERIOD) q.set('p', r.p);
     if (r.p === 'custom') { if (r.from) q.set('from', r.from); if (r.to) q.set('to', r.to); }
     if (r.project) q.set('project', r.project);
     if (r.model) q.set('model', r.model);
+    if (r.z) q.set('z', r.z);
     for (var k in r.extra || {}) if (r.extra[k] != null && r.extra[k] !== '') q.set(k, r.extra[k]);
     var s = q.toString();
     return '#/' + r.view + (r.arg ? '/' + encodeURIComponent(r.arg) : '') + (s ? '?' + s : '');
@@ -201,26 +221,92 @@
 
   /* a link to a view that keeps the current filters; changes overrides them */
   function link(view, changes) {
-    var r = Object.assign({}, S.route || parseHash(), { view: view, arg: null, extra: {} }, changes || {});
+    var cur = S.route || parseHash();
+    // the temporary narrowing stays on links that only change a filter of the same view
+    var r = Object.assign({}, cur, { view: view, arg: null, extra: {}, z: view === cur.view ? cur.z : null }, changes || {});
     return buildHash(r);
   }
 
   function go(changes) {
     var r = Object.assign({}, S.route, changes || {});
     if (changes && !('extra' in changes) && changes.view && changes.view !== S.route.view) r.extra = {};
+    // another view or another period: the selection made on a chart no longer applies
+    if (changes && !('z' in changes) && (changes.view || 'p' in changes || 'from' in changes || 'to' in changes)) r.z = null;
     var hash = buildHash(cleanRoute(r));
     if (hash === location.hash) render(); else location.hash = hash;
   }
 
   /* the API filters of a route: presets are counted back from today */
-  function apiFilters(r) {
+  function apiFilters(r, ignoreZoom) {
     var f = {};
     if (r.p === '7d') f.from = daysAgo(6);
     else if (r.p === '30d') f.from = daysAgo(29);
     else if (r.p === 'custom') { if (r.from) f.from = r.from; if (r.to) f.to = r.to; }
     if (r.project) f.project = r.project;
     if (r.model) f.model = r.model;
+    var z = ignoreZoom ? null : zoomOf(r);
+    if (z && z.dates) { // the selected days, never wider than the period the filter bar chose
+      var from = f.from && f.from > z.dates[0] ? f.from : z.dates[0];
+      var to = f.to && f.to < z.dates[1] ? f.to : z.dates[1];
+      if (from <= to) { f.from = from; f.to = to; }
+    }
     return f;
+  }
+
+  // ------------------------------------------------------------------ narrowing a view from a chart
+
+  function addDays(iso, n) {
+    var p = iso.split('-'), d = new Date(+p[0], +p[1] - 1, +p[2] + n);
+    return isoDay(d);
+  }
+
+  function setZoom(z) {
+    var extra = Object.assign({}, S.route.extra);
+    delete extra.o; // a page of a list makes no sense in another range
+    go({ z: z, extra: extra });
+  }
+
+  /* chart columns a..b (inclusive; keys = ISO date of each column, kind day|week) become the range of the
+     whole view: a day column is that day, a week column its Monday..Sunday */
+  function zoomDates(keys, kind, a, b) {
+    var from = keys[a], to = kind === 'week' ? addDays(keys[b], 6) : keys[b];
+    if (!from || !to) return;
+    var base = apiFilters(S.route, true), today = isoDay(new Date());
+    if (base.from && from < base.from) from = base.from;
+    if (base.to && to > base.to) to = base.to;
+    if (to > today) to = today;
+    if (from > to) return;
+    setZoom(from + '_' + to);
+  }
+
+  /* the session view: calls a..b of its timeline (indexes in the whole session) */
+  function zoomCalls(a, b) { setZoom(Math.min(a, b) + '-' + Math.max(a, b)); }
+
+  function zoomReset() { if (S.route && S.route.z) setZoom(null); }
+
+  /* the bar above the view while a chart selection narrows it */
+  function updateZoomBar(r) {
+    var z = zoomOf(r), bar = document.getElementById('zoombar');
+    if (!z) { if (bar) bar.remove(); return; }
+    if (!bar) {
+      bar = h('div.view-zoom', { id: 'zoombar', role: 'status' });
+      var root = document.getElementById('view');
+      root.parentNode.insertBefore(bar, root);
+    }
+    var text = z.dates ? t('zoom_dates', { r: rangeLabel(z.dates[0], z.dates[1]) })
+      : t('zoom_calls', { a: z.calls[0] + 1, b: z.calls[1] + 1 });
+    bar.textContent = '';
+    bar.appendChild(h('span', text));
+    bar.appendChild(h('button', { type: 'button', onclick: zoomReset }, t(z.dates ? 'zoom_back' : 'zoom_back_s')));
+  }
+
+  /* "12–18 lis", "28 paź – 3 lis", "12 lis" (the year only when it is not this one) */
+  function rangeLabel(a, b) {
+    var yr = a.slice(0, 4) !== String(new Date().getFullYear()) || b.slice(0, 4) !== a.slice(0, 4);
+    var o = yr ? { day: 'numeric', month: 'short', year: 'numeric' } : null;
+    if (a === b) return fmt.date(a, o);
+    if (a.slice(0, 7) === b.slice(0, 7)) return String(+a.slice(8)) + '–' + fmt.date(b, o);
+    return fmt.date(a, o) + ' – ' + fmt.date(b, o);
   }
 
   // ------------------------------------------------------------------ API
@@ -372,7 +458,7 @@
     var ul = document.getElementById('nav');
     ul.textContent = '';
     NAV.forEach(function (key) {
-      var a = h('a', { href: link(key), 'data-view': key, html: icon(key) });
+      var a = h('a', { href: link(key, { z: null }), 'data-view': key, html: icon(key) });
       a.appendChild(h('span', t('v_' + key)));
       a.addEventListener('click', closeNav);
       ul.appendChild(h('li', a));
@@ -382,7 +468,7 @@
   function updateNav() {
     Array.prototype.forEach.call(document.querySelectorAll('#nav a'), function (a) {
       var key = a.getAttribute('data-view');
-      a.href = link(key);
+      a.href = link(key, { z: null });
       if (key === S.route.view || (key === 'sessions' && S.route.view === 'session')) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
   }
@@ -516,7 +602,8 @@
     document.title = t('v_' + r.view) + ' · claude-token-report';
     var root = document.getElementById('view');
     var filters = apiFilters(r);
-    var key = r.view + '|' + (r.arg || '') + '|' + JSON.stringify(filters) + '|' + JSON.stringify(r.extra);
+    updateZoomBar(r);
+    var key = r.view + '|' + (r.arg || '') + '|' + JSON.stringify(filters) + '|' + JSON.stringify(r.extra) + '|' + (r.z || '');
     if (key === S.lastKey && !render.force) return;
     render.force = false;
     S.lastKey = key;
@@ -525,7 +612,7 @@
     var seq = ++S.seq, ctrl = typeof AbortController === 'function' ? new AbortController() : null;
     S.ctrl = ctrl;
     Charts.tip.hide();
-    var ctx = { route: r, filters: filters, meta: S.meta, arg: r.arg, extra: r.extra };
+    var ctx = { route: r, filters: filters, meta: S.meta, arg: r.arg, extra: r.extra, zoom: zoomOf(r) };
     var eps = typeof view.endpoints === 'function' ? view.endpoints(ctx) : (view.endpoints || []);
     if (!eps.length) { root.textContent = ''; view.render(root, {}, ctx); S.view = r.view; return; }
 
@@ -660,7 +747,8 @@
   }
 
   window.Dash = { view: view, h: h, t: t, fmt: fmt, table: table, help: help, status: status, card: card,
-    panel: panel, stateBox: stateBox, link: link, go: go, api: api, icon: icon, toast: toast,
+    panel: panel, stateBox: stateBox, link: link, go: go, zoomDates: zoomDates, zoomCalls: zoomCalls,
+    zoomReset: zoomReset, get zoomed() { return !!(S.route && zoomOf(S.route)); }, api: api, icon: icon, toast: toast,
     i18n: I18N, get lang() { return lang; }, get meta() { return S.meta; }, get route() { return S.route; } };
   start();
 })();
