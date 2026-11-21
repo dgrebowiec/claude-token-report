@@ -1,7 +1,7 @@
 """Avoidable noise: shell commands that dump long output into the conversation, and skills
 that are listed in every conversation but never used (or named in a request and not invoked).
 
-Sizes are estimated from the text of tool results (4 characters ≈ 1 token); a result then
+Sizes are estimated from the text of tool results (≈ 2.1 characters per token); a result then
 stays in the conversation and is re-read on every following call, which the weight accounts for.
 """
 from __future__ import annotations
@@ -20,8 +20,11 @@ from .pricing import W_CACHE_READ, W_WRITE_5M, model_weight
 if TYPE_CHECKING:
     from .transcripts import Call, SessionKey, SessionMeta
 
-CHARS_PER_TOKEN = 4
-NOISY_TOKENS = 2000  # a result this long (≈ 8000 characters) counts as noise ...
+# Measured on real transcripts (context growth after one tool result / its characters):
+# Bash median 2.0 characters per token, Read 2.15 -- Polish text, code and the current
+# tokenizer give about half the classic "4 characters per token".
+CHARS_PER_TOKEN = 2.1
+NOISY_TOKENS = 2000  # a result this long (≈ 4200 characters) counts as noise ...
 TOP_FAMILIES = 8
 TOP_SKILLS = 10
 MIN_NOISY_RUNS = 2  # ... and a command kind is reported after this many such results
@@ -163,7 +166,7 @@ def iter_tool_results(calls: Iterable["Call"]) -> Iterator[ToolResult]:
             for tool_id, (name, tool_input) in call.tools.items():
                 chars = call.result_chars.get(tool_id)
                 yield ToolResult(call, tool_id, name, tool_input or {},
-                                 None if chars is None else chars // CHARS_PER_TOKEN, later)
+                                 None if chars is None else int(chars / CHARS_PER_TOKEN), later)
 
 
 def result_weight(tokens: int, model: str, later: int) -> float:
@@ -250,7 +253,7 @@ def _skill_usage(calls: Iterable["Call"], sessions: Mapping["SessionKey", "Sessi
             continue
         skills.conversations += 1
         for skill, chars in meta.skills.items():
-            skills.available[skill] = max(skills.available.get(skill, 0), chars // CHARS_PER_TOKEN)
+            skills.available[skill] = max(skills.available.get(skill, 0), int(chars / CHARS_PER_TOKEN))
         prompts = " ".join(p.text for p in meta.prompts if p.kind == "prompt")
         for skill in _session_mentions(meta.skills, prompts, tools_by_session.get(key, [])):
             if skill not in used:
@@ -266,12 +269,12 @@ def find_waste(calls: List["Call"], sessions: Mapping["SessionKey", "SessionMeta
 
 def bash_note() -> str:
     return L(
-        "Rozmiary to szacunek z długości wyników narzędzi (4 znaki ≈ 1 token); wynik zostaje w "
+        "Rozmiary to szacunek z długości wyników narzędzi (ok. 2,1 znaku ≈ 1 token); wynik zostaje w "
         "rozmowie i jest czytany ponownie przy kolejnych wywołaniach (do /compact), stąd kolumna "
         "„ważone”. „Szum” = wynik ≥ " + str(NOISY_TOKENS) + " tokenów z polecenia bez flagi "
         "ciszy, filtra w potoku ani przekierowania; nie każdy taki wynik jest zbędny — czasem "
         "potrzebujesz całości. W łańcuchu poleceń (a && b) liczone jest ostatnie.",
-        "Sizes are estimated from the length of tool results (4 characters ≈ 1 token); a result "
+        "Sizes are estimated from the length of tool results (about 2.1 characters ≈ 1 token); a result "
         "stays in the conversation and is re-read on later calls (until /compact), hence the "
         "'weighted' column. 'Noise' = a result of ≥ " + str(NOISY_TOKENS) + " tokens from a "
         "command with no quiet flag, pipe filter or redirect; not every such result is "

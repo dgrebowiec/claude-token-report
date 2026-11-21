@@ -157,7 +157,7 @@ Wiersz na narzędzie (`tools [...]`, malejąco wg kosztu wyniku):
 | `uses` | liczba użyć (każde `tool_use` w odpowiedzi modelu) |
 | `sessions` | w ilu sesjach (główna rozmowa + jej subagenci = jedna sesja) |
 | `results` | użycia ze znanym rozmiarem wyniku; brak wyniku w transkrypcie (np. przerwane) nie wlicza się do rozmiarów ani kosztu wyniku |
-| `tokens`, `median`, `max` | suma, mediana i maksimum szacowanych tokenów wyników (`znaki wyniku // 4`) |
+| `tokens`, `median`, `max` | suma, mediana i maksimum szacowanych tokenów wyników (`znaki wyniku / 2,1`) |
 | `weighted`, `share` | udział narzędzia w tokenach ważonych wywołań, które go użyły — waga wywołania dzielona po równo między jego narzędzia (ten sam podział co czynności, `call_activities()`); `share` w % wszystkich tokenów ważonych w filtrze |
 | `result_cost` | koszt wyniku (niżej) |
 | `details [{name, uses}]` | `Skill`: który skill; `Agent`/`Task`: typ subagenta (przy `--private` przez `Namer`) |

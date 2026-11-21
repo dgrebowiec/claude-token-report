@@ -591,7 +591,7 @@ Use `--private` before sharing a screenshot. Details: [docs/references/dashboard
 
 Two sections look for avoidable cost:
 
-- **BASH NOISE**: shell results of 2000 tokens or more (estimated as 4 characters per token)
+- **BASH NOISE**: shell results of 2000 tokens or more (estimated as ~2.1 characters per token, measured on real transcripts)
   from a command with no quiet flag (`-q`, `--stat`, `--oneline` ...), no filter in the pipe
   (`head`, `tail`, `grep`, `wc` ...) and no redirect to a file. A result stays in the
   conversation and is re-read on every following call, so the report also gives it a

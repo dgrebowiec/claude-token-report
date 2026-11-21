@@ -1,6 +1,6 @@
 """Tool usage: how often each tool ran, how large its results were and what they cost.
 
-A result's size is estimated from its text (`CHARS_PER_TOKEN` characters ≈ 1 token). The
+A result's size is estimated from its text (`CHARS_PER_TOKEN` ≈ 2.1 characters per token, measured). The
 "result cost" counts that the result stays in the conversation: it is written to the cache once
 and read again on every later call of the same conversation file (the same method as the shell
 noise in waste.py). The "weighted" column is the tool's share of the weighted tokens of the calls

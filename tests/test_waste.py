@@ -8,10 +8,10 @@ import unittest
 from token_report import i18n
 from token_report.classify import command_family, limits_output
 from token_report.transcripts import Call, Prompt, SessionMeta, load
-from token_report.waste import NOISY_TOKENS, find_waste
+from token_report.waste import CHARS_PER_TOKEN, NOISY_TOKENS, find_waste
 
 T0 = datetime.datetime(2026, 9, 1, 10, 0, tzinfo=datetime.timezone.utc)
-BIG = NOISY_TOKENS * 4 + 400  # characters of a noisy result
+BIG = int(NOISY_TOKENS * CHARS_PER_TOKEN) + 400  # characters of a noisy result
 
 
 def _call(n, tools, results, session="s1"):
@@ -53,14 +53,14 @@ class BashNoiseTest(unittest.TestCase):
         self.assertEqual([f.name for f in w.families], ["git diff"])
         self.assertEqual(w.families[0].unlimited, 3)
         self.assertEqual(w.families[0].runs, 4)  # the limited one counts as a run
-        self.assertEqual(w.noisy_tokens, 3 * (BIG // 4))
+        self.assertEqual(w.noisy_tokens, 3 * (int(BIG / CHARS_PER_TOKEN)))
         # the first result is re-read by the calls after it, the last one by none
-        self.assertGreater(w.families[0].weighted, 3 * (BIG // 4) * 1.25)
+        self.assertGreater(w.families[0].weighted, 3 * (int(BIG / CHARS_PER_TOKEN)) * 1.25)
 
     def test_a_kind_seen_once_is_not_reported(self):
         w = find_waste([_call(0, [("Bash", {"command": "cat big.txt"})], [BIG])], {})
         self.assertEqual(w.families, [])
-        self.assertEqual(w.noisy_tokens, BIG // 4)
+        self.assertEqual(w.noisy_tokens, int(BIG / CHARS_PER_TOKEN))
 
 
 class SkillsTest(unittest.TestCase):
@@ -80,7 +80,7 @@ class SkillsTest(unittest.TestCase):
         self.assertEqual(dict(sk.used), {"plan-tracker": 1})
         self.assertEqual([r.name for r in sk.unused()][:2], ["pdf", "run"])  # named ones first
         self.assertEqual(dict(sk.named), {"pdf": 1, "run": 1})  # "docx" is a plain word
-        self.assertEqual(sk.unused_tokens(), (200 + 200 + 80) // 4)
+        self.assertEqual(sk.unused_tokens(), int(200 / CHARS_PER_TOKEN) * 2 + int(80 / CHARS_PER_TOKEN))
 
     def test_slash_command_counts_as_use(self):
         w = find_waste([_call(0, [], [])], self._sessions(["/plan-tracker next step"]))

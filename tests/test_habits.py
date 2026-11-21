@@ -9,6 +9,7 @@ from token_report.habits import (AREA_KEYS, BAD, DO_FIRST, GOOD, NA, NEEDS_HOTSP
                                  habit_score, habits, habits_json)
 from token_report.hotspots import InstructionFile, Item, ProjectHotspots
 from token_report.naming import Namer
+from token_report.waste import CHARS_PER_TOKEN
 from token_report.stats import CAUSE_EXPIRED, CAUSE_MODEL, FEW_CALLS, RebuildEvent, Stats, aggregate
 from token_report.tips import tips
 from token_report.transcripts import Call, SessionMeta
@@ -26,7 +27,7 @@ def make_call(i, model="claude-opus-5", tools=(), sub=False, session="s1", resul
     call = Call(T0 + datetime.timedelta(minutes=i), model, (PROJ, session), (PROJ, session, agent),
                 agent, sub, usage=dict(USAGE), tools=tool_map)
     if result_tokens is not None:
-        call.result_chars = {tid: result_tokens * 4 for tid in tool_map}
+        call.result_chars = {tid: round(result_tokens * CHARS_PER_TOKEN) for tid in tool_map}
     call._finish()
     return call
 

@@ -8,7 +8,7 @@ from token_report.naming import Namer
 from token_report.pricing import W_CACHE_READ, W_WRITE_5M, model_weight
 from token_report.tools_usage import describe_input, tool_key, tool_usage, top_results
 from token_report.transcripts import load
-from token_report.waste import Waste, _bash_noise
+from token_report.waste import CHARS_PER_TOKEN, Waste, _bash_noise
 
 PROJECT = "-home-user-toolproj"
 SESSION = "33333333-aaaa-bbbb-cccc-000000000000"
@@ -18,9 +18,9 @@ SECRET_PATH = CWD + "/secret_plan.md"
 SECRET_CMD = "cat /home/user/toolproj/passwords.txt"
 
 
-def _result(minutes, tool_id, chars):
+def _result(minutes, tool_id, chars):  # chars: size as 4 chars/token, scaled to the estimate
     return _user(minutes, [{"type": "tool_result", "tool_use_id": tool_id,
-                            "content": [{"type": "text", "text": "x" * chars}]}], cwd=CWD)
+                            "content": [{"type": "text", "text": "x" * round(chars * CHARS_PER_TOKEN / 4)}]}], cwd=CWD)
 
 
 def make_tool_transcripts(root):
