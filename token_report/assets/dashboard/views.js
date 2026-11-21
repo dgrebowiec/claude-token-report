@@ -906,9 +906,18 @@
     s_req: 'Prośby', s_req_sub: '{n} powiadomień', s_cmp: 'Kompaktowania', s_rb: 'Przebudowy cache',
     s_rb_sub: 'nadmiar {v} · {p}', s_rb_none: 'cache działał bez przerw', s_sub: 'Subagenci',
     s_sub_sub: '{p} zużycia', s_dur: 'Czas trwania',
-    s_tl: 'Oś czasu sesji', s_tl_hint: 'Oś pozioma to kolejne wywołania modelu (nie równy czas: przerwy są ściśnięte do pionowej kreski z jej długością). Górny wykres: ile tekstu model czytał przy każdym wywołaniu. Niebieska linia to Twoja rozmowa; rośnie powoli przez całą sesję. Pomarańczowe kropki to subagenci: każdy „ząbek” od dołu do góry to jeden subagent, który startuje z małym kontekstem i rośnie, aż skończy pracę. Dolny wykres: koszt każdego wywołania w tokenach ważonych. Czerwone to przebudowy cache (zwykle po przerwie dłuższej niż TTL). Trójkąty między wykresami to Twoje prośby.',
-    s_l_ctx: 'Twoja rozmowa', s_l_sub: 'subagent', s_l_w: 'koszt wywołania (kolor = rodzaj tokenów)', s_l_rb: 'przebudowa cache', s_t_top: 'Kontekst: ile model czyta w wywołaniu', s_t_bot: 'Koszt wywołania (tokeny ważone)', s_thr: 'długa rozmowa',
-    s_l_pr: 'prośba', s_l_cmp: 'kompaktowanie', s_l_gap: 'przerwa ≥ 5 min',
+    s_tl: 'Oś czasu sesji', s_tl_hint: 'Oś pozioma to kolejne wywołania modelu, a nie równy czas: przerwy są ściśnięte do pionowej kreski z podpisem długości. Górny wykres pokazuje, ile tekstu model czyta przy każdym wywołaniu, dolny — ile to wywołanie kosztowało. Co znaczy każdy znacznik, opisuje legenda pod wykresem. Przeciągnij myszą po wykresie, żeby powiększyć fragment; dwuklik albo „Pokaż cały zakres” wraca do całej sesji.',
+    s_t_top: 'Kontekst: ile model czyta w wywołaniu', s_t_bot: 'Koszt wywołania (tokeny ważone)', s_thr: 'długa rozmowa',
+    s_l_ctx: 'Twoja rozmowa', s_n_ctx: 'niebieska linia u góry: ile model czyta w głównej rozmowie. Rośnie z każdą wymianą, spada po kompaktowaniu.',
+    s_l_sub: 'subagent', s_n_sub: 'pomarańczowe kropki u góry: każdy „ząbek” to osobny subagent, który startuje z małym kontekstem i rośnie, aż skończy pracę.',
+    s_l_thr: 'długa rozmowa', s_n_thr: 'żółta kreska przerywana: powyżej niej każde wywołanie czyta dużo, więc to dobry moment na /compact albo nową sesję.',
+    s_l_w: 'koszt wywołania', s_n_w: 'słupek na dolnym wykresie. Kolory to rodzaje tokenów (szczegóły po najechaniu):',
+    s_n_w1: 'słupek na dolnym wykresie. Przy tak wielu wywołaniach jeden kolor: niebieski to Twoja rozmowa, pomarańczowy to subagent. Powiększ fragment, żeby zobaczyć rodzaje tokenów.',
+    s_l_rb: 'przebudowa cache', s_n_rb: 'czerwona kropka u góry i czerwony słupek ze strzałką na dole: cache wygasł (zwykle po przerwie dłuższej niż TTL) i cały kontekst został zapisany od nowa. To drogie wywołanie.',
+    s_l_pr: 'prośba (pełny trójkąt)', s_n_pr: 'wiadomość wpisana przez Ciebie; od niej zaczyna się kolejna porcja pracy modelu.',
+    s_l_nt: 'powiadomienie (pusty trójkąt)', s_n_nt: 'bez Twojej wiadomości: zadanie w tle (subagent albo polecenie w tle) skończyło się i samo uruchomiło model.',
+    s_l_cmp: 'kompaktowanie', s_n_cmp: 'fioletowa kreska z kwadratem: rozmowa została streszczona (/compact albo automatycznie), więc kontekst spada.',
+    s_l_gap: 'przerwa', s_n_gap: 'szara kreska przerywana: co najmniej 5 min bez wywołań. Podpis to długość przerwy; pogrubiony, gdy przerwa trwała ponad godzinę.',
     s_tt_ctx: 'kontekst', s_tt_w: 'ważone', s_tt_sub: 'subagent', s_tt_rb: 'przebudowa cache', s_tt_rb_v: '{c}, przerwa {g} min, nadmiar {w}',
     s_tt_tool: 'narzędzie', s_tt_effort: 'effort',
     s_top: 'Najdroższe wywołania', s_top_hint: 'Dziesięć wywołań, które kosztowały najwięcej tokenów ważonych.',
@@ -937,9 +946,18 @@
     s_req: 'Prompts', s_req_sub: '{n} notifications', s_cmp: 'Compactions', s_rb: 'Cache rewrites',
     s_rb_sub: 'extra {v} · {p}', s_rb_none: 'the cache never expired', s_sub: 'Subagents',
     s_sub_sub: '{p} of usage', s_dur: 'Duration',
-    s_tl: 'Session timeline', s_tl_hint: 'The horizontal axis is the model calls in order (not even time: pauses are squeezed into a vertical line with their length). Top chart: how much text the model read on each call. The blue line is your conversation; it grows slowly through the session. Orange dots are subagents: each “tooth” rising from the bottom is one subagent, which starts with a small context and grows until it finishes. Bottom chart: the cost of each call in weighted tokens. Red marks cache rewrites (usually after a pause longer than the TTL). Triangles between the charts are your prompts.',
-    s_l_ctx: 'your conversation', s_l_sub: 'subagent', s_l_w: 'call cost (colour = token type)', s_l_rb: 'cache rewrite', s_t_top: 'Context: what the model reads per call', s_t_bot: 'Call cost (weighted tokens)', s_thr: 'long conversation',
-    s_l_pr: 'prompt', s_l_cmp: 'compaction', s_l_gap: 'pause ≥ 5 min',
+    s_tl: 'Session timeline', s_tl_hint: 'The horizontal axis is the model calls in order, not even time: pauses are squeezed into a vertical line labelled with their length. The top chart shows how much text the model reads on each call, the bottom one what that call cost. The legend under the chart explains every mark. Drag across the chart with the mouse to zoom into a part; a double-click or “Show the whole range” goes back to the whole session.',
+    s_t_top: 'Context: what the model reads per call', s_t_bot: 'Call cost (weighted tokens)', s_thr: 'long conversation',
+    s_l_ctx: 'your conversation', s_n_ctx: 'blue line at the top: how much the model reads in the main conversation. It grows with every exchange and drops after a compaction.',
+    s_l_sub: 'subagent', s_n_sub: 'orange dots at the top: each “tooth” is a separate subagent, which starts with a small context and grows until it finishes.',
+    s_l_thr: 'long conversation', s_n_thr: 'yellow dashed line: above it every call reads a lot, so it is a good moment for /compact or a new session.',
+    s_l_w: 'call cost', s_n_w: 'a bar on the bottom chart. The colours are the token types (hover for details):',
+    s_n_w1: 'a bar on the bottom chart. With this many calls it has one colour: blue is your conversation, orange a subagent. Zoom into a part to see the token types.',
+    s_l_rb: 'cache rewrite', s_n_rb: 'red dot at the top and red bar with an arrow at the bottom: the cache expired (usually after a pause longer than the TTL) and the whole context was written again. An expensive call.',
+    s_l_pr: 'prompt (filled triangle)', s_n_pr: 'a message you typed; the next stretch of the model’s work starts from it.',
+    s_l_nt: 'notification (hollow triangle)', s_n_nt: 'no message from you: a background job (a subagent or a background command) finished and woke the model by itself.',
+    s_l_cmp: 'compaction', s_n_cmp: 'purple line with a square: the conversation was summarised (/compact or automatically), so the context drops.',
+    s_l_gap: 'pause', s_n_gap: 'grey dashed line: at least 5 min without calls. The label is the pause length; bold when it lasted over an hour.',
     s_tt_ctx: 'context', s_tt_w: 'weighted', s_tt_sub: 'subagent', s_tt_rb: 'cache rewrite', s_tt_rb_v: '{c}, pause {g} min, extra {w}',
     s_tt_tool: 'tool', s_tt_effort: 'effort',
     s_top: 'Costliest calls', s_top_hint: 'The ten calls that cost the most weighted tokens.',
@@ -1120,31 +1138,36 @@
       var at = callAt(times, c.time);
       if (at >= 0 && !c.sub) marks.push({ i: at, kind: 'compact' });
     });
-    var stack = n <= 600;
     var d = {
       n: n,
       context: tl.map(function (c) { return c.sub ? null : c.context; }),
       subContext: tl.map(function (c) { return c.sub ? c.context : null; }),
       weighted: tl.map(function (c) { return c.weighted; }),
-      parts: stack ? tl.map(function (c) {
+      parts: tl.map(function (c) {
         return ['cache_read', 'input', 'cache_write_5m', 'cache_write_1h', 'output'].map(function (k) {
           return { v: c.by_type[k] || 0, color: TYPE_COLORS[k] };
         });
-      }) : null,
+      }),
       barColor: tl.map(function (c) { return c.sub ? 'var(--s4)' : 'var(--s1)'; }),
       rebuild: tl.map(function (c) { return !!c.rebuild; }),
       gaps: gaps, marks: marks
     };
     var el = box();
-    var legend = [
-      { label: t('s_l_ctx'), color: 'var(--s1)' },
-      { label: t('s_l_sub'), color: 'var(--s4)' },
-    ].concat(stack ? [{ label: t('s_l_w'), color: 'var(--s2)' }] : []).concat([
-      { label: t('s_l_rb'), color: 'var(--bad)' },
-      { label: t('s_l_pr'), color: 'var(--acc)' },
-      { label: t('s_l_cmp'), color: 'var(--s5)' },
-      { label: t('s_l_gap'), color: 'var(--line2)' }
-    ]);
+    var keys = ['cache_read', 'input', 'cache_write_5m', 'cache_write_1h', 'output'].map(function (k) {
+      return { color: TYPE_COLORS[k], label: t('t_' + k) };
+    });
+    var legend = function (shown) { return [  // shown: calls on screen (fewer when zoomed in)
+      { shape: 'line', color: 'var(--s1)', label: t('s_l_ctx'), note: t('s_n_ctx') },
+      { shape: 'dots', color: 'var(--s4)', label: t('s_l_sub'), note: t('s_n_sub') },
+      { shape: 'thr', color: 'var(--warn)', label: t('s_l_thr'), note: t('s_n_thr') },
+      shown <= 600 ? { shape: 'bar', color: 'var(--s2)', label: t('s_l_w'), note: t('s_n_w'), keys: keys }
+        : { shape: 'bar', color: 'var(--s1)', label: t('s_l_w'), note: t('s_n_w1') },
+      { shape: 'rb', color: 'var(--bad)', label: t('s_l_rb'), note: t('s_n_rb') },
+      { shape: 'tri', color: 'var(--acc)', label: t('s_l_pr'), note: t('s_n_pr') },
+      { shape: 'tri-o', color: 'var(--acc)', label: t('s_l_nt'), note: t('s_n_nt') },
+      { shape: 'compact', color: 'var(--s5)', label: t('s_l_cmp'), note: t('s_n_cmp') },
+      { shape: 'gap', color: 'var(--faint)', label: t('s_l_gap'), note: t('s_n_gap') }
+    ]; };
     var p = sect(t('s_tl'), { hint: t('s_tl_hint') }, [el]);
     p.classList.add('tl-panel');
     Charts.timeline(el, d, {

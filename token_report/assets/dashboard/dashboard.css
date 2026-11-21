@@ -388,6 +388,20 @@ border-radius:6px;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere}
 .legend button[aria-pressed="false"]{opacity:.45;text-decoration:line-through}
 .legend i{width:10px;height:10px;border-radius:3px;flex:none}
 .legend b{font-weight:600;color:var(--fg);font-variant-numeric:tabular-nums}
+.chart .legend svg.sw,.legend svg.sw{width:22px;height:14px;flex:none;overflow:visible;display:block}
+.legend.rich span{min-width:0}
+.legend.rich{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr));gap:4px 14px;line-height:1.35}
+.legend.rich button{align-items:flex-start}
+.legend.rich .sw{margin-top:1px}
+.legend .lg-key{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.legend .lg-key i{width:9px;height:9px;border-radius:2px}
+.chart .brush{fill:var(--acc);opacity:.16;stroke:var(--acc);stroke-width:1;pointer-events:none}
+.zoom-bar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 10px;
+margin-bottom:6px;font-size:12.5px;color:var(--mut)}
+.zoom-bar button{all:unset;cursor:pointer;padding:3px 9px;border-radius:6px;border:1px solid var(--line2);
+color:var(--fg);font-weight:600}
+.zoom-bar button:hover{background:var(--sel)}
+.zoom-bar button:focus-visible{outline:2px solid var(--acc)}
 .hbars{display:flex;flex-direction:column;gap:7px}
 .hb{display:grid;grid-template-columns:minmax(90px,34%) 1fr auto;align-items:center;gap:10px;
 font-size:13px;border-radius:7px;padding:2px 4px;margin:0 -4px}

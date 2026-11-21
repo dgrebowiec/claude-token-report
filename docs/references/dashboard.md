@@ -300,7 +300,9 @@ przebudowy cache z nadmiarem, prośby i powiadomienia, kompaktowania, subagenci 
 przerywana linia progu `LONG_CONTEXT`; pośrodku rząd znaczników próśb (trójkąty, puste = powiadomienia)
 i kompaktowań (kwadraty + pionowa linia); u dołu słupki tokenów ważonych (do 600 wywołań skumulowane wg rodzaju
 tokenów, powyżej jednym kolorem: główna / subagent), przebudowy na czerwono z trójkątem; pionowe kreski to
-przerwy ≥ 5 min (podpis czasu, mocniejsze > 60 min); tooltip: numer, czas, model, kontekst, tokeny wg rodzaju,
+przerwy ≥ 5 min (podpis czasu, mocniejsze > 60 min); legenda pod wykresem opisuje każdy znacznik zdaniem
+(co oznacza i gdzie go szukać, np. pełny trójkąt = Twoja wiadomość, pusty = powiadomienie: zadanie w tle
+skończyło się i samo uruchomiło model); wykres można powiększać przeciągnięciem (sekcja „Strona”); tooltip: numer, czas, model, kontekst, tokeny wg rodzaju,
 narzędzia z rozmiarem wyniku, przebudowa (przyczyna, przerwa, nadmiar). Dalej: „Wnioski dla tej sesji” (oceniane
 obszary: status, metryka, koszt, werdykt, pierwsze działanie; link do Nawyków), najdroższe wywołania (10),
 narzędzia sesji (ranking) i największe wyniki, modele, „O sesji” (effort, ultracode, fast, skille),
@@ -471,6 +473,16 @@ wartości, `opts.empty` to tekst przy braku danych):
 | `Charts.bars(el, [{label, value, color?, sub?}], opts)` | poziomy ranking (wiersze HTML), `opts.onClick(item)` — klik / Enter, `opts.limit`, `opts.tip(item)` |
 | `Charts.donut(el, [{label, value, color?}], opts)` | donut z legendą i %, `opts.total` (np. 100 — reszta pierścienia pusta), `opts.center {value, label}`, `opts.size` |
 | `Charts.spark(el, values, opts)` | sparkline; z `opts.labels` tooltip punktu |
+| `Charts.timeline(el, d, opts)` | oś czasu sesji (widok sesji); `opts.legend` — lista pozycji albo funkcja `(widoczne wywołania) → lista` |
+| pozycja legendy `{label, color, shape?, note?, keys?}` | `shape` rysuje znacznik jak na wykresie (`line`, `dots`, `dot`, `tri`, `tri-o`, `compact`, `gap`, `thr`, `rb`, domyślnie kwadrat); z `note` legenda jest siatką opisów („etykieta — wyjaśnienie”), `keys [{color, label}]` dopisuje kolorowe klucze |
+
+**Powiększanie** (`stacked`, `line`, `timeline`): przeciągnięcie myszą po wykresie zaznacza fragment
+i pokazuje tylko te kolumny (`el._zoom = [od, do)`, przy przerysowaniu przy zmianie szerokości zostaje).
+Nad wykresem pojawia się pasek „Powiększenie: <od> – <do>” z przyciskiem „Pokaż cały zakres”; to samo
+robi dwuklik. Każde nowe wywołanie funkcji wykresu (zmiana filtrów, dat) zaczyna bez powiększenia, więc
+„cały zakres” to zawsze wybrany w filtrach okres. Dotyk nie powiększa (palec przewija stronę); przeciągnięcie
+nie wywołuje `opts.onClick`. Oś czasu po powiększeniu do ≤ 600 wywołań pokazuje słupki wg rodzaju tokenów
+i legenda się do tego dostosowuje.
 
 `Charts.tip.show(x, y, treść)` / `hide()` to wspólny tooltip (tekst albo `{title, rows: [{color, label,
 value}], foot: [etykieta, wartość]}`; zawartość zawsze przez `textContent`).

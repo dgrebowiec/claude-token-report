@@ -117,14 +117,51 @@
     div('chart-empty', el, opts.empty || '—');
   }
 
+  /* a legend swatch drawn like the mark on the chart: line, dots, dot, tri, tri-o, compact, gap, thr, rb */
+  function swatch(shape, c) {
+    var s = svg('svg', { viewBox: '0 0 22 14', width: 22, height: 14, 'class': 'sw', 'aria-hidden': 'true' });
+    var st = function (w, dash) { return 'fill:none;stroke:' + c + ';stroke-width:' + w + (dash ? ';stroke-dasharray:' + dash : ''); };
+    if (shape === 'line') svg('path', { d: 'M1,11L8,8L14,7L21,3', style: st(2.2) }, s);
+    else if (shape === 'dots') [[3, 12], [8, 9], [13, 6], [18, 3]].forEach(function (p) {
+      svg('circle', { cx: p[0], cy: p[1], r: 1.8, style: 'fill:' + c }, s);
+    });
+    else if (shape === 'dot') svg('circle', { cx: 11, cy: 7, r: 4, style: 'fill:' + c }, s);
+    else if (shape === 'tri' || shape === 'tri-o') svg('path', { d: 'M6,3L16,3L11,12Z',
+      style: shape === 'tri' ? 'fill:' + c : st(1.3) }, s);
+    else if (shape === 'compact') {
+      svg('line', { x1: 11, x2: 11, y1: 0, y2: 14, style: st(1.5) }, s);
+      svg('rect', { x: 7, y: 3, width: 8, height: 8, rx: 1.5, style: 'fill:' + c }, s);
+    }
+    else if (shape === 'gap') svg('line', { x1: 11, x2: 11, y1: 0, y2: 14, style: st(1.5, '2 2') }, s);
+    else if (shape === 'thr') svg('line', { x1: 0, x2: 22, y1: 7, y2: 7, style: st(1.5, '4 3') }, s);
+    else if (shape === 'rb') {
+      svg('rect', { x: 9, y: 6, width: 4, height: 8, style: 'fill:' + c }, s);
+      svg('path', { d: 'M7,0L15,0L11,4.5Z', style: 'fill:' + c }, s);
+    }
+    else svg('rect', { x: 6, y: 2, width: 10, height: 10, rx: 3, style: 'fill:' + c }, s);
+    return s;
+  }
+
   function legend(parent, items, hidden, redraw) {
-    var lg = div('legend', parent);
+    var lg = div('legend' + (items.some(function (it) { return it.note; }) ? ' rich' : ''), parent);
     items.forEach(function (it, i) {
       var b = document.createElement('button');
       b.type = 'button';
       b.setAttribute('aria-pressed', hidden && hidden[i] ? 'false' : 'true');
-      var sw = document.createElement('i'); sw.style.background = it.color; b.appendChild(sw);
-      b.appendChild(document.createTextNode(it.label));
+      if (it.shape) b.appendChild(swatch(it.shape, it.color));
+      else { var sw = document.createElement('i'); sw.style.background = it.color; b.appendChild(sw); }
+      if (it.note) {
+        var tx = document.createElement('span');
+        var strong = document.createElement('b'); strong.textContent = it.label; tx.appendChild(strong);
+        tx.appendChild(document.createTextNode(' — ' + it.note));
+        (it.keys || []).forEach(function (kk) { // inline colour keys, e.g. the token types of a bar
+          var ks = document.createElement('span'); ks.className = 'lg-key';
+          var ki = document.createElement('i'); ki.style.background = kk.color; ks.appendChild(ki);
+          ks.appendChild(document.createTextNode(kk.label));
+          tx.appendChild(document.createTextNode(' ')); tx.appendChild(ks);
+        });
+        b.appendChild(tx);
+      } else b.appendChild(document.createTextNode(it.label));
       if (it.value != null) { var v = document.createElement('b'); v.textContent = it.value; b.appendChild(v); }
       if (redraw) b.addEventListener('click', function () {
         hidden[i] = !hidden[i];
@@ -146,7 +183,85 @@
     hit.addEventListener('pointermove', function (ev) { onIndex(idx(ev), ev); });
     hit.addEventListener('pointerdown', function (ev) { onIndex(idx(ev), ev); });
     hit.addEventListener('pointerleave', function () { chart.classList.remove('hovering'); onLeave(); tip.hide(); });
-    if (onClick) { hit.style.cursor = 'pointer'; hit.addEventListener('click', function (ev) { onClick(idx(ev)); }); }
+    if (onClick) {
+      hit.style.cursor = 'pointer';
+      hit.addEventListener('click', function (ev) {
+        if (Date.now() - (chart._dragAt || 0) < 400) return; // the end of a zoom drag, not a click
+        onClick(idx(ev));
+      });
+    }
+  }
+
+  // ------------------------------------------------------------------ zoom by dragging
+
+  function pl() { return document.documentElement.lang === 'pl'; }
+
+  /* el._zoom = [from, to) column range shown, null = everything. A new chart call starts unzoomed,
+     so a change of the filters (date range) always shows the whole range again */
+  function zoomRange(el, N) {
+    var z = el._zoom;
+    if (!z || z[0] < 0 || z[1] > N || z[1] - z[0] < 2) { el._zoom = null; return [0, N]; }
+    return z;
+  }
+
+  function shiftMarker(m, off, n) {
+    if (!m || m.index == null || m.index - off < 0 || m.index - off > n) return null;
+    return { index: m.index - off, label: m.label };
+  }
+
+  function span(title, a, b) {
+    var ta = String(title(a)), tb = String(title(b));
+    return ta === tb ? ta : ta + ' – ' + tb;
+  }
+
+  /* drag across the plot to zoom into those columns; double-click or the button shows all again.
+     rangeText(a, b): words for the shown range (absolute indexes) */
+  function brush(el, root, hit, N, off, n, x0, x1, yTop, yb, rangeText) {
+    if (el._zoom) {
+      var bar = document.createElement('div'); bar.className = 'zoom-bar';
+      var lbl = document.createElement('span');
+      lbl.textContent = (pl() ? 'Powiększenie: ' : 'Zoomed: ') + rangeText(off, off + n - 1);
+      var btn = document.createElement('button'); btn.type = 'button';
+      btn.textContent = pl() ? '↺ Pokaż cały zakres' : '↺ Show the whole range';
+      btn.addEventListener('click', function () { el._zoom = null; el._draw(); });
+      bar.appendChild(lbl); bar.appendChild(btn);
+      el.insertBefore(bar, el.firstChild);
+    }
+    if (n < 3) return;
+    if (!hit.style.cursor) hit.style.cursor = 'crosshair';
+    var sel = null, start = -1, sx = 0;
+    function pos(ev) {
+      var r = hit.getBoundingClientRect();
+      return Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width));
+    }
+    function stop() { start = -1; if (sel) { sel.remove(); sel = null; } }
+    hit.addEventListener('pointerdown', function (ev) {
+      if (ev.button !== 0 || ev.pointerType === 'touch') return; // a finger scrolls the page
+      start = pos(ev); sx = ev.clientX;
+      try { hit.setPointerCapture(ev.pointerId); } catch (e) { /* not supported: drag within the plot */ }
+    });
+    hit.addEventListener('pointermove', function (ev) {
+      if (start < 0 || (!sel && Math.abs(ev.clientX - sx) < 5)) return;
+      var p = pos(ev), a = Math.min(start, p), b = Math.max(start, p);
+      if (!sel) sel = svg('rect', { y: yTop, height: yb - yTop, 'class': 'brush' }, root);
+      sel.setAttribute('x', x0 + a * (x1 - x0));
+      sel.setAttribute('width', Math.max(1, (b - a) * (x1 - x0)));
+      tip.hide();
+    });
+    hit.addEventListener('pointerup', function (ev) {
+      if (start < 0) return;
+      var p = pos(ev), a = Math.min(start, p), b = Math.max(start, p), dragged = !!sel;
+      stop();
+      if (!dragged) return;
+      el._dragAt = Date.now();
+      var ia = Math.max(0, Math.floor(a * n)), ib = Math.min(n, Math.ceil(b * n));
+      if (ib - ia < 2) return;
+      el._zoom = [off + ia, off + ib];
+      tip.hide();
+      el._draw();
+    });
+    hit.addEventListener('pointercancel', stop);
+    hit.addEventListener('dblclick', function () { if (el._zoom) { el._zoom = null; tip.hide(); el._draw(); } });
   }
 
   function axisY(g, yt, y, x0, x1, fmt) {
@@ -182,24 +297,29 @@
   function stacked(el, data, opts) {
     opts = opts || {};
     var fmt = opts.fmt || fmtTok, labels = data.labels || [], series = data.series || [];
-    var n = labels.length;
+    var N = labels.length;
     var hidden = series.map(function () { return false; });
     var colors = series.map(function (s, i) { return s.color || color(i); });
-    var label = opts.label || function (i) { return labels[i]; };
-    var title = opts.title || function (i) { return labels[i]; };
+    var labelAll = opts.label || function (i) { return labels[i]; };
+    var titleAll = opts.title || function (i) { return labels[i]; };
     el.classList.add('chart');
+    el._zoom = null;
     var totalAll = 0;
     series.forEach(function (s) { (s.values || []).forEach(function (v) { totalAll += +v || 0; }); });
-    if (!n || !totalAll) return empty(el, opts);
+    if (!N || !totalAll) return empty(el, opts);
 
     function draw() {
       el.textContent = '';
+      var zr = zoomRange(el, N), off = zr[0], n = zr[1] - zr[0];
+      var vals = series.map(function (s) { return s.values.slice(off, off + n); });
+      var label = function (i) { return labelAll(i + off); }, title = function (i) { return titleAll(i + off); };
       var W = Math.max(280, el.clientWidth || 600), H = opts.height || 240;
-      var sums = labels.map(function (_, i) {
-        return series.reduce(function (a, s, k) { return a + (hidden[k] ? 0 : (+s.values[i] || 0)); }, 0);
+      var sums = vals[0].map(function (_, i) {
+        return vals.reduce(function (a, vs, k) { return a + (hidden[k] ? 0 : (+vs[i] || 0)); }, 0);
       });
       var yt = ticks(Math.max.apply(null, sums) || 1, H < 180 ? 3 : 4);
-      var ln = opts.line && !lineHidden ? opts.line : null, lfmt = (opts.line && opts.line.fmt) || fmtTok;
+      var ln = opts.line && !lineHidden ? { name: opts.line.name, values: opts.line.values.slice(off, off + n) } : null;
+      var lfmt = (opts.line && opts.line.fmt) || fmtTok;
       var lmax = 0;
       if (ln) ln.values.forEach(function (v) { if (v != null && v > lmax) lmax = v; });
       var lt = ln ? ticks(lmax || 1, yt.length - 1) : null;
@@ -226,9 +346,9 @@
       var cols = [];
       for (var i = 0; i < n; i++) {
         var col = svg('g', { 'class': 'col' }, g), acc = 0, lastK = -1;
-        series.forEach(function (s, k) { if (!hidden[k] && +s.values[i] > 0) lastK = k; });
+        series.forEach(function (s, k) { if (!hidden[k] && +vals[k][i] > 0) lastK = k; });
         series.forEach(function (s, k) {
-          var v = hidden[k] ? 0 : (+s.values[i] || 0);
+          var v = hidden[k] ? 0 : (+vals[k][i] || 0);
           if (v <= 0) return;
           var yA = y(acc + v), h = y(acc) - yA, bx = x(i) + (band - bw) / 2;
           if (k === lastK && h > 2) {
@@ -257,7 +377,8 @@
           if (v != null) svg('circle', { cx: x(i) + band / 2, cy: ly(v), r: 2.6, style: 'fill:' + lcolor }, g);
         });
       }
-      marker(g, opts.marker, opts.marker ? x(opts.marker.index) : 0, yTop, yb);
+      var mk = shiftMarker(opts.marker, off, n);
+      marker(g, mk, mk ? x(mk.index) : 0, yTop, yb);
       var hit = svg('rect', { x: x0, y: yTop, width: x1 - x0, height: yb - yTop, 'class': 'hit' }, root);
       var hot = -1;
       columns(el, hit, n, function (i, ev) {
@@ -265,17 +386,18 @@
         el.classList.add('hovering');
         var rows = [];
         series.forEach(function (s, k) {
-          if (!hidden[k]) rows.push({ color: colors[k], label: s.name, value: fmt(+s.values[i] || 0) });
+          if (!hidden[k]) rows.push({ color: colors[k], label: s.name, value: fmt(+vals[k][i] || 0) });
         });
         rows.reverse();
         if (ln) rows.push({ color: lcolor, label: ln.name, value: ln.values[i] == null ? '—' : lfmt(ln.values[i]) });
         tip.show(ev.clientX, hit.getBoundingClientRect().top, { title: title(i), rows: rows,
           foot: opts.totalLabel === false ? null : [opts.totalLabel || 'Σ', fmt(sums[i])] });
       }, function () { if (hot >= 0) cols[hot].classList.remove('hot'); hot = -1; },
-      opts.onClick || null);
+      opts.onClick ? function (i) { opts.onClick(i + off); } : null);
+      brush(el, root, hit, N, off, n, x0, x1, yTop, yb, function (a, b) { return span(labelAll, a, b); });
       if (opts.legend !== false && (series.length > 1 || opts.line)) {
         var items = series.map(function (s, k) {
-          var t = s.values.reduce(function (a, v) { return a + (+v || 0); }, 0);
+          var t = vals[k].reduce(function (a, v) { return a + (+v || 0); }, 0);
           return { label: s.name, color: colors[k], value: opts.legendTotals === false ? null : fmt(t) };
         });
         var flags = hidden.slice();
@@ -296,18 +418,22 @@
 
   function line(el, data, opts) {
     opts = opts || {};
-    var fmt = opts.fmt || fmtTok, labels = data.labels || [], series = data.series || [];
-    var n = labels.length;
-    var hidden = series.map(function () { return false; });
-    var colors = series.map(function (s, i) { return s.color || color(i); });
-    var label = opts.label || function (i) { return labels[i]; };
-    var title = opts.title || function (i) { return labels[i]; };
+    var fmt = opts.fmt || fmtTok, labels = data.labels || [], seriesAll = data.series || [];
+    var N = labels.length;
+    var hidden = seriesAll.map(function () { return false; });
+    var colors = seriesAll.map(function (s, i) { return s.color || color(i); });
+    var labelAll = opts.label || function (i) { return labels[i]; };
+    var titleAll = opts.title || function (i) { return labels[i]; };
     el.classList.add('chart');
-    var any = series.some(function (s) { return s.values.some(function (v) { return v != null; }); });
-    if (!n || !any) return empty(el, opts);
+    el._zoom = null;
+    var any = seriesAll.some(function (s) { return s.values.some(function (v) { return v != null; }); });
+    if (!N || !any) return empty(el, opts);
 
     function draw() {
       el.textContent = '';
+      var zr = zoomRange(el, N), off = zr[0], n = zr[1] - zr[0];
+      var series = seriesAll.map(function (s) { return { name: s.name, values: s.values.slice(off, off + n) }; });
+      var label = function (i) { return labelAll(i + off); }, title = function (i) { return titleAll(i + off); };
       var W = Math.max(280, el.clientWidth || 600), H = opts.height || 220;
       var max = 0;
       series.forEach(function (s, k) {
@@ -346,7 +472,8 @@
           if (v != null) svg('circle', { cx: cx(i), cy: y(v), r: 2.6, style: 'fill:' + colors[k] }, g);
         });
       });
-      marker(g, opts.marker, opts.marker ? x0 + opts.marker.index * band : 0, yTop, yb);
+      var mk = shiftMarker(opts.marker, off, n);
+      marker(g, mk, mk ? x0 + mk.index * band : 0, yTop, yb);
       var guide = svg('line', { y1: yTop, y2: yb, 'class': 'guide', visibility: 'hidden' }, g);
       var dots = svg('g', {}, g);
       var hit = svg('rect', { x: x0, y: yTop, width: x1 - x0, height: yb - yTop, 'class': 'hit' }, root);
@@ -361,7 +488,9 @@
           rows.push({ color: colors[k], label: s.name, value: v == null ? '—' : fmt(v) });
         });
         tip.show(ev.clientX, hit.getBoundingClientRect().top, { title: title(i), rows: rows });
-      }, function () { guide.setAttribute('visibility', 'hidden'); dots.textContent = ''; }, opts.onClick || null);
+      }, function () { guide.setAttribute('visibility', 'hidden'); dots.textContent = ''; },
+      opts.onClick ? function (i) { opts.onClick(i + off); } : null);
+      brush(el, root, hit, N, off, n, x0, x1, yTop, yb, function (a, b) { return span(labelAll, a, b); });
       if (opts.legend !== false && series.length > 1) {
         legend(el, series.map(function (s, k) { return { label: s.name, color: colors[k] }; }), hidden, draw);
       }
@@ -518,13 +647,24 @@
          rebuild: [bool], gaps: [{i, min, long}], marks: [{i, kind: 'prompt'|'compact'}]}
      opts: tip(i) -> tooltip content, label(i) (axis text), threshold (context line), aria,
            onClick(i), fmt */
-  function timeline(el, d, opts) {
+  function timeline(el, dAll, opts) {
     opts = opts || {};
-    var fmt = opts.fmt || fmtTok, n = d.n;
+    var fmt = opts.fmt || fmtTok, N = dAll.n;
     el.classList.add('chart', 'tl-chart');
-    if (!n) return empty(el, opts);
+    el._zoom = null;
+    if (!N) return empty(el, opts);
+    function cut(arr, off, n) { return arr ? arr.slice(off, off + n) : arr; }
     function draw() {
       el.textContent = '';
+      var zr = zoomRange(el, N), off = zr[0], n = zr[1] - zr[0];
+      var d = { n: n, context: cut(dAll.context, off, n), subContext: cut(dAll.subContext, off, n),
+        weighted: cut(dAll.weighted, off, n), parts: cut(dAll.parts, off, n), barColor: cut(dAll.barColor, off, n),
+        rebuild: cut(dAll.rebuild, off, n),
+        gaps: (dAll.gaps || []).filter(function (x) { return x.i > off && x.i < off + n; })
+          .map(function (x) { return { i: x.i - off, min: x.min, long: x.long, label: x.label }; }),
+        marks: (dAll.marks || []).filter(function (x) { return x.i >= off && x.i < off + n; })
+          .map(function (x) { return { i: x.i - off, kind: x.kind, notif: x.notif }; }) };
+      if (n > (opts.stackMax || 600)) d.parts = null; // too thin to tell the colours apart: one colour per bar
       var W = Math.max(300, el.clientWidth || 700);
       var H1 = opts.height || 210, MR = 16, H2 = Math.round(H1 * 0.55), AX = 22;
       var ctxMax = 0, wMax = 0;
@@ -556,7 +696,7 @@
       var every = Math.max(1, Math.ceil(n / Math.max(1, Math.floor((x1 - x0) / 90))));
       for (var k = 0; k < n; k += every) {
         var tx = svg('text', { x: cx(k), y: b2 + 16, 'text-anchor': k === 0 && band < 30 ? 'start' : 'middle', 'class': 'ax' }, g);
-        tx.textContent = opts.label ? opts.label(k) : String(k + 1);
+        tx.textContent = opts.label ? opts.label(k + off) : String(k + off + 1);
       }
       // pauses between calls
       var lastLbl = -1e9;
@@ -632,9 +772,14 @@
       var hit = svg('rect', { x: x0, y: top1, width: x1 - x0, height: b2 - top1, 'class': 'hit' }, root);
       columns(el, hit, n, function (i, ev) {
         guide.setAttribute('x1', cx(i)); guide.setAttribute('x2', cx(i)); guide.setAttribute('visibility', 'visible');
-        if (opts.tip) tip.show(ev.clientX, ev.clientY - 8, opts.tip(i));
-      }, function () { guide.setAttribute('visibility', 'hidden'); }, opts.onClick || null);
-      if (opts.legend) legend(el, opts.legend, null, null);
+        if (opts.tip) tip.show(ev.clientX, ev.clientY - 8, opts.tip(i + off));
+      }, function () { guide.setAttribute('visibility', 'hidden'); },
+      opts.onClick ? function (i) { opts.onClick(i + off); } : null);
+      brush(el, root, hit, N, off, n, x0, x1, top1, b2, function (a, b) {
+        var la = opts.label ? opts.label(a) : String(a + 1), lb = opts.label ? opts.label(b) : String(b + 1);
+        return la + ' – ' + lb + ' (' + n + (pl() ? ' wywołań' : ' calls') + ')';
+      });
+      if (opts.legend) legend(el, typeof opts.legend === 'function' ? opts.legend(n) : opts.legend, null, null);
     }
     mount(el, draw);
   }

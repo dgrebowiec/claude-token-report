@@ -578,7 +578,9 @@ the view and filters live in the address, so a link or a refresh keeps them. Vie
 - **Sessions**: a searchable session list; open one for its timeline of calls, context, cache rewrites and tools.
 - **Trend**: the habit card week by week and recent weeks against earlier ones.
 
-Every tab except Overview has a chart over time, and every metric has a `?` with an explanation.
+Every tab except Overview has a chart over time, and every metric has a `?` with an explanation. Drag across
+a chart over time with the mouse to zoom into that part; a double-click or “Show the whole range” goes back
+to the period chosen in the filters.
 
 **Privacy.** The server listens on `127.0.0.1` only (there is no option to change that), rejects requests
 with a foreign `Host` header, loads nothing from outside and sends nothing anywhere. It uses no tokens.
