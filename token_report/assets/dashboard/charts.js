@@ -11,6 +11,8 @@
  * Common opts: fmt(v) for values (default Charts.fmtTok), height, empty (text shown when there is
  * nothing to draw), label(i) (axis text of column i), title(i) (tooltip title of column i),
  * onClick(i | item). Every chart redraws itself when its container changes width.
+ * line also takes refLine: {value, label} (a dashed horizontal line, e.g. the "good" threshold); spark too
+ * (and then scales to include it).
  * stacked and line also take marker: {index, label} (a dashed vertical line before column index);
  * stacked takes line: {name, values, color?, fmt?} drawn over the bars on its own right axis.
  * Charts.tip.show(x, y, content) / hide() is the shared tooltip, also used for the "?" marks.
@@ -292,6 +294,17 @@
     }
   }
 
+  /* a dashed horizontal line at the value r.value (e.g. "good from 75") with a short label at the right end */
+  function refLine(g, r, y, x0, x1) {
+    if (!r || r.value == null) return;
+    var yy = y(r.value);
+    svg('line', { x1: x0, x2: x1, y1: yy, y2: yy, 'class': 'ref' }, g);
+    if (r.label) {
+      var t = svg('text', { x: x1 - 4, y: yy - 4, 'text-anchor': 'end', 'class': 'ref-t' }, g);
+      t.textContent = r.label;
+    }
+  }
+
   // ------------------------------------------------------------------ stacked bars over time
 
   function stacked(el, data, opts) {
@@ -474,6 +487,7 @@
       });
       var mk = shiftMarker(opts.marker, off, n);
       marker(g, mk, mk ? x0 + mk.index * band : 0, yTop, yb);
+      refLine(g, opts.refLine, y, x0, x1);
       var guide = svg('line', { y1: yTop, y2: yb, 'class': 'guide', visibility: 'hidden' }, g);
       var dots = svg('g', {}, g);
       var hit = svg('rect', { x: x0, y: yTop, width: x1 - x0, height: yb - yTop, 'class': 'hit' }, root);
@@ -605,12 +619,25 @@
       var W = Math.max(60, el.clientWidth || 160), H = opts.height || 38, pad = 3;
       var nums = values.filter(function (v) { return v != null; });
       var max = Math.max.apply(null, nums), min = opts.zero === false ? Math.min.apply(null, nums) : 0;
+      var ref = opts.refLine && opts.refLine.value != null ? opts.refLine : null;
+      if (ref) { max = Math.max(max, ref.value); min = Math.min(min, ref.value); } // the line stays on the scale
       if (max === min) max = min + 1;
       var x = function (i) { return pad + i * (W - 2 * pad) / (values.length - 1); };
       var y = function (v) { return H - pad - (v - min) / (max - min) * (H - 2 * pad); };
       var root = svg('svg', { viewBox: '0 0 ' + W + ' ' + H, preserveAspectRatio: 'none', role: 'img',
         'aria-label': opts.aria || '' }, el);
       var d = '', last = -1;
+      if (ref) {
+        svg('line', { x1: 0, x2: W, y1: y(ref.value), y2: y(ref.value), 'class': 'ref', 'vector-effect': 'non-scaling-stroke' }, root);
+        if (ref.label) { // HTML, not SVG text: the svg is stretched (preserveAspectRatio none)
+          var rl = document.createElement('span');
+          rl.className = 'ref-s';
+          rl.textContent = ref.label;
+          var ry = y(ref.value);
+          rl.style.top = (ry >= 13 ? ry - 13 : ry + 1) + 'px';
+          el.appendChild(rl);
+        }
+      }
       values.forEach(function (v, i) {
         if (v == null) return;
         d += (last < 0 || values[i - 1] == null ? 'M' : 'L') + x(i).toFixed(1) + ',' + y(v).toFixed(1);

@@ -822,6 +822,7 @@
         series: [{ name: t('ot_score_s'), values: weeks.map(function (w) { return w.score; }) }] },
         { yMax: 100, height: 190, area: true, fmt: function (v) { return Math.round(v) + ''; }, aria: t('ot_score'),
           title: function (i) { return t('tr_week', { v: weeks[i].key }) + ' · ' + fmt.date(weeks[i].start) + ' – ' + fmt.date(weeks[i].end); },
+          refLine: { value: 75, label: t('tr_good_from', { v: 75 }) },
           bands: [{ from: 0, to: 40, color: 'var(--bad)' }, { from: 40, to: 75, color: 'var(--warn)' },
             { from: 75, to: 100, color: 'var(--good)' }] });
       el.appendChild(h('a.more', { href: D.link('trend') }, t('ot_more')));
@@ -1335,27 +1336,27 @@
 
   Object.assign(D.i18n.pl, {
     tr_score: 'Wynik ogólny tydzień po tygodniu',
-    tr_score_hint: 'Karta nawyków policzona osobno dla każdego tygodnia (pon.–niedz.). Tygodnie z mniej niż {n} wywołaniami są niepewne (zaznaczone w podpowiedzi).',
+    tr_score_hint: 'Karta nawyków policzona osobno dla każdego tygodnia (pon.–niedz.). Przerywana kreska: wynik od 75 jest „dobry”. Tygodnie z mniej niż {n} wywołaniami są niepewne (zaznaczone w podpowiedzi).',
     tr_series: 'wynik', tr_week: 'tydzień {v}', tr_calls: 'wywołania', tr_uncertain: 'niepewne — mało wywołań',
     tr_cmp: 'Ostatnie {k} tyg. a {k} wcześniejsze', tr_cmp1: 'Ostatni tydzień a poprzedni', tr_cmp_hint: 'Porównanie {a} z {b}. Karta liczona na wszystkich wywołaniach każdego z tych okresów.',
     tr_from_to: 'z {a} do {b}', tr_better: 'poprawa', tr_worse: 'pogorszenie', tr_same: 'bez zmian',
     tr_trend: 'trend: {v}', tr_now: 'teraz: {v}', tr_trend_ft: 'trend: {a} → {b}', tr_trend_tip: 'Ostatnie tygodnie ({b}) wobec wcześniejszych ({a}).', tr_now_tip: 'Ocena ostatniego tygodnia według progów karty nawyków.',
     tr_score_row: 'Wynik ogólny', tr_none: 'Brak obszarów do porównania w obu okresach.',
-    tr_areas: 'Obszary w czasie', tr_areas_hint: 'Wartość metryki w kolejnych tygodniach. Każda karta ma dwie osobne oceny. Przy liczbie „teraz” mówi, jak jest w ostatnim tygodniu według progów karty nawyków. W rogu „trend” mówi, w którą stronę idzie: ostatnie tygodnie wobec wcześniejszych (liczby w stopce). Mogą się różnić: „teraz: źle” i „trend: poprawa” znaczy, że jest lepiej, ale jeszcze nie dobrze. Kolor linii to trend: zielony — poprawa, czerwony — pogorszenie, niebieski — bez zmian.',
-    tr_last: 'ostatni tydzień: {v}', tr_card: 'Karta →',
+    tr_areas: 'Obszary w czasie', tr_areas_hint: 'Wartość metryki w kolejnych tygodniach. Każda karta ma dwie osobne oceny. Przy liczbie „teraz” mówi, jak jest w ostatnim tygodniu według progów karty nawyków. W rogu „trend” mówi, w którą stronę idzie: ostatnie tygodnie wobec wcześniejszych (liczby w stopce). Mogą się różnić: „teraz: źle” i „trend: poprawa” znaczy, że jest lepiej, ale jeszcze nie dobrze. Kolor linii to trend: zielony — poprawa, czerwony — pogorszenie, niebieski — bez zmian. Zielona przerywana kreska to próg, od którego metryka jest „dobra” (≤ lub ≥ zależnie od obszaru).',
+    tr_good_from: 'dobrze od {v}', tr_good_thr: 'próg: {v}', tr_last: 'ostatni tydzień: {v}', tr_card: 'Karta →',
     tr_skipped: 'Pominięte w trendzie (wymagają pełnej analizy całego okresu): {v}. Zobacz je w widoku Nawyki.',
     tr_few: 'Za mało historii', tr_one: 'Na razie jest jeden tydzień danych. Trend pojawi się, gdy będą co najmniej dwa — wróć za tydzień albo wybierz dłuższy okres.'
   });
   Object.assign(D.i18n.en, {
     tr_score: 'Overall score week by week',
-    tr_score_hint: 'The habit card computed separately for every week (Mon–Sun). Weeks with fewer than {n} calls are uncertain (see the tooltip).',
+    tr_score_hint: 'The habit card computed separately for every week (Mon–Sun). The dashed line: a score from 75 is “good”. Weeks with fewer than {n} calls are uncertain (see the tooltip).',
     tr_series: 'score', tr_week: 'week {v}', tr_calls: 'calls', tr_uncertain: 'uncertain — few calls',
     tr_cmp: 'Last {k} weeks vs the {k} before', tr_cmp1: 'Last week vs the week before', tr_cmp_hint: 'Comparing {a} with {b}. The card is computed on all calls of each period.',
     tr_from_to: 'from {a} to {b}', tr_better: 'better', tr_worse: 'worse', tr_same: 'no change',
     tr_trend: 'trend: {v}', tr_now: 'now: {v}', tr_trend_ft: 'trend: {a} → {b}', tr_trend_tip: 'The last weeks ({b}) against the ones before ({a}).', tr_now_tip: 'The last week rated by the habit card thresholds.',
     tr_score_row: 'Overall score', tr_none: 'No area can be compared in both periods.',
-    tr_areas: 'Areas over time', tr_areas_hint: 'The metric in the weeks one after another. Every card has two separate ratings. Next to the number, “now” says how the last week stands against the habit card thresholds. In the corner, “trend” says which way it is going: the last weeks against the ones before (numbers in the footer). They can differ: “now: bad” with “trend: better” means it is improving but not good yet. The line colour is the trend: green — better, red — worse, blue — no change.',
-    tr_last: 'last week: {v}', tr_card: 'Card →',
+    tr_areas: 'Areas over time', tr_areas_hint: 'The metric in the weeks one after another. Every card has two separate ratings. Next to the number, “now” says how the last week stands against the habit card thresholds. In the corner, “trend” says which way it is going: the last weeks against the ones before (numbers in the footer). They can differ: “now: bad” with “trend: better” means it is improving but not good yet. The line colour is the trend: green — better, red — worse, blue — no change. The green dashed line is the threshold from which the metric counts as “good” (≤ or ≥ depending on the area).',
+    tr_good_from: 'good from {v}', tr_good_thr: 'good: {v}', tr_last: 'last week: {v}', tr_card: 'Card →',
     tr_skipped: 'Left out of the trend (they need the full analysis of the whole period): {v}. See them in the Habits view.',
     tr_few: 'Too little history', tr_one: 'There is one week of data so far. The trend appears with at least two — come back next week or pick a longer period.'
   });
@@ -1395,6 +1396,7 @@
       Charts.line(chart, { labels: labels, series: [{ name: t('tr_series'), values: weeks.map(function (w) { return w.score; }) }] },
         { yMax: 100, height: 220, area: true, fmt: function (v) { return Math.round(v) + ''; },
           title: function (i) { return titles[i]; }, aria: t('tr_score'),
+          refLine: { value: 75, label: t('tr_good_from', { v: 75 }) },
           bands: [{ from: 0, to: 40, color: 'var(--bad)' }, { from: 40, to: 75, color: 'var(--warn)' },
             { from: 75, to: 100, color: 'var(--good)' }] });
 
@@ -1428,7 +1430,9 @@
             h('a.ev', { href: D.link('habits') }, t('tr_card'))])
         ]));
         var n = a.values.filter(function (v) { return v != null; }).length;
-        if (n >= 2) Charts.spark(spk, a.values, { color: CHANGE_COLOR[a.change] || 'var(--acc)', height: 44,
+        var gd = a.thresholds && a.thresholds.good, up = a.thresholds && a.thresholds.higher_is_better;
+        var ref = gd == null ? null : { value: gd, label: t('tr_good_thr', { v: (up ? '≥ ' : '≤ ') + metricText(gd, a.unit) }) };
+        if (n >= 2) Charts.spark(spk, a.values, { refLine: ref, color: CHANGE_COLOR[a.change] || 'var(--acc)', height: 44,
           labels: titles, fmt: function (v) { return metricText(v, a.unit); }, aria: a.title });
       });
       stack.appendChild(sect(t('tr_areas'), { hint: t('tr_areas_hint') }, [cards,

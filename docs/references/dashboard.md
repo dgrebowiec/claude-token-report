@@ -352,12 +352,12 @@ widoków), z rozgrzanym parserem ~2,6 s, po `reload()` (zakończone tygodnie z c
 ~1,5 s; drugie wywołanie z tymi samymi filtrami — z cache.
 
 **Widok Trend** (`#/trend`, `views.js`): przy jednym tygodniu stan „Za mało historii”; wykres liniowy wyniku
-ogólnego (pasma: źle < 40, do poprawy < 75, dobrze) z podpowiedzią tygodnia (zakres, wywołania, „niepewne”);
+ogólnego (pasma: źle < 40, do poprawy < 75, dobrze; przerywana zielona kreska „dobrze od 75”) z podpowiedzią tygodnia (zakres, wywołania, „niepewne”);
 panel „Ostatnie k tyg. a k wcześniejsze” (przy k = 1 „Ostatni tydzień a poprzedni”) z wierszami „Obszar: z X do Y,
 poprawa / pogorszenie / bez zmian” — najpierw pogorszenia, potem poprawy; karty obszarów z dwiema osobnymi
 ocenami: przy wartości ostatniego tygodnia „teraz: źle / do poprawy / dobrze” (progi karty nawyków), w rogu
 „trend: poprawa / pogorszenie / bez zmian” (ostatnie k tygodni wobec k wcześniejszych, liczby „trend: X → Y”
-w stopce); sparkline w kolorze trendu (zielony / czerwony / niebieski), link „Karta →”
+w stopce); sparkline w kolorze trendu (zielony / czerwony / niebieski) z przerywaną zieloną kreską progu „dobrze” obszaru (`thresholds.good` z `/api/trends`, podpis „próg: ≤ 10%”, „≥” dla obszarów, gdzie więcej = lepiej, np. subagenci; bez kreski, gdy obszar nie ma progu; skala sparkline obejmuje próg), link „Karta →”
 do widoku Nawyki; notka o pominiętych obszarach. Style w `dashboard.css` (sekcja „trend view”).
 
 ## Efektywność
@@ -470,6 +470,7 @@ wartości, `opts.empty` to tekst przy braku danych):
 |---|---|
 | `Charts.stacked(el, {labels, series: [{name, values, color?}]}, opts)` | słupki skumulowane w czasie; tooltip z wartościami serii i sumą, legenda z sumami (klik ukrywa serię), `opts.label(i)` / `opts.title(i)` / `opts.onClick(i)` |
 | `Charts.line(el, {labels, series}, opts)` | linie (`null` = przerwa), `opts.area`, `opts.yMax`, `opts.bands [{from, to, color}]` (np. pasy progów), prowadnica i tooltip |
+| `opts.refLine {value, label}` (line, spark) | pozioma przerywana kreska z podpisem przy prawej krawędzi (próg „dobrze” w Trendzie); w sparkline skala obejmuje wartość kreski, podpis jest elementem HTML (svg jest rozciągany) |
 | `opts.marker {index, label}` (stacked, line) | przerywana pionowa kreska przed kolumną `index` z podpisem (data podziału w Efektywności) |
 | `opts.line {name, values, color?, fmt?}` (stacked) | linia na słupkach z własną prawą osią; w tooltipie i legendzie (klik ukrywa); `opts.totalLabel: false` usuwa sumę z tooltipu |
 | `Charts.bars(el, [{label, value, color?, sub?}], opts)` | poziomy ranking (wiersze HTML), `opts.onClick(item)` — klik / Enter, `opts.limit`, `opts.tip(item)` |

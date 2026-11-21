@@ -88,6 +88,15 @@ class TrendsStoreTest(unittest.TestCase):
             self.assertEqual(len(a["statuses"]), len(data["weeks"]))
         json.dumps(data)  # plain JSON types only
 
+    def test_areas_carry_the_good_threshold_and_direction(self):
+        by = {a["key"]: a["thresholds"] for a in self.store.trends({})["areas"]}
+        for th in by.values():
+            self.assertIn("good", th)
+            self.assertIn("higher_is_better", th)
+        self.assertTrue(any(th["higher_is_better"] for th in by.values()))
+        self.assertTrue(any(th["good"] is not None and not th["higher_is_better"]
+                            for th in by.values()))
+
     def test_one_week_is_too_little_history(self):
         data = self.store.trends({"to": ["2026-09-06"]})
         self.assertEqual(len(data["weeks"]), 1)
