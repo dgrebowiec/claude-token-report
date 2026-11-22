@@ -13,6 +13,7 @@ from .explain import explain_text
 from .formatting import (arrow, fmt_change, fmt_delta, fmt_int, fmt_tok, home_relative, pct,
                          side_name)
 from .hotspots import LARGE_FILE, Item, ProjectHotspots, column_name, limits_note, status
+from . import news as news_module
 from .i18n import L, get_lang, weekday
 from .options import describe_plan, no_comparison_note
 from .pricing import TOKEN_TYPES, TYPE_WEIGHTS, model_weight, type_name, unknown_models
@@ -706,7 +707,7 @@ def _footer() -> str:
 # --------------------------------------------------------------------------- page
 
 def html_report(stats: Stats, ctx: ReportContext, prev: Optional[Stats] = None,
-                daily: Optional[List[DayRow]] = None) -> str:
+                daily: Optional[List[DayRow]] = None, news: bool = False) -> str:
     title = L("Zużycie tokenów", "Token usage")
     head = "\n".join([
         "<!doctype html>",
@@ -714,6 +715,7 @@ def html_report(stats: Stats, ctx: ReportContext, prev: Optional[Stats] = None,
         '<meta name=viewport content="width=device-width,initial-scale=1">',
         f"<title>{title} — Claude Code</title>",
         f"<style>\n{_asset('report.css')}</style></head><body><main>",
+        news_module.html_banner() if news else "",
         f"<h1>{title} — {E(ctx.label)}</h1>",
         f"<p class=sub>{L('Źródło: lokalne transkrypty Claude Code. Raport nie zużywa tokenów. Najedź lub kliknij „?”, żeby zobaczyć wyjaśnienie.', 'Source: local Claude Code transcripts. This report uses no tokens. Hover or tap “?” for an explanation.')}</p>",
     ])

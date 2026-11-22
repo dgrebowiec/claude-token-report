@@ -1,0 +1,94 @@
+"""The one-time what's-new notice: when it shows, when it is marked as seen."""
+import contextlib
+import io
+import os
+import tempfile
+import unittest
+from unittest import mock
+
+from token_report import i18n, news
+from token_report.cli import main
+from tests.test_end_to_end import make_transcripts
+
+
+class _Tty(io.StringIO):
+    def isatty(self):
+        return True
+
+
+class NewsTest(unittest.TestCase):
+    def setUp(self):
+        i18n.set_lang("en")
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = os.path.join(self.tmp.name, "projects")
+        make_transcripts(self.root)
+        self.marker = os.path.join(self.tmp.name, "news.json")
+        self._env = mock.patch.dict(os.environ, {
+            "CLAUDE_TOKEN_REPORT_CONFIG": os.path.join(self.tmp.name, "settings.json"),
+            "CLAUDE_TOKEN_REPORT_NEWS": self.marker})
+        self._env.start()
+
+    def tearDown(self):
+        self._env.stop()
+        self.tmp.cleanup()
+
+    def run_cli(self, *args, tty=False):
+        out = _Tty() if tty else io.StringIO()
+        with contextlib.redirect_stdout(out):
+            main(["--dir", self.root, "--all", *args])
+        return out.getvalue()
+
+    def html(self, *args):
+        path = os.path.join(self.tmp.name, "r.html")
+        self.run_cli("--html", path, *args)
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+
+    def test_text_on_tty_shows_at_top_once(self):
+        first = self.run_cli(tty=True)
+        self.assertTrue(first.startswith("New: interactive dashboard"))
+        self.assertIn("claude-token-report dashboard", first.splitlines()[0])
+        self.assertTrue(os.path.isfile(self.marker))
+        self.assertNotIn("New: interactive dashboard", self.run_cli(tty=True))
+
+    def test_polish(self):
+        i18n.set_lang("pl")
+        self.assertTrue(self.run_cli("-l", "pl", tty=True).startswith("Nowe: interaktywny dashboard"))
+
+    def test_text_not_shown_or_marked_without_tty(self):
+        self.assertNotIn("New: interactive", self.run_cli())
+        self.assertFalse(os.path.exists(self.marker))
+
+    def test_no_news_and_dry_run(self):
+        self.assertNotIn("New: interactive", self.run_cli("--no-news", tty=True))
+        self.assertNotIn("New: interactive", self.run_cli("--dry-run", tty=True))
+        self.assertNotIn("<p class=news>", self.html("--no-news"))
+        self.assertFalse(os.path.exists(self.marker))
+
+    def test_html_banner_once_without_tty(self):
+        first = self.html()
+        self.assertIn("<p class=news>", first)
+        self.assertLess(first.index("<p class=news>"), first.index("<h1>"))
+        self.assertIn("<code>claude-token-report dashboard</code>", first)
+        self.assertNotIn("<p class=news>", self.html())
+
+    def test_text_after_html_seen_is_quiet(self):
+        self.html()
+        self.assertNotIn("New: interactive", self.run_cli(tty=True))
+
+    def test_marker_write_failure_does_not_crash(self):
+        blocker = os.path.join(self.tmp.name, "file")
+        open(blocker, "w").close()
+        with mock.patch.dict(os.environ, {"CLAUDE_TOKEN_REPORT_NEWS": os.path.join(blocker, "x.json")}):
+            self.assertIn("<p class=news>", self.html())
+            news.mark_seen()  # no exception
+            self.assertTrue(news.is_due())
+
+    def test_marker_stores_version(self):
+        news.mark_seen()
+        with open(self.marker, encoding="utf-8") as f:
+            self.assertIn(news.NEWS_ID, f.read())
+
+
+if __name__ == "__main__":
+    unittest.main()

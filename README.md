@@ -10,6 +10,18 @@ looking up in every new conversation, with a draft of what to add to `CLAUDE.md`
 - Python 3.8+, standard library only, no dependencies
 - English by default, Polish with `-l pl`
 
+## What's new
+
+**Interactive dashboard** (v1.4.0): `claude-token-report dashboard` opens the same numbers in your
+browser, with filters, charts over time and a habit card. It is opt-in, runs only on your machine
+(localhost) and nothing starts or installs automatically. See [Dashboard](#dashboard) and
+[CHANGELOG.md](CHANGELOG.md).
+
+A one-line notice about it appears once at the top of a report (a terminal report only when it is
+shown on a terminal; the HTML report always, until the first HTML report is written) and is then
+remembered in `~/.claude/claude-token-report-news.json`. It is never shown with `--dry-run`, `--no-news`,
+a redirected text report or the `dashboard` command. `--no-news` switches it off.
+
 ## Example
 
 Real usage from one week, with project names, file names and prompts hidden (`--private`).
@@ -384,6 +396,11 @@ cannot work stops with an error; nothing is dropped without a word.
 | elements | the summary (always) + `activities`, `models`, `sessions`, `tips`, `time`, `breakdown`, `cache`, `bash`, `skills`, `map` | saved configuration, `--short` / `--full`, `--only`, section flags |
 | table length | `compact` (rankings of 5 rows) or `long` (10 rows) | saved configuration, `--full`, `--long` |
 | modifiers | `--diff`, `--daily` | flags |
+
+### Output flags
+
+`--html FILE`, `--md FILE`, `--dry-run`, `--private` and `--no-news` (no what's-new notice; see
+[What's new](#whats-new)).
 
 ### Elements
 

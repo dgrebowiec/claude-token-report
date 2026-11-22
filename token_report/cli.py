@@ -15,6 +15,7 @@ from .explain import explain_text
 from .formatting import fmt_tok
 from .i18n import L
 from .naming import Namer
+from . import news
 from .options import OptionsError, ReportPlan, describe_dry_run, parse_only, resolve
 from .periods import (Window, midnight, parse_day, period_label, picked_options,
                       previous_window_start, resolve_window)
@@ -198,6 +199,9 @@ def build_parser() -> argparse.ArgumentParser:
                           "show what the report would contain (period, elements and where they "
                           "come from, tables, comparison, output) without reading the transcripts "
                           "or writing files"))
+    g.add_argument("--no-news", action="store_true",
+                   help=L("nie pokazuj jednorazowej wiadomości o nowościach na górze raportu",
+                          "do not show the one-time what's-new notice at the top of the report"))
     g.add_argument("--private", action="store_true",
                    help=L("ukryj nazwy projektów, plików i treść próśb (do udostępniania)",
                           "hide project/file names and prompt text (for sharing)"))
@@ -383,13 +387,19 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     daily = _daily_rows(window, calls, current) if args.daily else None
 
     if args.html:
-        _write_file(args.html, html_report(stats, ctx, prev_stats, daily),
+        show_news = not args.no_news and news.is_due()
+        _write_file(args.html, html_report(stats, ctx, prev_stats, daily, news=show_news),
                     stats.n_calls, stats.weighted)
+        if show_news:
+            news.mark_seen()
     if args.md:
         _write_file(args.md, md_report(stats, ctx, prev_stats, daily),
                     stats.n_calls, stats.weighted)
     if args.html or args.md:
         return
+    if not args.no_news and sys.stdout.isatty() and news.is_due():
+        print(news.text_line() + "\n")
+        news.mark_seen()
     if prev_stats is not None:
         print(text_diff(stats, prev_stats, ctx, color=color))
         print()

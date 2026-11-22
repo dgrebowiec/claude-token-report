@@ -15,6 +15,8 @@ main{max-width:1040px;margin:0 auto}
 h1{font-size:24px;margin:0 0 4px}
 h2{font-size:15px;margin:32px 0 10px;letter-spacing:.02em;display:flex;align-items:center}
 .sub{color:var(--mut);margin:0 0 14px}
+.news{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 12px;margin:0 0 14px;color:var(--mut);font-size:13px}
+.news code{color:var(--fg)}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:18px 0}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
 .card>b{display:block;font-size:24px;font-weight:650;font-variant-numeric:tabular-nums}

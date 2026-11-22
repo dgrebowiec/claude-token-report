@@ -258,6 +258,15 @@ Przykład — konfiguracja `{"level":"compact","elements":["activities","session
    Bez konfiguracji: --no-config · zmiana: --configure · tokeny surowe i ważone: --explain
 ```
 
+## Wiadomość o nowościach (`--no-news`)
+
+`token_report/news.py`: jednowierszowa wiadomość na górze raportu tekstowego (tylko na terminalu) i
+baner w HTML. Pokazuje się raz: po wyświetleniu zapisuje `{"announced": NEWS_ID, "version": ...}` w
+`~/.claude/claude-token-report-news.json` (obok konfiguracji; `CLAUDE_TOKEN_REPORT_NEWS` ustawia ścieżkę,
+`CLAUDE_TOKEN_REPORT_CONFIG` przenosi też ten plik). Nowe ogłoszenie = nowy `NEWS_ID`. Nie pokazuje się
+i nie zapisuje przy `--no-news`, `--dry-run`, `--md`, przekierowanym tekście ani w `dashboard`. Błąd zapisu
+jest ignorowany. Testy: `tests/test_news.py`.
+
 ## Konfigurator (`--configure`): ekran podsumowania
 
 Ekran z pełną listą elementów i ich stanem. Otwiera go klawisz `s` (pełny ekran i tryb liniowy) oraz —
