@@ -22,6 +22,8 @@ Price = Tuple[float, float, float]  # input, output, cache read — per 1M token
 # Relative API prices: (substring of model id, input, output, cache read).
 # Checked in order — more specific names first.
 _PRICES: List[Tuple[str, float, float, float]] = [
+    ("fable-5-2", 8.0, 40.0, 0.20),
+    ("mythos-5-2", 8.0, 40.0, 0.20),
     ("fable-5-1", 10.0, 50.0, 0.25),
     ("mythos-5-1", 10.0, 50.0, 0.25),
     ("fable-5", 10.0, 50.0, 1.00),
