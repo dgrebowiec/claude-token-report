@@ -7,7 +7,7 @@ import json
 import os
 import re
 from dataclasses import dataclass, field
-from typing import Any, Dict, Iterable, Iterator, List, NamedTuple, Optional, Tuple
+from typing import Any, Dict, Iterable, Iterator, List, NamedTuple, Optional, Set, Tuple
 
 from .pricing import context_size, split_usage, weighted_by_type
 
@@ -40,6 +40,10 @@ class SessionMeta:
     version: Optional[str] = None  # of Claude Code
     ultracode: List[datetime.datetime] = field(default_factory=list)  # when it was switched on
     skills: Dict[str, int] = field(default_factory=dict)  # skill -> chars of its listing line
+    # first call of each main conversation file, whatever the loaded window: a conversation starts
+    # inside an analysed range only when its first call is there
+    first_calls: Dict[FileKey, datetime.datetime] = field(default_factory=dict)
+    continued: Set[FileKey] = field(default_factory=set)  # files that open with a compact summary
 
 
 @dataclass
@@ -255,6 +259,9 @@ class _Loader:
         sidechain = bool(record.get("isSidechain"))
         file_key = (tf.proj_dir, tf.session_id, tf.agent_id or ("sidechain" if sidechain else None))
         kind = record.get("type")
+        if file_key[2] is None and file_key not in sess.first_calls:
+            if kind == "user" and record.get("isCompactSummary"):
+                sess.continued.add(file_key)  # a continuation after a compact / resume
         if kind == "system" and record.get("subtype") == "compact_boundary":
             sess.compactions.append((t, file_key))
         elif kind == "assistant":
@@ -300,6 +307,10 @@ class _Loader:
                 self.task_by_tool_use[block["id"]] = str(tool_input.get("description") or "")
         model = message.get("model") or "?"
         msg_id = message.get("id") or record.get("requestId") or record.get("uuid")
+        if not is_subagent and file_key[2] is None and model != "<synthetic>" and msg_id:
+            sess = self.sessions[(tf.proj_dir, tf.session_id)]
+            if file_key not in sess.first_calls or t < sess.first_calls[file_key]:
+                sess.first_calls[file_key] = t
         if not self.in_window(t) or model == "<synthetic>" or not msg_id:
             return
         call = self.calls.get(msg_id)

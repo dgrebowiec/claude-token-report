@@ -26,7 +26,7 @@ from ..pricing import TOKEN_TYPES, model_weight, type_name, unknown_models
 from ..report_text import cause_name
 from ..session_detail import SessionDetail, effort_name, session_detail, ultracode_text
 from ..stats import (CAUSES, CTX_BUCKETS, FEW_CALLS, GAP_BUCKETS, LONG_CONTEXT, Bucket, Period, Stats,
-                     _ttl_kind, aggregate, cache_hit, cache_write_share, ctx_growth, iter_rebuilds, rebuild_cause,
+                     _in_span, _ttl_kind, aggregate, cache_hit, cache_write_share, ctx_growth, iter_rebuilds, rebuild_cause,
                      timeline_kind)
 from ..tooltips import HELP
 from ..tools_usage import (ToolRow, TopResult, describe_input, iter_tool_weights, tool_key,
@@ -264,7 +264,8 @@ class DataStore:
                     "ratio": _r(s.weighted / s.raw, 4) if s.raw > 0 else 0.0,
                     "sub_pct": _r(pct(s.subagent_weighted, s.weighted)),
                     "max_context": s.max_context, "compactions": s.compactions,
-                    "prompts": sum(1 for p in meta.prompts if p.kind == "prompt") if meta else 0,
+                    "prompts": sum(1 for p in meta.prompts if p.kind == "prompt"
+                                   and _in_span(p.time, (f.from_, f.to))) if meta else 0,
                     "rebuilds": rb.count if rb else 0,
                     "rebuild_waste": _r(rb.waste) if rb else 0.0,
                     "ttl": _ttl_kind(s)})
@@ -351,8 +352,10 @@ class DataStore:
                 calls, meta = _slice_session(calls, meta, rng)
             # the Namer is shared and not thread-safe: everything that names things runs locked
             detail = session_detail(key, calls, meta, self.namer)
-            stats = aggregate(calls, self.sessions, self.namer)
-            card = habits(stats, calls, self.sessions, self.namer)
+            # only this session, with the meta cut to the narrowed calls (requests, compactions)
+            part = {key: meta} if meta else {}
+            stats = aggregate(calls, part, self.namer)
+            card = habits(stats, calls, part, self.namer)
             out = session_json(detail, calls, meta, self, stats, card,
                                rng[0] if rng else 0, self.sessions.get(key))
             if rng is not None:
@@ -383,8 +386,10 @@ class DataStore:
             windows = _trends.compare_windows([m for m in weeks if not coverage[m][1]], split)
             earlier = recent = None
             if windows:
-                earlier, recent = (_trends.card_of([c for m in ms for c in weeks[m]],
-                                                   self.sessions, self.namer) for ms in windows)
+                earlier, recent = (
+                    _trends.card_of([c for m in ms for c in weeks[m]], self.sessions, self.namer,
+                                    (min(ms), max(ms) + datetime.timedelta(days=6)))
+                    for ms in windows)
             out = _trends.trends_json(cards, earlier, recent, windows, coverage, split)
             out["filters"] = _filters_json(f)
             out["empty"] = not any(weeks.values())
@@ -402,7 +407,7 @@ class DataStore:
         key = (monday, first, last, f.project, f.model)
         card = self._weeks.get(key)
         if card is None:
-            card = _trends.card_of(calls, self.sessions, self.namer)
+            card = _trends.card_of(calls, self.sessions, self.namer, (monday, sunday))
             if finished:
                 self._weeks[key] = card
         return card

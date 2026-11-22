@@ -263,7 +263,7 @@ def aggregate(calls: List[Call], sessions: Mapping[SessionKey, SessionMeta],
     stats.rebuilds = _find_rebuilds(by_file, sessions)
     for key, sess in stats.by_session.items():
         meta = sessions.get(key)
-        sess.compactions = len(meta.compactions) if meta else 0
+        sess.compactions = sum(1 for t, _ in meta.compactions if _in_span(t, span)) if meta else 0
         if meta:
             stats.turns += sum(1 for p in meta.prompts if p.kind == "prompt" and _in_span(p.time, span))
         ttl = _ttl_kind(sess)
@@ -275,12 +275,12 @@ def aggregate(calls: List[Call], sessions: Mapping[SessionKey, SessionMeta],
             lc.calls += sess.long_calls
             lc.weighted += sess.long_weighted
             lc.uncompacted_sessions += not sess.compactions
-    stats.overhead_tokens, stats.overhead_weighted = _overhead(calls)
+    stats.overhead_tokens, stats.overhead_weighted = _overhead(calls, sessions)
     stats.rereads = _find_rereads(by_file, sessions, namer)
     if hotspots:
         stats.hotspots_hidden = namer.private
         stats.hotspots = [] if namer.private else find_hotspots(calls, sessions)
-        stats.waste = find_waste(calls, sessions)
+        stats.waste = find_waste(calls, sessions, span)
     stats.n_sessions = len(stats.by_session)
     stats.n_subagents = len({c.file_key for c in calls if c.is_subagent})
     return stats
@@ -407,26 +407,28 @@ def _ttl_kind(s: SessionStats) -> Optional[str]:
     return "mixed"
 
 
-OVERHEAD_START_SLACK = 1.5  # a first call in the period above this x the smallest one is not a session start
-
-
-def _overhead(calls: List[Call]) -> Tuple[float, float]:
+def _overhead(calls: List[Call], sessions: Mapping[SessionKey, SessionMeta]
+              ) -> Tuple[float, float]:
     """(median context of the first call of a main conversation, weight of re-reading that part
-    in every call): the fixed part is system prompt, tools, CLAUDE.md and the skill list"""
+    in every call): the fixed part is system prompt, tools, CLAUDE.md and the skill list.
+
+    Only conversations that truly start inside `calls` count: their first call ever (not merely
+    the first one in the range) is among the calls, and the file does not open with a compact
+    summary. Narrowed to the middle of a conversation, or after a resume, there is no start: 0."""
     first: Dict[FileKey, Call] = {}
     for call in calls:
         if not call.is_subagent and call.file_key[2] is None:
             first.setdefault(call.file_key, call)
-    if not first:
+    contexts = []
+    for key, call in first.items():
+        meta = sessions.get(call.session_key)
+        if meta and call.context and key not in meta.continued and \
+                meta.first_calls.get(key) == call.time:
+            contexts.append(call.context)
+    if not contexts:
         return 0.0, 0.0
-    contexts = sorted(c.context for c in first.values())
+    contexts.sort()
     median = float(contexts[len(contexts) // 2])
-    # a conversation that began before the period shows its first call in the period with an already
-    # large context: keep only the first calls close to the smallest one (a real start) and take
-    # the median of those
-    starts = [x for x in contexts if x <= OVERHEAD_START_SLACK * contexts[0]]
-    if starts:
-        median = float(starts[len(starts) // 2])
     reread = 0.0
     for call in calls:
         if call.context and not call.is_subagent and call.file_key[2] is None:

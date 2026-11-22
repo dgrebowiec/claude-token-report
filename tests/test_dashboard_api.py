@@ -287,6 +287,11 @@ class ApiTest(_ServerCase):
         self.assertEqual(part["detail"]["requests"], sum(1 for p in want if p["kind"] == "prompt"))
         self.assertLessEqual(len(part["compactions"]), len(whole["compactions"]))
         self.assertTrue(all(before < c["time"] <= t1 for c in part["compactions"]))
+        # the habit card is computed from the narrowed calls only: a part that does not begin at
+        # the start of the conversation has no fixed overhead to measure
+        habit = {h["key"]: h for h in part["habits"]["habits"]}
+        self.assertEqual(habit["overhead"]["status"], "na")
+        self.assertEqual(part["habits"]["total_weighted"], round(part["detail"]["weighted"], 1))
         # b past the end is cut, the whole range is the whole session
         tail = self.get_json("/api/session/" + SESSION + "?calls=%d-999" % (n - 2))
         self.assertEqual([c["i"] for c in tail["timeline"]], [n - 2, n - 1])

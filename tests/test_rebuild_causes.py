@@ -99,9 +99,14 @@ class TurnsAndOverheadTest(unittest.TestCase):
     def test_overhead_is_the_first_call_context(self):
         calls = [_call(0, cache_write=40_000, one_hour=True),
                  _call(1, cache_read=40_000)]
-        stats = aggregate(calls, {KEY: SessionMeta("proj")}, Namer(False), hotspots=False)
+        meta = SessionMeta("proj")
+        meta.first_calls[calls[0].file_key] = calls[0].time  # the conversation starts here
+        stats = aggregate(calls, {KEY: meta}, Namer(False), hotspots=False)
         self.assertEqual(stats.overhead_tokens, 40_010)
         self.assertGreater(stats.overhead_weighted, 0)
+        # narrowed to the second call: that is not the start of the conversation
+        stats = aggregate(calls[1:], {KEY: meta}, Namer(False), hotspots=False)
+        self.assertEqual((stats.overhead_tokens, stats.overhead_weighted), (0.0, 0.0))
 
     def test_cache_lifetime_per_session(self):
         calls = [_call(0, cache_write=BIG, one_hour=True), _call(1, cache_read=BIG)]

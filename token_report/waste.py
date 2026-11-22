@@ -7,6 +7,8 @@ stays in the conversation and is re-read on every following call, which the weig
 from __future__ import annotations
 
 import collections
+import dataclasses
+import datetime
 import os
 import re
 from dataclasses import dataclass, field
@@ -15,6 +17,7 @@ from typing import (TYPE_CHECKING, Any, DefaultDict, Dict, Iterable, Iterator, L
 
 from .classify import command_family, file_commands, limits_output
 from .i18n import L
+from .periods import local_day
 from .pricing import W_CACHE_READ, W_WRITE_5M, model_weight
 
 if TYPE_CHECKING:
@@ -234,13 +237,20 @@ def _session_mentions(skill_names: Iterable[str], prompts: str, tools: List[Tupl
 
 
 def _skill_usage(calls: Iterable["Call"], sessions: Mapping["SessionKey", "SessionMeta"],
-                 out: Waste) -> None:
+                 out: Waste, span: Tuple[Optional[datetime.date], Optional[datetime.date]] = (None, None)
+                 ) -> None:
+    """only the sessions that have calls here, and only their requests inside `span` (local days)"""
     tools_by_session: DefaultDict[Tuple, List[Tuple[str, dict]]] = collections.defaultdict(list)
     for call in calls:
         tools_by_session[call.session_key].extend(call.tools.values())
 
     skills = out.skills
-    for key, meta in sessions.items():
+    for key in tools_by_session:
+        meta = sessions.get(key)
+        if meta is None:
+            continue
+        meta = dataclasses.replace(meta, prompts=[p for p in meta.prompts
+                                                  if _day_in_span(p.time, span)])
         used = {str((i or {}).get("skill") or "") for n, i in tools_by_session.get(key, [])
                 if n == "Skill"}
         used.update(p.text.split()[0].lstrip("/") for p in meta.prompts  # typed /skill-name
@@ -260,10 +270,18 @@ def _skill_usage(calls: Iterable["Call"], sessions: Mapping["SessionKey", "Sessi
                 skills.named[skill] += 1
 
 
-def find_waste(calls: List["Call"], sessions: Mapping["SessionKey", "SessionMeta"]) -> Waste:
+def _day_in_span(t: datetime.datetime,
+                 span: Tuple[Optional[datetime.date], Optional[datetime.date]]) -> bool:
+    first, last = span
+    day = local_day(t)
+    return not ((first and day < first) or (last and day > last))
+
+
+def find_waste(calls: List["Call"], sessions: Mapping["SessionKey", "SessionMeta"],
+               span: Tuple[Optional[datetime.date], Optional[datetime.date]] = (None, None)) -> Waste:
     out = Waste()
     _bash_noise(calls, out)
-    _skill_usage(calls, sessions, out)
+    _skill_usage(calls, sessions, out, span)
     return out
 
 

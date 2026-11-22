@@ -105,15 +105,25 @@ class AreaTest(_Case):
         self.assertStatus(area("cache", s), GOOD)  # 0.5%
 
         s = stats_of()
-        s.rebuilds.count, s.rebuilds.waste = 2, 50.0
-        s.rebuilds.waste_by_cause[CAUSE_MODEL] = 50.0
+        s.rebuilds.count, s.rebuilds.waste = 2, 60.0
+        s.rebuilds.waste_by_cause[CAUSE_MODEL] = 60.0
         s.rebuilds.by_cause[CAUSE_MODEL] = 2
-        s.rebuilds.top = [RebuildEvent(50.0, T0, (PROJ, "s9", None), 30_000, 10.0, CAUSE_MODEL)]
+        s.rebuilds.top = [RebuildEvent(60.0, T0, (PROJ, "s9", None), 30_000, 10.0, CAUSE_MODEL)]
         h = area("cache", s)
-        self.assertStatus(h, BAD)  # 5% > REBUILD_WASTE_PCT
-        self.assertEqual((h.metric, h.cost_weighted), ({"value": 5.0, "unit": "%"}, 50.0))
+        self.assertStatus(h, BAD)  # 6% of usage > COST_BAD_PCT
+        self.assertEqual((h.metric, h.cost_weighted), ({"value": 6.0, "unit": "%"}, 60.0))
         self.assertIn("/model", h.actions[0])
         self.assertIn({"view": "session", "session": "s9"}, h.evidence)
+
+        s = stats_of()
+        s.rebuilds.count, s.rebuilds.waste = 1, 30.0  # 3%: between the limits
+        s.rebuilds.waste_by_cause[CAUSE_EXPIRED] = 1.0
+        s.rebuilds.by_cause[CAUSE_EXPIRED] = 1
+        self.assertStatus(area("cache", s), WARN)
+        s.rebuilds.waste = 20.0  # exactly COST_GOOD_PCT is already "needs work"
+        self.assertStatus(area("cache", s), WARN)
+        s.rebuilds.waste = 50.0  # exactly COST_BAD_PCT is still "needs work"
+        self.assertStatus(area("cache", s), WARN)
 
         s = stats_of()
         s.tokens.clear()
@@ -132,7 +142,7 @@ class AreaTest(_Case):
 
     def test_bash_noise(self):
         s = stats_of()
-        s.waste.bash_results, s.waste.noisy_weighted = 10, 20.0
+        s.waste.bash_results, s.waste.noisy_weighted = 10, 60.0
         s.waste.families = [Family("git diff", unlimited=3)]
         h = area("bash_noise", s)
         self.assertStatus(h, BAD)
@@ -170,48 +180,75 @@ class AreaTest(_Case):
         self.assertEqual(h.metric["value"], 100.0)
         self.assertIn("1 agents", h.verdict)
 
-    def test_overhead_ignores_continued_sessions(self):
-        calls = []
-        for n in range(3):  # sessions that start in the period: a context of about 1,100
-            calls.append(make_call(n, session=f"s{n}"))
-        late = make_call(9, session="old")  # began before the period: a large context already
-        late.usage = dict(USAGE, cache_read_input_tokens=50_000)
-        late._finish()
-        calls.append(late)
-        late2 = make_call(10, session="old2")
-        late2.usage = dict(USAGE, cache_read_input_tokens=60_000)
-        late2._finish()
-        calls.append(late2)
-        late3 = make_call(11, session="old3")
-        late3.usage = dict(USAGE, cache_read_input_tokens=55_000)
-        late3._finish()
-        calls.append(late3)
-        late4 = make_call(12, session="old4")
-        late4.usage = dict(USAGE, cache_read_input_tokens=52_000)
-        late4._finish()
-        calls.append(late4)
-        self.assertLess(aggregated(calls).overhead_tokens, 2_000)
+    def test_overhead_counts_only_real_starts(self):
+        def meta(call, first=None, continued=False):
+            m = SessionMeta(PROJ)
+            m.first_calls[call.file_key] = first or call.time
+            if continued:
+                m.continued.add(call.file_key)
+            return m
+
+        starts = [make_call(n, session=f"s{n}") for n in range(3)]  # first call ever: ~1,100
+        sessions = {c.session_key: meta(c) for c in starts}
+        self.assertEqual(aggregated(starts, sessions).overhead_tokens, 1100)
+        # began before the range (its first call ever is earlier) and a continuation after /compact
+        old = make_call(9, session="old")
+        old.usage = dict(USAGE, cache_read_input_tokens=50_000)
+        old._finish()
+        sessions[old.session_key] = meta(old, first=old.time - datetime.timedelta(hours=5))
+        cont = make_call(10, session="cont")
+        cont.usage = dict(USAGE, cache_read_input_tokens=60_000)
+        cont._finish()
+        sessions[cont.session_key] = meta(cont, continued=True)
+        stats = aggregated(starts + [old, cont], sessions)
+        self.assertEqual(stats.overhead_tokens, 1100)
+        # no conversation starts in the range: 0, the habit is "na" with a reason
+        stats = aggregated([old, cont], sessions)
+        self.assertEqual((stats.overhead_tokens, stats.overhead_weighted), (0.0, 0.0))
+        stats.n_calls = FEW_CALLS
+        h = area("overhead", stats, [old, cont])
+        self.assertStatus(h, NA)
+        self.assertIn("no conversation starts", h.verdict)
+        # unknown session metadata is not a start either
+        self.assertEqual(aggregated(starts, {}).overhead_tokens, 0)
+
+    def test_overhead_cost_sets_the_status(self):
+        s = stats_of()
+        s.overhead_tokens, s.overhead_weighted = 60_000.0, 100.0  # 5/6 of it above the good limit
+        h = area("overhead", s)
+        self.assertStatus(h, BAD)  # 100 x 35k/60k = 58 = 5.8%
+        self.assertEqual(h.metric["value"], 60_000.0)
+        s.overhead_weighted = 60.0
+        self.assertStatus(area("overhead", s), WARN)  # 3.5%
+        s.overhead_weighted = 20.0
+        self.assertStatus(area("overhead", s), GOOD)  # 1.2%
 
     def test_skills(self):
+        calls = calls_of()
         s = stats_of()
-        s.overhead_tokens, s.overhead_weighted = 10_000.0, 100.0
         sk = s.waste.skills
         sk.conversations = 1
         sk.available = {f"sk{i}": 100 for i in range(6)}
         sk.used["sk0"] = 1
-        h = area("skills", s)
-        self.assertStatus(h, BAD)  # 5 of 6 unused
-        self.assertAlmostEqual(h.cost_weighted, 5.0)  # 500 of 10k fixed tokens
+        # cost: the 5 unused descriptions (500 tokens) re-read in every call, whatever the overhead
+        cost = sum(min(1.0, 500 / c.context) * c.weighted_by_type["cache_read"] for c in calls)
+        self.assertGreater(cost, 0)
+        for share, status in ((6, BAD), (3, WARN), (1, GOOD)):
+            s.weighted = cost * 100 / share
+            h = area("skills", s, calls)
+            self.assertStatus(h, status)
+            self.assertAlmostEqual(h.cost_weighted, cost)
+        s.weighted = cost * 100 / 6
         for i in range(1, 5):
             sk.used[f"sk{i}"] = 1
-        self.assertStatus(area("skills", s), GOOD)  # 1 of 6
+        h = area("skills", s, calls)  # 1 of 6 unused: a smaller cost, the same rule
+        self.assertAlmostEqual(h.cost_weighted, cost / 5)
+        self.assertStatus(h, GOOD)
         sk.named["sk5"] = 2
-        h = area("skills", s)
-        self.assertStatus(h, WARN)
-        self.assertIn("sk5", h.verdict)
-        self.assertNotIn("sk5", area("skills", s, namer=Namer(True)).verdict)
+        self.assertIn("sk5", area("skills", s, calls).verdict)
+        self.assertNotIn("sk5", area("skills", s, calls, namer=Namer(True)).verdict)
         sk.conversations = 0
-        self.assertStatus(area("skills", s), NA)
+        self.assertStatus(area("skills", s, calls), NA)
 
     def test_project_map(self):
         reads = calls_of(tools=[READ])
@@ -224,7 +261,8 @@ class AreaTest(_Case):
         self.assertIn("util.py", h.verdict)
         project.instructions = [InstructionFile("CLAUDE.md", 300)]
         h = area("project_map", s, reads)
-        self.assertStatus(h, BAD)
+        self.assertStatus(h, WARN)  # no cost to count: the old rule, capped at "needs work"
+        self.assertEqual(h.thresholds["rating"], "ratio")
         self.assertIn("300", h.verdict)
         s.hotspots_hidden = True
         self.assertStatus(area("project_map", s, reads), NA)
@@ -391,7 +429,8 @@ class ScoreTest(_Case):
         self.assertEqual(data["do_first"][0]["cost_pct"], 25.0)
         explore = next(h for h in data["habits"] if h["key"] == "explore")
         self.assertEqual(explore["thresholds"], {"good": 15, "bad": 25, "unit": "%",
-                                                 "higher_is_better": False})
+                                                 "higher_is_better": False, "rating": "cost",
+                                                 "cost_good": 2, "cost_bad": 5})
         self.assertEqual(explore["status_name"], "bad")
 
 

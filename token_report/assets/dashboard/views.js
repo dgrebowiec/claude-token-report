@@ -696,6 +696,9 @@
     h_why: 'Dlaczego to ważne', h_seen: 'Co widać', h_do: 'Co zrobić', h_data: 'Pokaż dane',
     h_copy: 'Kopiuj', h_copied: 'Skopiowano: {v}', h_copy_err: 'Nie udało się skopiować',
     h_lim_good: 'dobrze {op} {v}', h_lim_bad: 'źle {op} {v}', h_value: 'wartość {v}',
+    h_lim_cost: 'ocena wg kosztu: dobrze < {g} · źle > {b} zużycia',
+    h_metric_lims: 'Pasek pokazuje koszt jako % zużycia; o statusie decyduje koszt, nie wartość obok. Progi samej wartości (porada w raporcie tekstowym): {v}.',
+    h_lim_ratio: 'Kosztu tego obszaru nie da się policzyć, więc status wynika z samej wartości (najwyżej „do poprawy”).',
     h_session: 'sesja {v}', h_view_tool: '{v}: {t}'
   });
   Object.assign(D.i18n.en, {
@@ -713,6 +716,9 @@
     h_why: 'Why it matters', h_seen: 'What the data shows', h_do: 'What to do', h_data: 'Show the data',
     h_copy: 'Copy', h_copied: 'Copied: {v}', h_copy_err: 'Could not copy',
     h_lim_good: 'good {op} {v}', h_lim_bad: 'bad {op} {v}', h_value: 'value {v}',
+    h_lim_cost: 'rated by cost: good < {g} · bad > {b} of usage',
+    h_metric_lims: 'The bar shows the cost as % of usage; the status comes from the cost, not from the value beside it. Limits of the value itself (the text report tip): {v}.',
+    h_lim_ratio: 'The cost of this area cannot be counted, so the status comes from the value alone (at most “needs work”).',
     h_session: 'session {v}', h_view_tool: '{v}: {t}'
   });
 
@@ -772,11 +778,24 @@
   function meter(hb) {
     var th = hb.thresholds || {}, v = hb.metric.value, unit = hb.metric.unit;
     var g = th.good, b = th.bad, up = !!th.higher_is_better;
-    var lims = [];
-    if (g != null) lims.push(t('h_lim_good', { op: up ? '≥' : '≤', v: metricText(g, unit) }));
-    if (b != null) lims.push(t('h_lim_bad', { op: up ? '<' : '>', v: metricText(b, unit) }));
-    var head = h('div.hm-head', [h('span.hm-val', metricText(v, unit)), h('span.hm-lim', lims.join(' · '))]);
-    if (g == null || b == null || g === b) return h('div.hmeter', [head]);
+    var lims = [], shown = metricText(v, unit), note = null;
+    if (th.rating === 'cost') {
+      // the status comes from the cost (share of usage), not from the metric: the bar shows the cost
+      var mlims = [];
+      if (g != null) mlims.push(t('h_lim_good', { op: up ? '≥' : '≤', v: metricText(g, unit) }));
+      if (b != null) mlims.push(t('h_lim_bad', { op: up ? '<' : '>', v: metricText(b, unit) }));
+      note = t('h_metric_lims', { v: mlims.join(' · ') });
+      g = th.cost_good; b = th.cost_bad; up = false; unit = '%';
+      v = hb.metric.value == null ? null : hb.cost_pct;
+      lims.push(t('h_lim_cost', { g: metricText(g, unit), b: metricText(b, unit) }));
+    } else {
+      if (g != null) lims.push(t('h_lim_good', { op: up ? '≥' : '≤', v: metricText(g, unit) }));
+      if (b != null) lims.push(t('h_lim_bad', { op: up ? '<' : '>', v: metricText(b, unit) }));
+      if (hb.status !== 'na') note = t('h_lim_ratio');
+    }
+    var head = h('div.hm-head', [h('span.hm-val', shown), h('span.hm-lim', lims.join(' · '))]);
+    var foot = note ? h('div.hm-scale-note.muted', { style: 'font-size:.8em' }, note) : null;
+    if (g == null || b == null || g === b) return h('div.hmeter', [head, foot]);
     var lo = Math.min(g, b), hi = Math.max(g, b);
     var max = unit === '%' && up ? 100 : Math.max(hi * 1.5, v != null ? v * 1.08 : 0);
     if (unit === '%') max = Math.max(Math.min(max, 100), hi * 1.1);
@@ -792,7 +811,7 @@
     if (v != null) bar.appendChild(h('span.hm-mark.hm-' + hb.status, { style: 'left:' + at(v) + '%' }));
     var scale = h('div.hm-scale', [h('span', { style: 'left:' + at(lo) + '%' }, metricText(lo, unit)),
       h('span', { style: 'left:' + at(hi) + '%' }, metricText(hi, unit))]);
-    return h('div.hmeter', [head, bar, scale]);
+    return h('div.hmeter', [head, bar, scale, foot]);
   }
 
   function evidenceLinks(list) {

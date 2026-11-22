@@ -1,8 +1,9 @@
 """Habit card: every area of using Claude Code rated good / needs work / bad, with what it cost
 and what to do about it — also when it is fine.
 
-The "bad" limits are the thresholds of tips.py (a tip is shown above them); the "good" limits are
-new and documented in docs/references/dashboard.md. An area without enough data is "na", never
+The status of an area comes from its cost as a share of the total usage (COST_GOOD_PCT /
+COST_BAD_PCT); the metric's own limits (the thresholds of tips.py as "bad", new "good" ones, see
+docs/references/dashboard.md) are shown beside it and drawn in the trend. An area without enough data is "na", never
 "good". `habits()` works on any set of calls: the whole period, one session or one week
 (`hotspots=False` when `aggregate()` ran without the project map and the shell / skill analysis:
 those areas are then "na").
@@ -72,6 +73,10 @@ SIMPLE_ACTIVITIES = frozenset(EXPLORE_KEYS | {"bash_git", "bash_fileops", "bash_
                                               "todo"})
 CHEAP_MODEL = "claude-sonnet-5"  # what "a cheaper model" is priced as
 
+# the status of every rated area comes from its cost as a share of the total usage
+COST_GOOD_PCT = 2  # below: good
+COST_BAD_PCT = 5  # above: bad; in between: needs work
+
 SCORE_POINTS = {GOOD: 100, WARN: 50, BAD: 0}
 SCORE_FLOOR = 0.1  # every rated area weighs at least this share of the most expensive one
 DO_FIRST = 3
@@ -108,16 +113,24 @@ class Habit:
                 "evidence": self.evidence}
 
 
-def _rate(value: float, good: float, bad: float, higher_is_better: bool = False) -> str:
-    """"bad" past the tip threshold (strictly, like tips.py), "good" up to the good limit"""
-    if higher_is_better:
-        return GOOD if value >= good else BAD if value < bad else WARN
-    return GOOD if value <= good else BAD if value > bad else WARN
+def _cost_status(cost: float, total: float) -> str:
+    """the status of an area: what it costs as a share of the total usage (good below
+    COST_GOOD_PCT, bad above COST_BAD_PCT); the ratio the card shows does not decide it"""
+    share = pct(cost, total) if total else 0.0
+    return GOOD if share < COST_GOOD_PCT else BAD if share > COST_BAD_PCT else WARN
 
 
 def _limits(good: Optional[float], bad: Optional[float], unit: str,
-            higher_is_better: bool = False) -> Dict[str, Any]:
-    return {"good": good, "bad": bad, "unit": unit, "higher_is_better": higher_is_better}
+            higher_is_better: bool = False, by_cost: bool = True) -> Dict[str, Any]:
+    """`good` / `bad`: the limits of the metric shown (tips.py thresholds, the trend's reference
+    line); `rating` says what decides the status: the cost (`cost_good` / `cost_bad`, percent of
+    usage) or, for areas whose cost cannot be counted, the metric's own rule"""
+    out: Dict[str, Any] = {"good": good, "bad": bad, "unit": unit,
+                           "higher_is_better": higher_is_better,
+                           "rating": "cost" if by_cost else "ratio"}
+    if by_cost:
+        out.update(cost_good=COST_GOOD_PCT, cost_bad=COST_BAD_PCT)
+    return out
 
 
 def _excess(value: float, good: float, total: float) -> float:
@@ -141,6 +154,7 @@ class _Facts:
     out_main: float = 0.0  # weighted output tokens: main conversation
     out_sub: float = 0.0  # ... subagents
     out_parts: Dict[str, float] = field(default_factory=dict)  # weighted output by OUTPUT_PARTS
+    main_reads: List[Any] = field(default_factory=list)  # (context, cache-read weight) per main call
     big_count: int = 0
     big_cost: float = 0.0
     big_tools: Counter[str] = field(default_factory=collections.Counter)
@@ -216,6 +230,8 @@ def _collect(calls: Sequence["Call"],
             facts.out_sub += ow
         else:
             facts.out_main += ow
+            if call.context:
+                facts.main_reads.append((call.context, call.weighted_by_type.get("cache_read", 0.0)))
         for part, w in output_parts(call).items():
             facts.out_parts[part] = facts.out_parts.get(part, 0.0) + w
         expensive = model_weight(call.model) >= EXPENSIVE_MODEL_WEIGHT
@@ -331,7 +347,7 @@ def _cache(c: _Ctx) -> Habit:
                    limits, "%")
     rb = s.rebuilds
     value = pct(rb.waste, c.total)
-    status = _rate(value, REBUILD_GOOD_PCT, REBUILD_WASTE_PCT)
+    status = _cost_status(rb.waste, c.total)
     actions = [action_cache()]
     if rb.count:
         cause = max(rb.waste_by_cause, key=lambda k: rb.waste_by_cause[k])
@@ -393,7 +409,7 @@ def _long_context(c: _Ctx) -> Habit:
     long_sessions = sorted((k for k, v in s.by_session.items() if v.long_calls),
                            key=lambda k: -s.by_session[k].long_weighted)
     evidence = [{"view": "context"}] + _session_links(long_sessions)
-    return Habit(key, title, _rate(value, LONG_CTX_GOOD_PCT, LONG_CTX_PCT),
+    return Habit(key, title, _cost_status(_excess(value, LONG_CTX_GOOD_PCT, c.total), c.total),
                  {"value": value, "unit": "%"}, limits,
                  _excess(value, LONG_CTX_GOOD_PCT, c.total), why, verdict, actions, evidence)
 
@@ -428,7 +444,7 @@ def _bash_noise(c: _Ctx) -> Habit:
                          f" The biggest: {top.name} ({top.unlimited}×).")
             actions.append(f"{top.name}: {advice(top.name)}.")
     actions.append(action_bash_rule())
-    return Habit(key, title, _rate(value, NOISE_GOOD_PCT, NOISE_PCT), {"value": value, "unit": "%"},
+    return Habit(key, title, _cost_status(w.noisy_weighted, c.total), {"value": value, "unit": "%"},
                  limits, w.noisy_weighted, why, verdict, actions,
                  [{"view": "tools", "tool": "Bash"}])
 
@@ -465,7 +481,7 @@ def _model(c: _Ctx) -> Habit:
     actions = [action_model(),
                L("Subagentom do szukania ustaw tańszy model (pole model: w definicji agenta).",
                  "Give search subagents a cheaper model (the model: field of the agent definition).")]
-    return Habit(key, title, _rate(value, TOP_MODEL_GOOD_PCT, TOP_MODEL_PCT),
+    return Habit(key, title, _cost_status(f.model_saving, c.total),
                  {"value": value, "unit": "%"}, limits, f.model_saving, why, verdict, actions,
                  [{"view": "overview"}])
 
@@ -492,16 +508,11 @@ def _skills(c: _Ctx) -> Habit:
     share = len(unused) / len(sk.available)
     value = share * 100
     many = len(sk.available) >= UNUSED_SKILLS_MIN
-    if many and share >= UNUSED_SKILL_SHARE:  # the tips.py rule
-        status = BAD
-    elif named or (many and share > UNUSED_SKILL_GOOD_SHARE):
-        status = WARN
-    else:
-        status = GOOD
     unused_tokens = sk.unused_tokens()
-    s = c.stats
-    cost = s.overhead_weighted * min(1.0, unused_tokens / s.overhead_tokens) \
-        if s.overhead_tokens else 0.0
+    # the cost: re-reading the unused skills' descriptions in every main-conversation call (their
+    # share of the call's context x the cache-read weight); independent of the overhead estimate
+    cost = sum(min(1.0, unused_tokens / ctx) * reads for ctx, reads in c.facts.main_reads)
+    status = _cost_status(cost, c.total)
     verdict = L(f"{len(unused)} z {len(sk.available)} skilli nie zostało ani razu użytych (ok. "
                 f"{fmt_tok(unused_tokens)} tokenów opisów w każdej rozmowie).",
                 f"{len(unused)} of {len(sk.available)} skills were never used (about "
@@ -531,7 +542,7 @@ def _project_map(c: _Ctx) -> Habit:
             "CLAUDE.md też kosztuje: ładuje się w całości przy każdym wywołaniu.",
             "What CLAUDE.md does not say, Claude looks up again in every conversation. A CLAUDE.md "
             "that is too long costs too: all of it loads with every call.")
-    limits = _limits(0, None, "count")
+    limits = _limits(0, None, "count", by_cost=False)
     s = c.stats
     if c.few:
         return _na(key, title, why, _few(c), limits, "count")
@@ -573,7 +584,8 @@ def _project_map(c: _Ctx) -> Habit:
                        f"{os.path.basename(item.name)} ({os.path.basename(p.root)}) has "
                        f"{item.lines} lines and was read {item.uses} times."))
         actions.append(action_large_file())
-    status = BAD if long_files else WARN if missing or large else GOOD
+    # its cost cannot be counted, so the status keeps the old rule, capped at "needs work"
+    status = WARN if long_files or missing or large else GOOD
     if not parts:
         parts.append(L("Claude nie szukał w kółko tych samych rzeczy, a CLAUDE.md ma rozsądną "
                        "długość.", "Claude did not look up the same things again and again, and "
@@ -614,7 +626,7 @@ def _rereads(c: _Ctx) -> Habit:
                L("Przy dużym pliku proś o konkretny fragment (Read z offset/limit).",
                  "For a large file ask for a specific part (Read with offset/limit).")]
     cost = c.facts.read_cost * rr.repeats / rr.reads
-    return Habit(key, title, _rate(value, REREAD_GOOD_PCT, REREAD_PCT),
+    return Habit(key, title, _cost_status(cost, c.total),
                  {"value": value, "unit": "%"}, limits, cost, why, verdict, actions,
                  [{"view": "cache"}])
 
@@ -640,7 +652,7 @@ def _explore(c: _Ctx) -> Habit:
     if parts and sum(parts.values()):
         top = max(parts, key=lambda k: parts[k])
         verdict += L(f" Najwięcej: {activity_name(top)}.", f" The most: {activity_name(top)}.")
-    return Habit(key, title, _rate(value, EXPLORE_GOOD_PCT, EXPLORE_PCT),
+    return Habit(key, title, _cost_status(_excess(value, EXPLORE_GOOD_PCT, c.total), c.total),
                  {"value": value, "unit": "%"}, limits,
                  _excess(value, EXPLORE_GOOD_PCT, c.total), why, verdict, [action_explore()],
                  [{"view": "overview"}])
@@ -715,7 +727,7 @@ def _output(c: _Ctx) -> Habit:
                          "Say in CLAUDE.md what answers you want (e.g. \"concise, no closing "
                          "summary\")."))
     cost = max(0.0, value - OUTPUT_GOOD_TOKENS) * turns
-    return Habit(key, title, _rate(value, OUTPUT_GOOD_TOKENS, OUTPUT_BAD_TOKENS),
+    return Habit(key, title, _cost_status(cost, c.total),
                  {"value": value, "unit": "tokens"}, limits, cost, why, verdict, actions,
                  [{"view": "overview"}])
 
@@ -761,8 +773,10 @@ def _overhead(c: _Ctx) -> Habit:
     if c.few:
         return _na(key, title, why, _few(c), limits, "tokens")
     if not s.overhead_tokens:
-        return _na(key, title, why, L("Za mało danych: brak początku głównej rozmowy.",
-                                      "Too little data: no start of a main conversation."),
+        return _na(key, title, why, L("Za mało danych: w tym zakresie żadna rozmowa się nie zaczyna (jej pierwsze "
+                                      "wywołanie jest poza zakresem albo to kontynuacja po /compact).",
+                                      "Too little data: no conversation starts in this range (its "
+                                      "first call is outside it, or it continues after /compact)."),
                    limits, "tokens")
     value = s.overhead_tokens
     share = pct(s.overhead_weighted, c.total)
@@ -776,7 +790,7 @@ def _overhead(c: _Ctx) -> Habit:
                  "conversation."),
                action_long_instructions()]
     cost = s.overhead_weighted * max(0.0, value - OVERHEAD_GOOD_TOKENS) / value
-    return Habit(key, title, _rate(value, OVERHEAD_GOOD_TOKENS, OVERHEAD_BAD_TOKENS),
+    return Habit(key, title, _cost_status(cost, c.total),
                  {"value": value, "unit": "tokens"}, limits, cost, why, verdict, actions,
                  [{"view": "cache"}])
 
@@ -827,7 +841,7 @@ def _big_results(c: _Ctx) -> Habit:
     actions.append(L("Po pracy z dużymi wynikami użyj /compact, żeby nie czytać ich dalej.",
                      "After working with large results run /compact so they are not read again."))
     top = sorted(f.big_by_session, key=lambda k: -f.big_by_session[k])
-    return Habit(key, title, _rate(value, BIG_RESULTS_GOOD_PCT, BIG_RESULTS_BAD_PCT),
+    return Habit(key, title, _cost_status(f.big_cost, c.total),
                  {"value": value, "unit": "%"}, limits, f.big_cost, why, verdict, actions,
                  [{"view": "tools"}] + _session_links(top))
 
@@ -856,13 +870,14 @@ def _subagents(c: _Ctx) -> Habit:
                  "For \"where is…\" and \"how does… work\" questions in a large codebase ask: "
                  "\"use the Explore subagent to find…\".")]
     if explore_share < SUB_EXPLORE_MIN_PCT:
-        status, cost = GOOD, 0.0
+        cost = 0.0
+        status = GOOD
         verdict += L(f" Szukanie to tylko {explore_share:.0f}% zużycia, więc nie ma czego oddawać.",
                      f" Searching is only {explore_share:.0f}% of usage, so there is little to "
                      f"hand over.")
     else:
-        status = _rate(value, SUB_GOOD_PCT, SUB_BAD_PCT, higher_is_better=True)
         cost = max(0.0, SUB_GOOD_PCT / 100 * f.explore - f.explore_sub) * SUB_SAVING
+        status = _cost_status(cost, c.total)
     return Habit(key, title, status, {"value": value, "unit": "%"}, limits, cost, why, verdict,
                  actions, [{"view": "overview"}])
 

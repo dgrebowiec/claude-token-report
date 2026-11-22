@@ -69,10 +69,11 @@ class WeekCard:
 
 
 def card_of(calls: Sequence["Call"], sessions: Mapping["SessionKey", "SessionMeta"],
-            namer: "Namer") -> WeekCard:
+            namer: "Namer", span: Tuple[Optional[datetime.date], Optional[datetime.date]] = (None, None)
+            ) -> WeekCard:
     """the habit card of a set of calls without the project map (fast); the Namer is used, so the
     caller holds the DataStore lock"""
-    stats = aggregate(list(calls), sessions, namer, hotspots=False)
+    stats = aggregate(list(calls), sessions, namer, hotspots=False, span=span)
     full = habits(stats, calls, sessions, namer, hotspots=False)
     card = [h for h in full if h.key not in NEEDS_HOTSPOTS]
     sc = habit_score(card)

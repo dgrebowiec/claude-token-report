@@ -198,15 +198,23 @@ obszary z `NEEDS_HOTSPOTS` — szum Bash, skille, mapa projektu — mają wtedy 
 
 **Habit** (pola JSON): `key`, `title`, `status` (`good` / `warn` / `bad` / `na`) i `status_name`,
 `metric {value, unit}` (`unit`: `%`, `tokens`, `count`; `value: null` przy `na`), `thresholds {good, bad,
-unit, higher_is_better}`, `cost_weighted` i `cost_pct` (% tokenów ważonych w filtrze), `why` (dlaczego to
+unit, higher_is_better, rating, cost_good, cost_bad}`, `cost_weighted` i `cost_pct` (% tokenów ważonych w filtrze), `why` (dlaczego to
 ważne), `verdict` (co widać w danych; przy `na` — dlaczego brak oceny), `actions` (konkretne kroki),
 `evidence` (`{"view": "cache"|"context"|"tools"|"overview"}`, przy narzędziach też `"tool"`, albo
 `{"view": "session", "session": "<id>"}` — do 3 sesji).
 
-**Statusy.** `bad`, gdy metryka przekracza próg porady z `tips.py` (ten sam próg, przy którym raport pokazuje
-poradę; stałe importowane, nie kopiowane); `good` do progu „dobrze”; `warn` pomiędzy. Przy mniej niż
+**Statusy.** Status obszaru wynika z jego **kosztu** (`cost_weighted`) jako % całego zużycia w filtrze
+(`cost_pct`): `good` poniżej `COST_GOOD_PCT` = 2%, `warn` od 2% do 5% włącznie, `bad` powyżej
+`COST_BAD_PCT` = 5% (stałe w `habits.py`; `thresholds.rating = "cost"`, `cost_good`, `cost_bad`). Metryka
+(wskaźnik) i werdykt zostają bez zmian i pokazują, co się dzieje; progi wskaźnika z kolumny „dobrze / źle”
+(`thresholds.good`, `bad`) to progi porad `tips.py` (stałe importowane, nie kopiowane) i „dobrze” do
+linii odniesienia w Trendzie — nie decydują już o statusie. Dla obszarów „im więcej, tym lepiej”
+(`subagents`) koszt to możliwa oszczędność i obowiązuje ta sama reguła. Wyjątek: `project_map` — jego koszt
+jest zawsze 0 (nie da się policzyć), więc status zostaje z dawnej reguły, ale co najwyżej `warn`
+(`thresholds.rating = "ratio"`). Przy mniej niż
 `FEW_CALLS` (30) wywołaniach każdy obszar ma `na` („za mało danych”), tak samo gdy brak danych dla
-obszaru — nigdy `good`.
+obszaru — nigdy `good`. Karta w dashboardzie rysuje pasek kosztu (strefy 2% / 5%) i podpisuje, że ocena
+idzie po koszcie.
 
 | obszar (`key`) | metryka | dobrze / źle | koszt (`cost_weighted`) | działania |
 |---|---|---|---|---|
@@ -214,14 +222,14 @@ obszaru — nigdy `good`.
 | długie rozmowy (`long_context`) | wywołania przy kontekście 200k+ w % | ≤ 10 / > 20 (`LONG_CTX_PCT`) | nadwyżka ponad próg „dobrze” | `/clear` przy nowym zadaniu, `/compact` z wskazówką (gdy są rozmowy 150k+ bez `/compact`) |
 | szum Bash (`bash_noise`) | `waste.noisy_weighted` w % | ≤ 0,3 / > 1 (`NOISE_PCT`) | `waste.noisy_weighted` | rada dla najdroższej rodziny poleceń (`waste.advice()`), reguła w CLAUDE.md |
 | wybór modelu (`model`) | % zużycia agentów (rozmowa lub przebieg subagenta), w których ≥ 80% (`SIMPLE_AGENT_SHARE`) to proste czynności (`SIMPLE_ACTIVITIES`), na modelu o wadze ≥ 0,8; mieszane rozmowy nie są oceniane | ≤ 50 / > 80 (`TOP_MODEL_PCT`) | o ile mniej ważyłyby te wywołania na `claude-sonnet-5` (część wywołania wg `call_activities`) | `/model` do prostych zadań, tańszy model subagentów (`model:` w definicji agenta) |
-| skille (`skills`) | % nieużywanych skilli z listy | ≤ 25 / ≥ 50 przy ≥ 5 skillach (`UNUSED_SKILL_SHARE`, `UNUSED_SKILLS_MIN`); skill wspomniany, a niewywołany → co najmniej `warn` | `overhead_weighted × tokeny opisów nieużywanych / overhead_tokens` | usuń/wyłącz nieużywane, poproś o skill wprost lub popraw jego opis |
-| mapa projektu i CLAUDE.md (`project_map`) | liczba rzeczy szukanych w kilku rozmowach, których nie ma w CLAUDE.md (2 główne projekty) | `good` bez takich rzeczy; `warn`, gdy są albo gdy często czytany plik ma ≥ 800 linii; `bad`, gdy plik instrukcji ma > 200 linii (`LONG_INSTRUCTIONS`) | 0 (nie da się policzyć) | mapa projektu (`--project-map`), `.claude/rules/` z `paths:`, podział dużego pliku |
+| skille (`skills`) | % nieużywanych skilli z listy | ≤ 25 / ≥ 50 przy ≥ 5 skillach (`UNUSED_SKILL_SHARE`, `UNUSED_SKILLS_MIN`); skill wspomniany, a niewywołany → co najmniej `warn` | ponowne czytanie opisów nieużywanych skilli (tokeny opisów, nie więcej niż kontekst) w każdym wywołaniu głównej rozmowy × waga odczytu z cache; nie zależy od narzutu | usuń/wyłącz nieużywane, poproś o skill wprost lub popraw jego opis |
+| mapa projektu i CLAUDE.md (`project_map`) | liczba rzeczy szukanych w kilku rozmowach, których nie ma w CLAUDE.md (2 główne projekty) | `good` bez takich rzeczy; `warn`, gdy są albo gdy często czytany plik ma ≥ 800 linii; `bad`, gdy plik instrukcji ma > 200 linii (`LONG_INSTRUCTIONS`) | 0 (nie da się policzyć; status z tej reguły, najwyżej `warn`) | mapa projektu (`--project-map`), `.claude/rules/` z `paths:`, podział dużego pliku |
 | ponowne odczyty (`rereads`) | % odczytów fragmentów już w rozmowie | ≤ 10 / > 20 (`REREAD_PCT`), ocena od 20 odczytów (`REREAD_MIN_READS`) | koszt wyników Read × udział powtórzeń | reguła w CLAUDE.md, Read z offset/limit |
 | szukanie i czytanie (`explore`) | `EXPLORE_KEYS` w głównej rozmowie (subagenci nie są liczeni) w % zużycia | ≤ 15 / > 25 (`EXPLORE_PCT`) | nadwyżka ponad próg „dobrze” | wskazuj pliki i funkcje, mapa w CLAUDE.md, subagent do szukania |
 | długość odpowiedzi (`output`) | tokeny ważone wyjścia **na prośbę użytkownika** (bezwzględnie, jednostka `tokens`; nie udział w zużyciu, więc nie rośnie, gdy spada reszta) | ≤ 100k / > 150k (`OUTPUT_GOOD_TOKENS`, `OUTPUT_BAD_TOKENS` w `tips.py`) | nadwyżka ponad próg „dobrze” × liczba próśb | zależnie od największej części wyjścia: niższy effort (myślenie), punktowe zmiany zamiast przepisywania plików, skrypty w plikach, wąskie zadania dla subagentów; reguła zwięzłych odpowiedzi tylko gdy widoczny tekst ≥ 15% i nie ma jej w `~/.claude/CLAUDE.md` |
 
 Długość odpowiedzi — szczegóły. Wartość = (tokeny ważone wyjścia wszystkich wywołań) / (prośby użytkownika; komendy `/clear`, `/compact`… nie są prośbami). Opis karty pokazuje podział na głównych rozmowę i subagentów oraz na części wyjścia: widoczny tekst (`Call.text_chars`), wejścia narzędzi (Write/Edit/MultiEdit/NotebookEdit, Bash, Agent, inne) liczone ze znaków przez `CHARS_PER_TOKEN` (2,1; przy przekroczeniu wyjścia skalowane w dół) oraz reszta = myślenie + narzut (szacunek; treść myślenia nie jest w transkryptach). Progi z danych (2026-10-19..11-21): tygodnie pełne 113k / 123k / 147k / 162k, dni z ≥ 8 prośbami (n = 33) mają kwartyle 47k / 71k / 107k; „dobrze” ≤ 100k ≈ górny kwartyl dni, „źle” > 150k = powyżej trzech z czterech pełnych tygodni. Typowy podział: widoczny tekst 4–9%, Write/Edit 15–24%, Bash 25–32%, myślenie i narzut ~40–47%; subagenci to ~2/3 wyjścia. Jeśli `~/.claude/CLAUDE.md` (albo `$CLAUDE_CONFIG_DIR`) zawiera już regułę o zwięzłych odpowiedziach (słowa: concise, zwięźle, brief, terse, short answers, krótko), karta to mówi zamiast ją proponować. Trend: `thresholds.good` (100k) rysuje przerywaną linię „dobrze”, `higher_is_better = false`.
-| stały narzut (`overhead`) | `overhead_tokens` (mediana kontekstu pierwszego wywołania) | ≤ 25k / > 50k tokenów | `overhead_weighted ×` część ponad 25k | wyłącz nieużywane MCP (`/mcp`), skróć CLAUDE.md |
+| stały narzut (`overhead`) | `overhead_tokens` (mediana kontekstu pierwszego wywołania rozmów, które naprawdę zaczynają się w analizowanych wywołaniach: pierwsze wywołanie pliku w ogóle — `SessionMeta.first_calls` — i plik nie zaczyna się od podsumowania compact, `SessionMeta.continued`; gdy żadna rozmowa się nie zaczyna w zakresie, 0 i `na`: „w tym zakresie żadna rozmowa się nie zaczyna”; dane spoza zakresu nie są używane) | ≤ 25k / > 50k tokenów | `overhead_weighted ×` część ponad 25k | wyłącz nieużywane MCP (`/mcp`), skróć CLAUDE.md |
 | duże wyniki narzędzi (`big_results`) | koszt wyników ≥ 5k tokenów (poza Bash) w % | ≤ 5 / > 15 | ich koszt wyniku (ponowne czytanie liczone do najbliższego `/compact`) | wg narzędzia: Read fragmentami, węższe zapytania MCP, krótkie podsumowanie subagenta, konkretne pytanie w WebFetch; `/compact` po pracy z dużymi wynikami |
 | subagenci do szukania (`subagents`) | % szukania i czytania wykonanego w subagentach (wyżej = lepiej) | ≥ 30 / < 10; `good`, gdy szukanie to < 10% zużycia | `(30% szukania − szukanie w subagentach) × 0,5` | „użyj subagenta Explore, żeby znalazł…” |
 
@@ -275,7 +283,7 @@ sprawdzane, żeby link z przefiltrowanego widoku działał), więc liczby są te
 Opcjonalne `calls=a-b` (0-indeksowane numery wywołań osi czasu, oba końce włącznie; `b` za końcem jest
 przycinane, `a` za końcem, `a > b` albo zły format → 400, całość `0-(n-1)` = cała sesja) zawęża **wszystko poza
 filtrami** do tych wywołań: karty, modele, subagenci, pliki, wyszukiwania, narzędzia, najdroższe wyniki,
-karta nawyków, prośby i kompaktowania (prośba należy do pierwszego wywołania po niej — jak znaczniki na osi
+karta nawyków (liczona z samych wybranych wywołań i z meta przyciętej do nich: liczba próśb, kompaktowania; stały narzut jest `na`, gdy zakres nie obejmuje początku rozmowy), prośby i kompaktowania (prośba należy do pierwszego wywołania po niej — jak znaczniki na osi
 czasu, `_slice_session()`). `timeline[].i` i `top_results[].i` zostają numerami w całej sesji; odpowiedź ma
 dodatkowo `range {from, to, n}`. Przyczyny przebudów liczone są ze wszystkich kompaktowań sesji, ale przebudowa
 na pierwszym wywołaniu zakresu nie jest widoczna (brak poprzedniego wywołania). Pola:
