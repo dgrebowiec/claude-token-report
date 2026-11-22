@@ -159,6 +159,17 @@ class AreaTest(_Case):
         calls = calls_of()  # text replies only: no simple activity
         self.assertStatus(area("model", aggregated(calls), calls), NA)
 
+    def test_model_judges_whole_agents(self):
+        mixed = calls_of(tools=[READ])  # a conversation that also does real work is not judged
+        for call in mixed[::2]:
+            call.tools = {"x": ("Edit", {"file_path": "/a", "old_string": "a", "new_string": "b"})}
+            call._finish()
+        simple_sub = calls_of(tools=[READ], sub=True)
+        calls = mixed + simple_sub
+        h = area("model", aggregated(calls), calls)
+        self.assertEqual(h.metric["value"], 100.0)
+        self.assertIn("1 agents", h.verdict)
+
     def test_skills(self):
         s = stats_of()
         s.overhead_tokens, s.overhead_weighted = 10_000.0, 100.0
@@ -210,13 +221,16 @@ class AreaTest(_Case):
         self.assertStatus(area("rereads", s), NA)
 
     def test_explore(self):
-        s = stats_of()
-        s.by_activity["read"].weighted = 400.0
-        h = area("explore", s)
+        calls = calls_of(tools=[READ])
+        s = aggregated(calls)
+        h = area("explore", s, calls)
         self.assertStatus(h, BAD)
-        self.assertAlmostEqual(h.cost_weighted, 250.0)
-        s.by_activity["read"].weighted = 50.0
-        self.assertStatus(area("explore", s), GOOD)
+        self.assertGreater(h.cost_weighted, 0)
+        subs = calls_of(tools=[READ], sub=True)  # the same searching in a subagent is not judged
+        s = aggregated(subs)
+        h = area("explore", s, subs)
+        self.assertStatus(h, GOOD)
+        self.assertEqual(h.metric["value"], 0.0)
 
     def _output_calls(self, output_tokens, n=FEW_CALLS, **kw):
         calls = []
@@ -344,10 +358,11 @@ class ScoreTest(_Case):
         self.assertEqual(sc.counts, {BAD: 2, WARN: 2, GOOD: 1, NA: 1})
 
     def test_json(self):
-        s = stats_of()
+        calls = calls_of(tools=[READ])
+        s = stats_of(weighted=sum(c.weighted for c in calls) / 0.4)  # searching is 40% of usage
         s.by_activity["read"].weighted = 400.0
         s.weighted_by_type["output"] = 300.0
-        data = json.loads(json.dumps(habits_json(habits(s, []), s.weighted)))
+        data = json.loads(json.dumps(habits_json(habits(s, calls), s.weighted)))
         self.assertEqual([h["key"] for h in data["habits"]], list(AREA_KEYS))
         self.assertTrue(0 <= data["score"] <= 100)
         self.assertEqual(data["do_first"][0]["key"], "explore")

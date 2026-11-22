@@ -67,6 +67,7 @@ SUB_EXPLORE_MIN_PCT = 10  # below this share of usage there is little searching 
 SUB_SAVING = 0.5  # assumption: a subagent's search costs about half of the same in the main chat
 
 # activities a cheaper model handles as well (model choice area)
+SIMPLE_AGENT_SHARE = 0.8  # an agent is "simple" when this share of its usage is simple activities
 SIMPLE_ACTIVITIES = frozenset(EXPLORE_KEYS | {"bash_git", "bash_fileops", "bash_wait", "bg",
                                               "todo"})
 CHEAP_MODEL = "claude-sonnet-5"  # what "a cheaper model" is priced as
@@ -131,9 +132,10 @@ class _Facts:
     """what the areas need beyond Stats, collected in one pass over the calls"""
     explore_main: float = 0.0
     explore_sub: float = 0.0
-    simple: float = 0.0  # weighted tokens of simple activities
-    simple_expensive: float = 0.0  # ... on a model of EXPENSIVE_MODEL_WEIGHT or more
+    simple: float = 0.0  # weighted tokens of the agents that did (almost) only simple activities
+    simple_expensive: float = 0.0  # ... of those on a model of EXPENSIVE_MODEL_WEIGHT or more
     model_saving: float = 0.0  # what those would weigh less on CHEAP_MODEL
+    simple_agents: int = 0  # how many such agents (a conversation or a subagent run)
     known_results: int = 0  # tool results of a known size
     read_cost: float = 0.0  # result cost of all Read results
     out_main: float = 0.0  # weighted output tokens: main conversation
@@ -204,7 +206,10 @@ def _compaction_times(sessions: Optional[Mapping["SessionKey", "SessionMeta"]]
 def _collect(calls: Sequence["Call"],
              sessions: Optional[Mapping["SessionKey", "SessionMeta"]]) -> _Facts:
     facts = _Facts()
-    cheap_cache: Dict[int, float] = {}
+    # per agent (the conversation or one subagent run): its weighted tokens, those of simple
+    # activities and the saving a cheaper model would give on them. The model is chosen per
+    # agent, so only an agent that did simple things throughout is judged.
+    units: Dict["FileKey", List[float]] = collections.defaultdict(lambda: [0.0, 0.0, 0.0, 0.0])
     for call in calls:
         ow = call.weighted_by_type.get("output", 0.0)
         if call.is_subagent:
@@ -214,6 +219,8 @@ def _collect(calls: Sequence["Call"],
         for part, w in output_parts(call).items():
             facts.out_parts[part] = facts.out_parts.get(part, 0.0) + w
         expensive = model_weight(call.model) >= EXPENSIVE_MODEL_WEIGHT
+        unit = units[call.file_key]
+        unit[0] += call.weighted
         for key, share in call_activities(call):
             w = call.weighted * share
             if key in EXPLORE_KEYS:
@@ -222,13 +229,19 @@ def _collect(calls: Sequence["Call"],
                 else:
                     facts.explore_main += w
             if key in SIMPLE_ACTIVITIES:
-                facts.simple += w
+                unit[1] += w
                 if expensive:
-                    facts.simple_expensive += w
-                    if id(call) not in cheap_cache:
-                        cheap = sum(weighted_by_type(call.tokens, CHEAP_MODEL).values())
-                        cheap_cache[id(call)] = max(0.0, call.weighted - cheap)
-                    facts.model_saving += cheap_cache[id(call)] * share
+                    cheap = sum(weighted_by_type(call.tokens, CHEAP_MODEL).values())
+                    unit[3] += max(0.0, call.weighted - cheap) * share
+        if expensive:
+            unit[2] += call.weighted
+    for total, simple, expensive_w, saving in units.values():
+        if total and simple / total >= SIMPLE_AGENT_SHARE:
+            facts.simple_agents += 1
+            facts.simple += total
+            if expensive_w:
+                facts.simple_expensive += expensive_w
+                facts.model_saving += saving
 
     # large results: re-read by the later calls of the conversation up to the next /compact
     compactions = _compaction_times(sessions)
@@ -422,22 +435,29 @@ def _bash_noise(c: _Ctx) -> Habit:
 
 def _model(c: _Ctx) -> Habit:
     key, title = "model", L("Wybór modelu", "Model choice")
-    why = L("Drogi model obciąża limit kilka razy szybciej. Czytanie plików, szukanie czy git "
-            "tańszy model zrobi równie dobrze.",
-            "An expensive model uses the limit several times faster. A cheaper model reads files, "
-            "searches and runs git just as well.")
+    why = L("Drogi model obciąża limit kilka razy szybciej. Agent, który tylko czyta pliki, szuka "
+            "albo robi git, zrobi to równie dobrze na tańszym modelu. Oceniamy cały przebieg "
+            "agenta (rozmowę lub subagenta), nie pojedyncze wywołania: model zmienia się raz, "
+            "na początku, bo zmiana w trakcie przebudowuje cache.",
+            "An expensive model uses the limit several times faster. An agent that only reads "
+            "files, searches or runs git does it just as well on a cheaper model. We judge a whole "
+            "agent run (a conversation or a subagent), not single calls: the model is chosen once, "
+            "at the start, because switching midway rebuilds the cache.")
     limits = _limits(TOP_MODEL_GOOD_PCT, TOP_MODEL_PCT, "%")
     f = c.facts
     if c.few:
         return _na(key, title, why, _few(c), limits, "%")
     if not f.simple:
-        return _na(key, title, why, L("Za mało danych: brak prostych czynności.",
-                                      "Too little data: no simple activities."), limits, "%")
+        return _na(key, title, why, L("Za mało danych: żaden agent nie robił samych prostych czynności.",
+                                      "Too little data: no agent did only simple activities."), limits, "%")
     value = pct(f.simple_expensive, f.simple)
-    verdict = L(f"{value:.0f}% prostych czynności (czytanie, szukanie, git, operacje na plikach) "
-                f"wykonał drogi model.",
-                f"{value:.0f}% of simple activities (reading, searching, git, file operations) ran "
-                f"on an expensive model.")
+    pc = int(SIMPLE_AGENT_SHARE * 100)
+    verdict = L(f"{f.simple_agents} agentów robiło niemal wyłącznie proste czynności (czytanie, "
+                f"szukanie, git, pliki; ≥{pc}% zużycia); {value:.0f}% ich zużycia poszło na drogi "
+                f"model. Rozmowy z mieszaną pracą nie są oceniane.",
+                f"{f.simple_agents} agents did almost only simple activities (reading, searching, "
+                f"git, files; ≥{pc}% of their usage); {value:.0f}% of their usage ran on an "
+                f"expensive model. Conversations with mixed work are not judged.")
     if c.stats.by_model:
         top_model, top = max(c.stats.by_model.items(), key=lambda kv: kv[1].weighted)
         verdict += L(f" Najwięcej zużycia: {top_model} ({pct(top.weighted, c.total):.0f}%).",
@@ -608,11 +628,15 @@ def _explore(c: _Ctx) -> Habit:
     limits = _limits(EXPLORE_GOOD_PCT, EXPLORE_PCT, "%")
     if c.few:
         return _na(key, title, why, _few(c), limits, "%")
-    s = c.stats
+    s, f = c.stats, c.facts
     parts = {k: s.by_activity[k].weighted for k in EXPLORE_KEYS if k in s.by_activity}
-    value = pct(sum(parts.values()), c.total)
-    verdict = L(f"Szukanie i czytanie kodu to {value:.0f}% zużycia.",
-                f"Searching and reading code is {value:.0f}% of usage.")
+    # only the main conversation is judged: searching in a subagent keeps the results out of the
+    # main context, which is the recommended practice (see "Subagents for broad searches")
+    value = pct(f.explore_main, c.total)
+    verdict = L(f"Szukanie i czytanie kodu w głównej rozmowie to {value:.0f}% zużycia "
+                f"(subagentów nie liczymy: {pct(f.explore_sub, c.total):.0f}%).",
+                f"Searching and reading code in the main conversation is {value:.0f}% of usage "
+                f"(subagents are not counted: {pct(f.explore_sub, c.total):.0f}%).")
     if parts and sum(parts.values()):
         top = max(parts, key=lambda k: parts[k])
         verdict += L(f" Najwięcej: {activity_name(top)}.", f" The most: {activity_name(top)}.")
