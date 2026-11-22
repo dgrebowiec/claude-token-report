@@ -41,7 +41,7 @@ def tool_key(name: Any) -> Tuple[str, str, Optional[str]]:
 class ToolRow:
     key: str  # the tool's name in the transcript, e.g. "Read", "mcp__github__search"
     name: str  # display name
-    activity: str  # activity key of classify_tool (for Bash: of its first use)
+    activity: str  # activity key of classify_tool (for Bash: the most common over its uses)
     server: Optional[str] = None  # MCP server
     uses: int = 0
     session_keys: Set["SessionKey"] = field(default_factory=set)
@@ -49,6 +49,7 @@ class ToolRow:
     weighted: float = 0.0  # share of the weighted tokens of the calls that used it
     result_cost: float = 0.0  # weighted tokens of writing and re-reading its results
     details: Dict[str, int] = field(default_factory=dict)  # Skill: skill -> uses; Agent: type
+    activities: Dict[str, int] = field(default_factory=dict, repr=False)  # activity -> uses
 
     @property
     def sessions(self) -> int:
@@ -103,6 +104,10 @@ def tool_usage(calls: Iterable["Call"], namer: Optional["Namer"] = None) -> List
         if row is None:
             row = rows[key] = ToolRow(key, name, classify_tool(res.name, res.input), server)
         row.uses += 1
+        if res.name == "Bash":
+            act = classify_tool(res.name, res.input)
+            row.activities[act] = row.activities.get(act, 0) + 1
+            row.activity = max(row.activities, key=lambda k: row.activities[k])
         row.session_keys.add(call.session_key)
         row.weighted += weighted
         if res.tokens is not None:

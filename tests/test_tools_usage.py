@@ -89,6 +89,13 @@ class ToolUsageTest(unittest.TestCase):
         self.assertEqual(tool_key("mcp__solo"), ("mcp__solo", "MCP solo", "solo"))
         self.assertEqual(tool_key("Agent"), ("Agent", "Agent", None))
 
+    def test_bash_activity_is_the_most_common_one(self):
+        from tests.test_habits import make_call
+        cmds = ["git status", "grep -n x a.py", "grep -n y b.py", "rg z"]
+        calls = [make_call(i, tools=[("Bash", {"command": c})]) for i, c in enumerate(cmds)]
+        row = next(r for r in tool_usage(calls) if r.key == "Bash")
+        self.assertEqual(row.activity, "bash_search")  # not "bash_git" of the first use
+
     def test_result_of_unknown_size(self):
         grep = self.rows["Grep"]
         self.assertEqual((grep.uses, grep.results, grep.tokens, grep.median, grep.max),

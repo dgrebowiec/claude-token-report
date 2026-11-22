@@ -17,10 +17,10 @@ HELP = {  # tooltip texts for the "?" marks in the HTML report: key -> (pl, en)
             "re-reads the conversation on every call, so the number is huge and says little "
             "on its own."),
     "weighted": ("Główna miara. Tokeny liczone według tego, jak mocno obciążają limit: odczyt "
-                 "z cache x0.1, nowy tekst x1, zapis do cache x1.25, odpowiedź x5, razy waga "
+                 "z cache x0.1 (x0.05 w Opus 5.5 i Sonnet 5.5), nowy tekst x1, zapis do cache x1.25, odpowiedź x5, razy waga "
                  "modelu (Opus 5 x1, Sonnet 5 x0.4). Proporcje wzięte z cennika API Anthropic.",
                  "The main measure. Tokens counted by how heavily they use your limit: cache "
-                 "read x0.1, new text x1, cache write x1.25, output x5, times the model weight "
+                 "read x0.1 (x0.05 in Opus 5.5 and Sonnet 5.5), new text x1, cache write x1.25, output x5, times the model weight "
                  "(Opus 5 x1, Sonnet 5 x0.4). Ratios taken from Anthropic's API pricing."),
     "ratio": ("Tokeny ważone podzielone przez surowe: średnia „cena” jednego przetworzonego tokenu. "
               "Spada, gdy działa cache, model jest tańszy albo jest mniej odpowiedzi. Ale długie rozmowy "

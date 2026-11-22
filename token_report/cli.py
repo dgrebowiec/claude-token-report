@@ -43,7 +43,7 @@ def build_parser() -> argparse.ArgumentParser:
             "zużywa tokenów.\n\n"
             "Dwie miary:\n"
             "  tokeny surowe   cały tekst, który przeszedł przez model, każdy token po równo\n"
-            "  tokeny ważone   te same tokeny liczone wg obciążenia limitu: odczyt z cache x0.1,\n"
+            "  tokeny ważone   te same tokeny liczone wg obciążenia limitu: odczyt z cache x0.1 (x0.05 w Opus 5.5),\n"
             "                  zapis x1.25 (x2 przy cache 1 h), odpowiedź x5, razy waga modelu\n"
             "                  (Opus 5 x1, Sonnet 5 x0.4)\n"
             "Pełne wyjaśnienie i skąd wagi: --explain",
@@ -52,7 +52,7 @@ def build_parser() -> argparse.ArgumentParser:
             "tokens.\n\n"
             "Two measures:\n"
             "  raw tokens       all text that went through the model, every token counted the same\n"
-            "  weighted tokens  the same tokens counted by load on your limit: cache read x0.1,\n"
+            "  weighted tokens  the same tokens counted by load on your limit: cache read x0.1 (x0.05 in Opus 5.5),\n"
             "                   write x1.25 (x2 at 1 h cache), output x5, times the model weight\n"
             "                   (Opus 5 x1, Sonnet 5 x0.4)\n"
             "Full explanation and where the weights come from: --explain"),
