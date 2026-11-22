@@ -82,6 +82,20 @@ class TurnsAndOverheadTest(unittest.TestCase):
         stats = aggregate(calls, {KEY: meta}, Namer(False), hotspots=False)
         self.assertEqual(stats.turns, 2)
 
+    def test_a_request_near_midnight_counts_for_its_local_day_everywhere(self):
+        from token_report.periods import local_day
+        late = datetime.datetime(2026, 9, 1, 23, 59, 30).astimezone()
+        after = late + datetime.timedelta(minutes=1)
+        self.assertEqual(local_day(late), datetime.date(2026, 9, 1))
+        self.assertEqual(local_day(after), datetime.date(2026, 9, 2))
+        meta = SessionMeta("proj", prompts=[Prompt(late, "prompt", "a"), Prompt(after, "prompt", "b")])
+        calls = [_call(0, cache_write=BIG, one_hour=True)]
+        for span, turns in (((datetime.date(2026, 9, 1),) * 2, 1),
+                            ((datetime.date(2026, 9, 2),) * 2, 1),
+                            ((datetime.date(2026, 9, 1), datetime.date(2026, 9, 2)), 2)):
+            stats = aggregate(calls, {KEY: meta}, Namer(False), hotspots=False, span=span)
+            self.assertEqual(stats.turns, turns)
+
     def test_overhead_is_the_first_call_context(self):
         calls = [_call(0, cache_write=40_000, one_hour=True),
                  _call(1, cache_read=40_000)]

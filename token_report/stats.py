@@ -13,6 +13,7 @@ from .formatting import pct
 from .hotspots import ProjectHotspots, find_hotspots
 from .i18n import L, weekday
 from .naming import Namer
+from .periods import local_day
 from .pricing import cache_rewrite_waste, context_size
 from .transcripts import Call, FileKey, SessionKey, SessionMeta
 from .waste import Waste, find_waste
@@ -245,7 +246,7 @@ def _in_span(t: datetime.datetime, span: Tuple[Optional[datetime.date], Optional
     first, last = span
     if not (first or last):
         return True
-    day = t.astimezone().date()
+    day = local_day(t)
     return not ((first and day < first) or (last and day > last))
 
 

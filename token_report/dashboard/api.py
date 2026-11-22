@@ -21,7 +21,7 @@ from ..formatting import pct, side_name
 from ..habits import Habit, habits, habits_json as _card_json
 from ..i18n import L, get_lang
 from ..naming import Namer
-from ..periods import midnight
+from ..periods import local_day, midnight
 from ..pricing import TOKEN_TYPES, model_weight, type_name, unknown_models
 from ..report_text import cause_name
 from ..session_detail import SessionDetail, effort_name, session_detail, ultracode_text
@@ -164,7 +164,7 @@ class DataStore:
         out = []
         for c in calls:
             if f.from_ or f.to:
-                day = c.time.astimezone().date()
+                day = local_day(c.time)
                 if (f.from_ and day < f.from_) or (f.to and day > f.to):
                     continue
             if f.model is not None and c.model != f.model:
@@ -421,7 +421,7 @@ class DataStore:
             cached = self._work.get((f, split))
             if cached is not None:
                 return cached
-            sessions, first = self.sessions, self.calls[0].time.astimezone().date() if self.calls else None
+            sessions, first = self.sessions, local_day(self.calls[0].time) if self.calls else None
         calls = self.select(f)
         out = work_json(stats, calls, sessions, f, split, first)
         out["filters"] = _filters_json(f)
@@ -435,8 +435,8 @@ class DataStore:
     def meta(self) -> Dict[str, Any]:
         with self._lock:
             calls = self.calls
-            first = calls[0].time.astimezone().date().isoformat() if calls else None
-            last = calls[-1].time.astimezone().date().isoformat() if calls else None
+            first = local_day(calls[0].time).isoformat() if calls else None
+            last = local_day(calls[-1].time).isoformat() if calls else None
             return {
                 "version": __version__,
                 "lang": get_lang(),
@@ -596,7 +596,7 @@ class Axis:
 
     def index(self, t: datetime.datetime) -> int:
         """the bucket of a moment (local calendar day, or its Monday by week)"""
-        d = t.astimezone().date()
+        d = local_day(t)
         if self.kind == "week":
             d -= datetime.timedelta(days=d.weekday())
         return self._index[d]
@@ -728,7 +728,7 @@ def _part_json(first: datetime.date, last: datetime.date, units: Sequence[_work.
     work = _work.totals(units)
     return {
         "from": first.isoformat(), "to": last.isoformat(), "days": days,
-        "active_days": len({c.time.astimezone().date() for c in calls}),
+        "active_days": len({local_day(c.time) for c in calls}),
         "calls": len(calls), "weighted": _r(weighted),
         "weighted_per_day": _r(weighted / days) if days else None,
         "work": work,
@@ -761,8 +761,8 @@ def work_json(stats: Stats, calls: List[Call], sessions: Mapping[SessionKey, Ses
     compare = None
     if calls:
         today = datetime.date.today()
-        last_call = calls[-1].time.astimezone().date()
-        first = f.from_ or data_start or calls[0].time.astimezone().date()
+        last_call = local_day(calls[-1].time)
+        first = f.from_ or data_start or local_day(calls[0].time)
         if data_start and first < data_start:
             first = data_start  # no days before the data begins
         # the later part ends at the last day with data: idle days after it, and today's partial
@@ -772,14 +772,14 @@ def work_json(stats: Stats, calls: List[Call], sessions: Mapping[SessionKey, Ses
             last = last_call
             if last == today and last > first:
                 last -= datetime.timedelta(days=1)
-                calls = [c for c in calls if c.time.astimezone().date() <= last]
-                units = [u for u in units if u.time.astimezone().date() <= last]
+                calls = [c for c in calls if local_day(c.time) <= last]
+                units = [u for u in units if local_day(u.time) <= last]
         auto = split is None
         cut = split
         if cut is None and last > first:  # halves of the period, the later one a day longer
             cut = first + datetime.timedelta(days=((last - first).days + 1) // 2)
         if cut is not None:
-            day = lambda t: t.astimezone().date()  # noqa: E731
+            day = local_day
             before = _part_json(first, min(last, cut - datetime.timedelta(days=1)),
                                 [u for u in units if day(u.time) < cut],
                                 [c for c in calls if day(c.time) < cut])

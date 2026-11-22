@@ -7,6 +7,7 @@ from typing import List, Optional, Tuple
 
 from .classify import call_activities
 from .formatting import arrow
+from .periods import local_day
 from .stats import Period, cache_hit
 from .transcripts import Call
 
@@ -41,7 +42,7 @@ def daily_series(calls: List[Call], first: datetime.date,
         days[d] = Period(date=d)
         d += datetime.timedelta(days=1)
     for call in calls:
-        bucket = days.get(call.time.astimezone().date())
+        bucket = days.get(local_day(call.time))
         if bucket is not None:
             bucket.add(call, call_activities(call))
     return list(days.items())

@@ -15,6 +15,7 @@ import re
 from typing import Any, Dict, Iterable, List, Mapping, NamedTuple, Optional, Set, Tuple
 
 from .i18n import L
+from .periods import local_day
 from .transcripts import Call, SessionKey, SessionMeta
 
 MEASURES = ("tasks", "commits", "lines", "files", "sessions")
@@ -172,7 +173,7 @@ def work_units(calls: Iterable[Call], sessions: Mapping[SessionKey, SessionMeta]
             out.append(Unit(c.time, "commits", w.commits))
         if w.lines:
             out.append(Unit(c.time, "lines", w.lines))
-        day = c.time.astimezone().date()
+        day = local_day(c.time)
         new = 0
         for path in w.files:
             if (day, path) not in seen_files:

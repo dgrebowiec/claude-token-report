@@ -370,7 +370,9 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
                         calls=current, session=args.session, session_key=session_key, plan=plan)
     if session_key:
         ctx.detail = session_detail(session_key, current, sessions.get(session_key), namer)
-    stats = aggregate(current, sessions, namer)
+    # the same day rule as the dashboard: requests of the loaded --diff / --daily baseline days
+    # do not count as this period's
+    stats = aggregate(current, sessions, namer, span=(window.first, window.last))
     prev_stats = None
     if prev_start is not None:
         prev_calls = [c for c in calls if prev_start <= c.time < start]

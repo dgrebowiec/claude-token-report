@@ -16,6 +16,7 @@ from typing import (TYPE_CHECKING, Any, Dict, List, Mapping, Optional, OrderedDi
 
 from ..habits import NA, NEEDS_HOTSPOTS, STATUS_ORDER, Habit, habit_score, habits
 from ..i18n import L
+from ..periods import local_day
 from ..stats import FEW_CALLS, aggregate, week_key
 
 if TYPE_CHECKING:
@@ -35,7 +36,7 @@ BETTER, WORSE, SAME = "better", "worse", "same"
 
 def week_start(call: "Call") -> datetime.date:
     """the Monday of the local calendar week of a call"""
-    day = call.time.astimezone().date()
+    day = local_day(call.time)
     return day - datetime.timedelta(days=day.weekday())
 
 
@@ -125,8 +126,8 @@ def partial_weeks(weeks: Mapping[datetime.date, Sequence["Call"]]
     """Monday -> (days with data, partial): a week is partial when the data begins or ends inside
     it (the first week, and the current one). Such weeks are drawn marked and left out of the
     comparison windows, so they do not look like a drop."""
-    days = {m: len({c.time.astimezone().date() for c in calls}) for m, calls in weeks.items()}
-    seen = [d for m, calls in weeks.items() for d in {c.time.astimezone().date() for c in calls}]
+    days = {m: len({local_day(c.time) for c in calls}) for m, calls in weeks.items()}
+    seen = [d for m, calls in weeks.items() for d in {local_day(c.time) for c in calls}]
     if not seen:
         return {m: (0, False) for m in weeks}
     first, last = min(seen), max(seen)
