@@ -170,6 +170,28 @@ class AreaTest(_Case):
         self.assertEqual(h.metric["value"], 100.0)
         self.assertIn("1 agents", h.verdict)
 
+    def test_overhead_ignores_continued_sessions(self):
+        calls = []
+        for n in range(3):  # sessions that start in the period: a context of about 1,100
+            calls.append(make_call(n, session=f"s{n}"))
+        late = make_call(9, session="old")  # began before the period: a large context already
+        late.usage = dict(USAGE, cache_read_input_tokens=50_000)
+        late._finish()
+        calls.append(late)
+        late2 = make_call(10, session="old2")
+        late2.usage = dict(USAGE, cache_read_input_tokens=60_000)
+        late2._finish()
+        calls.append(late2)
+        late3 = make_call(11, session="old3")
+        late3.usage = dict(USAGE, cache_read_input_tokens=55_000)
+        late3._finish()
+        calls.append(late3)
+        late4 = make_call(12, session="old4")
+        late4.usage = dict(USAGE, cache_read_input_tokens=52_000)
+        late4._finish()
+        calls.append(late4)
+        self.assertLess(aggregated(calls).overhead_tokens, 2_000)
+
     def test_skills(self):
         s = stats_of()
         s.overhead_tokens, s.overhead_weighted = 10_000.0, 100.0

@@ -406,6 +406,9 @@ def _ttl_kind(s: SessionStats) -> Optional[str]:
     return "mixed"
 
 
+OVERHEAD_START_SLACK = 1.5  # a first call in the period above this x the smallest one is not a session start
+
+
 def _overhead(calls: List[Call]) -> Tuple[float, float]:
     """(median context of the first call of a main conversation, weight of re-reading that part
     in every call): the fixed part is system prompt, tools, CLAUDE.md and the skill list"""
@@ -417,6 +420,12 @@ def _overhead(calls: List[Call]) -> Tuple[float, float]:
         return 0.0, 0.0
     contexts = sorted(c.context for c in first.values())
     median = float(contexts[len(contexts) // 2])
+    # a conversation that began before the period shows its first call in the period with an already
+    # large context: keep only the first calls close to the smallest one (a real start) and take
+    # the median of those
+    starts = [x for x in contexts if x <= OVERHEAD_START_SLACK * contexts[0]]
+    if starts:
+        median = float(starts[len(starts) // 2])
     reread = 0.0
     for call in calls:
         if call.context and not call.is_subagent and call.file_key[2] is None:
