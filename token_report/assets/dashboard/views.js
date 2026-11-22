@@ -980,7 +980,7 @@
     col_no: '#', col_where2: 'gdzie', col_tools: 'narzędzia', col_rb1: 'przebudowa', main: 'główna',
     s_tools: 'Narzędzia w tej sesji', s_tools_hint: 'Koszt wyników to zapis wyniku do kontekstu i jego ponowne czytanie w kolejnych wywołaniach.',
     s_big: 'Największe wyniki narzędzi', s_hints: 'Wnioski dla tej sesji',
-    s_hints_hint: 'Karta nawyków policzona tylko dla tej sesji.', s_hints_few: 'Za mało danych, żeby ocenić nawyki tej jednej sesji.',
+    s_hints_hint: 'Karta nawyków policzona tylko dla tej sesji.', s_hints_few: 'Brak danych do oceny w tym zakresie.', s_hints_uncertain: 'Mało wywołań ({n}, pewna ocena od {m}): oceny są orientacyjne, jedno zdarzenie (np. przebudowa cache) waży tu dużo.',
     s_hints_ok: 'Każdy oceniony obszar tej sesji jest „dobrze”.',
     s_models: 'Modele', s_agents: 'Subagenci', s_files: 'Pliki', s_files_more: 'pokazano {a} z {b}',
     s_search: 'Najczęstsze wyszukiwania (Grep/Glob)', s_skills: 'Skille', s_prompts: 'Prośby',
@@ -1020,7 +1020,7 @@
     col_no: '#', col_where2: 'where', col_tools: 'tools', col_rb1: 'rewrite', main: 'main',
     s_tools: 'Tools in this session', s_tools_hint: 'Result cost is writing the result into the context and re-reading it in the later calls.',
     s_big: 'Largest tool results', s_hints: 'Takeaways for this session',
-    s_hints_hint: 'The habit card computed for this session only.', s_hints_few: 'Too little data to rate the habits of this one session.',
+    s_hints_hint: 'The habit card computed for this session only.', s_hints_few: 'No data to rate in this range.', s_hints_uncertain: 'Few calls ({n}, reliable from {m}): the ratings are indicative, a single event (e.g. a cache rebuild) weighs a lot here.',
     s_hints_ok: 'Every rated area of this session is “good”.',
     s_models: 'Models', s_agents: 'Subagents', s_files: 'Files', s_files_more: 'showing {a} of {b}',
     s_search: 'Most frequent searches (Grep/Glob)', s_skills: 'Skills', s_prompts: 'Prompts',
@@ -1302,6 +1302,7 @@
     var p = D.panel(t('s_hints'), { hint: t('s_hints_hint') });
     var rated = hb.habits.filter(function (x) { return x.status !== 'na'; });
     if (!rated.length) { p.appendChild(muted(t('s_hints_few') + ' ' + (hb.habits[0] ? hb.habits[0].verdict : ''))); return p; }
+    if (hb.few) p.appendChild(muted(t('s_hints_uncertain', { n: hb.calls, m: hb.few_calls })));
     var order = { bad: 0, warn: 1, good: 2 };
     rated.sort(function (a, b) { return order[a.status] - order[b.status] || b.cost_weighted - a.cost_weighted; });
     var probs = rated.filter(function (x) { return x.status !== 'good'; });

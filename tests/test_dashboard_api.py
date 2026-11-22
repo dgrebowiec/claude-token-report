@@ -170,11 +170,11 @@ class ApiTest(_ServerCase):
     def test_habits(self):
         data = self.get_json("/api/habits")
         self.assertEqual([h["key"] for h in data["habits"]], list(AREA_KEYS))
-        # 9 calls are fewer than FEW_CALLS: nothing is rated, nothing is called good
-        self.assertTrue(all(h["status"] == "na" for h in data["habits"]))
-        self.assertIsNone(data["score"])
-        self.assertEqual(data["do_first"], [])
-        self.assertEqual({s["key"]: s["count"] for s in data["statuses"]}["na"], len(AREA_KEYS))
+        # 9 calls are fewer than FEW_CALLS: still rated (a cost share), but marked as few
+        self.assertTrue(data["few"])
+        self.assertEqual(data["calls"], 9)
+        self.assertTrue(any(h["status"] != "na" for h in data["habits"]))
+        self.assertIsNotNone(data["score"])
         self.get_json("/api/habits?model=gpt", status=400)
 
     def test_project_and_model_filters_narrow_data(self):

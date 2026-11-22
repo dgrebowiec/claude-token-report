@@ -70,16 +70,26 @@ class GeneralTest(_Case):
     def test_every_area_in_order(self):
         self.assertEqual([h.key for h in habits(stats_of(), [])], list(AREA_KEYS))
 
-    def test_few_calls_are_never_rated(self):
+    def test_few_calls_are_still_rated(self):
+        # the status is a cost share, exact at any size: a narrowed range of a session is rated
         s = stats_of(n=FEW_CALLS - 1)
         s.by_activity["read"].weighted = 900
         s.weighted_by_type["output"] = 900
-        for h in habits(s, calls_of(FEW_CALLS - 1, tools=[READ])):
+        out = habits(s, calls_of(FEW_CALLS - 1, tools=[READ]))
+        self.assertTrue(any(h.status != NA for h in out))
+
+    def test_no_calls_are_not_rated(self):
+        for h in habits(stats_of(n=0), []):
             with self.subTest(area=h.key):
                 self.assertStatus(h, NA)
                 self.assertIsNone(h.metric["value"])
                 self.assertEqual(h.cost_weighted, 0.0)
-                self.assertIn("Too little data", h.verdict)
+
+    def test_few_flag_in_json(self):
+        s = stats_of(n=3)
+        data = habits_json(habits(s, calls_of(3)), s.weighted, 3)
+        self.assertTrue(data["few"])
+        self.assertFalse(habits_json([], 1.0, FEW_CALLS)["few"])
 
     def test_without_hotspots_those_areas_are_na(self):
         s = stats_of()
@@ -92,9 +102,9 @@ class GeneralTest(_Case):
 
     def test_polish(self):
         i18n.set_lang("pl")
-        h = area("cache", stats_of(n=3))
+        h = area("cache", stats_of(n=0))
         self.assertEqual(h.title, "Wygasły cache")
-        self.assertIn("Za mało danych", h.verdict)
+        self.assertIn("Brak wywołań", h.verdict)
 
 
 class AreaTest(_Case):
@@ -440,7 +450,7 @@ class HeadlineTest(_Case):
         model = out["model"]
         self.assertEqual(model.detail["value"], 100.0)  # the old ratio
         self.assertLess(model.metric["value"], 100.0)  # the headline is the saving
-        na = area("cache", stats_of(n=3))
+        na = area("cache", stats_of(n=0))
         self.assertIsNone(na.metric["value"])
 
     def test_overhead_cost_excludes_the_skills_card(self):

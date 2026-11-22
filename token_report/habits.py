@@ -281,7 +281,8 @@ class _Ctx:
     def __init__(self, stats: Stats, facts: _Facts, namer: Optional["Namer"], hotspots: bool):
         self.stats, self.facts, self.namer, self.hotspots = stats, facts, namer, hotspots
         self.total = stats.weighted
-        self.few = stats.n_calls < FEW_CALLS
+        # the status is the cost share of this usage, exact at any size: only no data is "na"
+        self.few = stats.n_calls == 0 or self.total <= 0
         self.private = bool(namer and namer.private)
 
 
@@ -304,8 +305,7 @@ def _na(key: str, title: str, why: str, reason: str, limits: Dict[str, Any], uni
 
 
 def _few(c: _Ctx) -> str:
-    return L(f"Za mało danych: {c.stats.n_calls} wywołań (ocena od {FEW_CALLS}).",
-             f"Too little data: {c.stats.n_calls} calls (rated from {FEW_CALLS}).")
+    return L("Brak wywołań w tym zakresie.", "No calls in this range.")
 
 
 def _not_computed() -> str:
@@ -990,8 +990,10 @@ def habit_score(items: Sequence[Habit]) -> HabitScore:
     return HabitScore(int(round(score)), counts, problems[:DO_FIRST])
 
 
-def habits_json(items: Sequence[Habit], total: float) -> Dict[str, Any]:
-    """the card as plain JSON types (the /api/habits answer without its filters)"""
+def habits_json(items: Sequence[Habit], total: float, n_calls: Optional[int] = None
+                ) -> Dict[str, Any]:
+    """the card as plain JSON types (the /api/habits answer without its filters); `few` marks a
+    card from fewer than FEW_CALLS calls: rated, but a single event weighs a lot"""
     sc = habit_score(items)
     statuses = [{"key": s, "name": status_name(s), "count": sc.counts[s]} for s in STATUS_ORDER]
     return {
@@ -1003,4 +1005,7 @@ def habits_json(items: Sequence[Habit], total: float) -> Dict[str, Any]:
                       "action": h.actions[0] if h.actions else ""} for h in sc.do_first],
         "habits": [h.to_json(total) for h in items],
         "total_weighted": round(total, 1),
+        "calls": n_calls,
+        "few": n_calls is not None and n_calls < FEW_CALLS,
+        "few_calls": FEW_CALLS,
     }

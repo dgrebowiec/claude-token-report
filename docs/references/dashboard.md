@@ -212,8 +212,10 @@ kroki), `evidence` (`{"view": "cache"|"context"|"tools"|"overview"}`, przy narz�
 `COST_BAD_PCT` = 5% (stałe w `habits.py`). Ten sam koszt jest nagłówkiem karty i punktem na wykresie w
 Trendzie (koszt % tygodnia, niżej = lepiej, linia „dobrze” przy 2%). Wyjątek: `project_map` — jego koszt
 jest zawsze 0 (nie da się policzyć), więc `metric` to liczba (`unit: "count"`), a status wynika z dawnej reguły,
-co najwyżej `warn` (`thresholds.rating = "ratio"`). Przy mniej niż `FEW_CALLS` (30) wywołaniach każdy obszar ma
-`na` („za mało danych”), tak samo gdy brak danych dla obszaru — nigdy `good`.
+co najwyżej `warn` (`thresholds.rating = "ratio"`). Udział kosztu jest dokładny przy każdej liczbie wywołań,
+więc karta jest oceniana także przy mniej niż `FEW_CALLS` (30) wywołaniach (np. zawężony fragment sesji); wtedy
+JSON ma `few: true` (oraz `calls`, `few_calls`), a widok dopisuje, że oceny są orientacyjne. `na` dostaje obszar
+bez wywołań albo bez danych dla niego — nigdy `good`.
 
 **Koszt liczy tylko to, co da się zaoszczędzić**, w tokenach ważonych. Ponowne czytanie wyniku, który zostaje
 w rozmowie, liczy `waste.result_weight` po cenach modelu (zapis 5 min × cena wejścia + cena odczytu z cache ×
@@ -304,7 +306,7 @@ na pierwszym wywołaniu zakresu nie jest widoczna (brak poprzedniego wywołania)
 - `tools` — `tool_usage()` sesji (jak wiersze `/api/tools`), `top_results` — 10 największych wyników z `i`
   (numer wywołania).
 - `habits` — karta nawyków policzona tylko dla tej sesji (`aggregate()` + `habits()` na jej wywołaniach,
-  format `/api/habits`); poniżej `FEW_CALLS` wywołań wszystkie obszary mają `na`.
+  format `/api/habits`); poniżej `FEW_CALLS` wywołań karta jest oceniana, z `few: true`.
 
 Pomiar (prawdziwe dane): sesja z 2 003 wywołaniami — 0,37 s, 1,1 MB JSON.
 
@@ -361,7 +363,7 @@ okresu).
   analizy (`NEEDS_HOTSPOTS`: szum Bash, skille, mapa projektu) są pominięte (`skipped`), więc wynik tygodnia
   może się różnić od wyniku z `/api/habits`.
 - Tygodnie niepełne (dane zaczynają się albo kończą w ich środku) są oznaczone `partial`/`days` i nie wchodzą do okien porównania.
-- Tydzień z mniej niż `FEW_CALLS` (30) wywołaniami ma `uncertain: true` (karta i tak daje wtedy `na`).
+- Tydzień z mniej niż `FEW_CALLS` (30) wywołaniami ma `uncertain: true` (karta jest oceniona, ale jedno zdarzenie waży w niej dużo).
 - Porównanie: ostatnie `k = min(4, n // 2)` tygodni z `k` tygodniami przed nimi (`compare_windows()`); karta
   każdego okna liczona na wszystkich jego wywołaniach razem. Przy `n < 2` tygodniach `enough_history: false`,
   `compare: null` i `message` („za mało historii”).

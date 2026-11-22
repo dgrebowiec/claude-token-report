@@ -993,7 +993,7 @@ def skills_json(stats: Stats, store: DataStore) -> Dict[str, Any]:
 
 
 def habits_json(stats: Stats, store: DataStore, f: Optional[Filters] = None) -> Dict[str, Any]:
-    return _card_json(store.habits(f or Filters()), stats.weighted)
+    return _card_json(store.habits(f or Filters()), stats.weighted, stats.n_calls)
 
 
 def _iso(t: datetime.datetime) -> str:
@@ -1091,7 +1091,7 @@ def session_json(d: SessionDetail, calls: List[Call], meta: Optional[SessionMeta
                          "time": _iso(t.call.time), "subagent": t.call.is_subagent,
                          "tokens": t.tokens, "result_cost": _r(t.result_cost), "input": t.input,
                          "hidden": t.hidden} for t in top_results(calls, SESSION_TOP_RESULTS, namer)],
-        "habits": _card_json(card, stats.weighted),
+        "habits": _card_json(card, stats.weighted, stats.n_calls),
         "empty": False,
     }
 
