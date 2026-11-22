@@ -120,9 +120,24 @@ def compare_windows(mondays: Sequence[datetime.date]
     return list(mondays[n - 2 * k:n - k]), list(mondays[n - k:])
 
 
+def partial_weeks(weeks: Mapping[datetime.date, Sequence["Call"]]
+                  ) -> Dict[datetime.date, Tuple[int, bool]]:
+    """Monday -> (days with data, partial): a week is partial when the data begins or ends inside
+    it (the first week, and the current one). Such weeks are drawn marked and left out of the
+    comparison windows, so they do not look like a drop."""
+    days = {m: len({c.time.astimezone().date() for c in calls}) for m, calls in weeks.items()}
+    seen = [d for m, calls in weeks.items() for d in {c.time.astimezone().date() for c in calls}]
+    if not seen:
+        return {m: (0, False) for m in weeks}
+    first, last = min(seen), max(seen)
+    week = datetime.timedelta(days=6)
+    return {m: (days[m], m < first or m + week > last) for m in weeks}
+
+
 def trends_json(weeks: Sequence[Tuple[datetime.date, WeekCard]],
                 earlier: Optional[WeekCard], recent: Optional[WeekCard],
-                windows: Optional[Tuple[List[datetime.date], List[datetime.date]]]
+                windows: Optional[Tuple[List[datetime.date], List[datetime.date]]],
+                coverage: Optional[Mapping[datetime.date, Tuple[int, bool]]] = None
                 ) -> Dict[str, Any]:
     """the /api/trends answer (without its filters): one point per week for the overall score
     and for every area, and the comparison of the two windows"""
@@ -136,6 +151,8 @@ def trends_json(weeks: Sequence[Tuple[datetime.date, WeekCard]],
             "end": (monday + datetime.timedelta(days=6)).isoformat(),
             "calls": w.calls, "weighted": round(w.weighted, 1),
             "uncertain": w.calls < FEW_CALLS,
+            "days": (coverage or {}).get(monday, (7, False))[0],
+            "partial": (coverage or {}).get(monday, (7, False))[1],
             "score": w.score,
             "counts": {s: w.counts.get(s, 0) for s in STATUS_ORDER},
         })
@@ -170,8 +187,8 @@ def trends_json(weeks: Sequence[Tuple[datetime.date, WeekCard]],
                     "score": score} if windows else None,
         "enough_history": enough,
         "message": None if enough else L(
-            f"Za mało historii: trend potrzebuje co najmniej {MIN_WEEKS} tygodni danych.",
-            f"Too little history: a trend needs at least {MIN_WEEKS} weeks of data."),
+            f"Za mało historii: trend potrzebuje co najmniej {MIN_WEEKS} pełnych tygodni danych (niepełne się nie liczą).",
+            f"Too little history: a trend needs at least {MIN_WEEKS} full weeks of data (partial weeks do not count)."),
         "skipped": [{"key": k, "title": t} for k, t in skipped],
         "few_calls": FEW_CALLS,
     }

@@ -25,7 +25,7 @@ from ..periods import midnight
 from ..pricing import TOKEN_TYPES, model_weight, type_name, unknown_models
 from ..report_text import cause_name
 from ..session_detail import SessionDetail, effort_name, session_detail, ultracode_text
-from ..stats import (CAUSES, CTX_BUCKETS, FEW_CALLS, GAP_BUCKETS, LONG_CONTEXT, Bucket, Stats,
+from ..stats import (CAUSES, CTX_BUCKETS, FEW_CALLS, GAP_BUCKETS, LONG_CONTEXT, Bucket, Period, Stats,
                      _ttl_kind, aggregate, cache_hit, cache_write_share, ctx_growth, iter_rebuilds, rebuild_cause,
                      timeline_kind)
 from ..tooltips import HELP
@@ -376,12 +376,14 @@ class DataStore:
             cards = []
             for monday, calls in weeks.items():
                 cards.append((monday, self._week_card(f, monday, calls, monday < this_week)))
-            windows = _trends.compare_windows(list(weeks))
+            coverage = _trends.partial_weeks(weeks)
+            # partial weeks (the first, the current) would skew a comparison: only full weeks
+            windows = _trends.compare_windows([m for m in weeks if not coverage[m][1]])
             earlier = recent = None
             if windows:
                 earlier, recent = (_trends.card_of([c for m in ms for c in weeks[m]],
                                                    self.sessions, self.namer) for ms in windows)
-            out = _trends.trends_json(cards, earlier, recent, windows)
+            out = _trends.trends_json(cards, earlier, recent, windows, coverage)
             out["filters"] = _filters_json(f)
             out["empty"] = not any(weeks.values())
             self._trends[f] = out
@@ -544,11 +546,26 @@ def tokens_json(stats: Stats) -> List[Dict[str, Any]]:
             for t in TOKEN_TYPES]
 
 
+def week_coverage(stats: Stats, periods: Sequence[Period]) -> List[Dict[str, Any]]:
+    """for each week of the timeline: the days with data in it and whether it is partial (the
+    period or the data starts or ends inside it), so a short week is not read as a drop"""
+    days = [p.date for _, p in stats.periods("day") if p.date]
+    if not days:
+        return [{"days": 0, "partial": False} for _ in periods]
+    first, last = min(days), max(days)
+    active: Dict[datetime.date, int] = collections.Counter(d - datetime.timedelta(days=d.weekday()) for d in days)
+    week = datetime.timedelta(days=6)
+    return [{"days": active[p.date], "partial": bool(p.date and (p.date < first or p.date + week > last))}
+            for p in periods]
+
+
 def timeline_json(stats: Stats) -> Dict[str, Any]:
     kind = timeline_kind(stats)
     periods = []
-    for label, p in stats.periods(kind):
+    cover = week_coverage(stats, [p for _, p in stats.periods(kind)]) if kind == "week" else None
+    for i, (label, p) in enumerate(stats.periods(kind)):
         periods.append({"key": p.date.isoformat() if p.date else label, "label": label,
+                        **({"days": cover[i]["days"], "partial": cover[i]["partial"]} if cover else {}),
                         "weighted": _r(p.weighted), "raw": p.raw, "calls": p.calls,
                         "weighted_by_type": {t: _r(p.weighted_by_type[t]) for t in TOKEN_TYPES}})
     return {"kind": kind, "periods": periods}
@@ -569,6 +586,10 @@ class Axis:
         self.periods = [p for _, p in periods]
         self.dates = [p.date for p in self.periods]
         self._index = {d: i for i, d in enumerate(self.dates)}
+        # weeks: how many days have data and which weeks are partial (empty lists by day)
+        cover = week_coverage(stats, self.periods) if self.kind == "week" else []
+        self.days = [c["days"] for c in cover]
+        self.partial = [c["partial"] for c in cover]
 
     def __len__(self) -> int:
         return len(self.dates)
@@ -587,6 +608,8 @@ class Axis:
         out: Dict[str, Any] = {"kind": self.kind,
                                "keys": [d.isoformat() if d else "" for d in self.dates],
                                "labels": self.labels}
+        if self.kind == "week":
+            out["days"], out["partial"] = self.days, self.partial
         out.update(values)
         return out
 

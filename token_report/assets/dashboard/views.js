@@ -201,6 +201,7 @@
   function periodLabels(tl) {
     return tl.periods.map(function (p) { return /^\d{4}-\d{2}-\d{2}$/.test(p.key) ? fmt.date(p.key) : p.label; });
   }
+  function partialNote(s, i) { return s.partial && s.partial[i] ? ' · ' + t('ot_partial', { n: s.days[i] }) : ''; }
   function tok(v) { return fmt.tok(v); }
   function pct2(v) { return fmt.pct(v, 1); }
   function sharePct(v) { return v == null ? '—' : fmt.pct(v, 1); }
@@ -222,7 +223,7 @@
     if (!s || !s.keys || !s.keys.length) { p.appendChild(muted(t('ot_empty'))); return p; }
     var axis = {
       labels: s.keys.map(function (k) { return fmt.date(k); }),
-      title: function (i) { return s.kind === 'week' ? t('ot_week', { v: fmt.date(s.keys[i]) }) : s.labels[i]; },
+      title: function (i) { return s.kind === 'week' ? t('ot_week', { v: fmt.date(s.keys[i]) }) + partialNote(s, i) : s.labels[i]; },
       range: rangeOpts(s.keys, s.kind)
     };
     var boxes = charts.map(function (c) { return h('div.ot-chart', [h('h3', c.title), box()]); });
@@ -256,7 +257,7 @@
   }
 
   Object.assign(D.i18n.pl, {
-    ot_empty: 'Brak danych w tym okresie.', ot_week: 'tydzień od {v}', ot_loading: 'Liczenie wyniku tydzień po tygodniu…',
+    ot_empty: 'Brak danych w tym okresie.', ot_week: 'tydzień od {v}', ot_partial: 'tydzień niepełny: dni z danymi {n}/7', ot_loading: 'Liczenie wyniku tydzień po tygodniu…',
     ot_by_day: 'Oś: kolejne dni wybranego okresu (jak na wykresie w Przeglądzie); filtry projektu i modelu działają też tutaj. Przeciągnij po wykresie, żeby zawęzić cały widok do zaznaczonych dni.',
     ot_by_week: 'Oś: kolejne tygodnie (okres jest dłuższy niż 31 dni, jak na wykresie w Przeglądzie); filtry projektu i modelu działają też tutaj. Przeciągnij po wykresie, żeby zawęzić cały widok do zaznaczonych tygodni.',
     ot_cache: 'Cache w czasie', ot_cache_hint: 'Czy cache działa coraz lepiej? Trafienie powinno trzymać się powyżej ~90%. Skoki nadmiaru przez przebudowy to dni z długimi przerwami albo zmianą modelu w środku rozmowy.',
@@ -283,7 +284,7 @@
     sc_per: 'ważone na prośbę', sc_prompts: 'prośby', sc_aria: 'Wykres rozrzutu sesji: stosunek ważone/surowe i tokeny na prośbę', sc_none: 'Brak sesji z prośbami w tym okresie.'
   });
   Object.assign(D.i18n.en, {
-    ot_empty: 'No data in this period.', ot_week: 'week of {v}', ot_loading: 'Computing the score week by week…',
+    ot_empty: 'No data in this period.', ot_week: 'week of {v}', ot_partial: 'partial week: days with data {n}/7', ot_loading: 'Computing the score week by week…',
     ot_by_day: 'Axis: the days of the chosen period (as on the Overview chart); the project and model filters apply here too. Drag across a chart to narrow the whole view to the selected days.',
     ot_by_week: 'Axis: the weeks (the period is longer than 31 days, as on the Overview chart); the project and model filters apply here too. Drag across a chart to narrow the whole view to the selected weeks.',
     ot_cache: 'Cache over time', ot_cache_hint: 'Is the cache working better? The hit rate should stay above ~90%. Spikes of rewrite extra are days with long pauses or a model switch mid-conversation.',
@@ -376,7 +377,7 @@
       Charts.stacked(time, { labels: labels, series: types.map(function (x) {
         return { name: t('t_' + x.key), color: TYPE_COLORS[x.key],
           values: per.map(function (p) { return p.weighted_by_type[x.key] || 0; }) };
-      }) }, Object.assign({ title: function (i) { return per[i].label; }, aria: t('o_time'), totalLabel: t('total') },
+      }) }, Object.assign({ title: function (i) { return per[i].label + (per[i].partial ? ' · ' + t('ot_partial', { n: per[i].days }) : ''); }, aria: t('o_time'), totalLabel: t('total') },
         rangeOpts(per.map(function (p) { return p.key; }), o.timeline.kind)));
       Charts.bars(act, o.activities.map(function (a) {
         return { label: a.name, value: a.weighted, sub: fmt.pct(a.share) };
@@ -1472,7 +1473,7 @@
       var labels = weeks.map(function (w) { return fmt.date(w.start); });
       var titles = weeks.map(function (w) {
         return t('tr_week', { v: w.key }) + ' · ' + fmt.date(w.start) + ' – ' + fmt.date(w.end) +
-          ' · ' + fmt.int(w.calls) + ' ' + t('tr_calls') + (w.uncertain ? ' · ' + t('tr_uncertain') : '');
+          ' · ' + fmt.int(w.calls) + ' ' + t('tr_calls') + (w.partial ? ' · ' + t('ot_partial', { n: w.days }) : '') + (w.uncertain ? ' · ' + t('tr_uncertain') : '');
       });
       var stack = h('div.stack.flat');
 
@@ -1689,7 +1690,7 @@
 
       // over time
       var labels = s.keys.map(function (k) { return fmt.date(k); });
-      var title = function (i) { return s.kind === 'week' ? t('ot_week', { v: fmt.date(s.keys[i]) }) : s.labels[i]; };
+      var title = function (i) { return s.kind === 'week' ? t('ot_week', { v: fmt.date(s.keys[i]) }) + partialNote(s, i) : s.labels[i]; };
       var mark = c && !c.outside ? { index: splitIndex(s.keys, s.kind, c.split), label: t('w_split') + ' ' + fmt.date(c.split) } : null;
       var timeBox = box(), costBox = box();
       stack.appendChild(sect(t('w_time'), { hint: t('w_time_hint', { name: me.name }) }, [timeBox,

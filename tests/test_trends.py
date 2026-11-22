@@ -6,6 +6,7 @@ import os
 import tempfile
 import unittest
 import urllib.parse
+from unittest import mock
 
 from tests.test_dashboard_api import _ServerCase
 from tests.test_end_to_end import PROJECT, _assistant, _usage, _user, _write_jsonl
@@ -57,8 +58,28 @@ class TrendsStoreTest(unittest.TestCase):
     def area(self, data, key):
         return next(a for a in data["areas"] if a["key"] == key)
 
+    def test_partial_weeks_are_marked_and_left_out_of_the_comparison(self):
+        data = self.store.trends({"from": ["2026-09-01"]})
+        self.assertTrue(all(w["partial"] for w in data["weeks"]))  # the data begins / ends inside
+        self.assertEqual(data["weeks"][0]["days"], 1)
+        self.assertFalse(data["enough_history"])
+        self.assertIsNone(data["compare"])
+        self.assertIn("full weeks", data["message"])
+        days = [datetime.date(2026, 9, 7), datetime.date(2026, 9, 14), datetime.date(2026, 9, 21)]
+        weeks = {d: [mock.Mock(time=datetime.datetime.combine(
+                     d + datetime.timedelta(days=k), datetime.time(12)))
+                     for k in range(7 if d.day == 14 else 3)] for d in days}
+        cover = trends.partial_weeks(weeks)
+        self.assertEqual(cover[days[1]], (7, False))  # only the middle week is whole
+        self.assertTrue(cover[days[0]][1] or cover[days[2]][1])
+        self.assertEqual(cover[days[2]], (3, True))
+
     def test_two_weeks_with_different_rebuild_cost(self):
-        data = self.store.trends({})
+        with mock.patch.object(trends, "partial_weeks",
+                               lambda weeks: {m: (7, False) for m in weeks}):
+            self._two_weeks(api.DataStore(self.root).trends({}))
+
+    def _two_weeks(self, data):
         self.assertEqual([w["key"] for w in data["weeks"]], ["2026-W36", "2026-W37"])
         self.assertEqual([w["start"] for w in data["weeks"]], ["2026-08-31", "2026-09-07"])
         self.assertEqual([w["calls"] for w in data["weeks"]], [CALLS, CALLS])
