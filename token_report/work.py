@@ -12,7 +12,7 @@ import bisect
 import collections
 import datetime
 import re
-from typing import Dict, Iterable, List, Mapping, NamedTuple, Optional, Set, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, NamedTuple, Optional, Set, Tuple
 
 from .i18n import L
 from .transcripts import Call, SessionKey, SessionMeta
@@ -49,9 +49,12 @@ def measure_unit(key: str) -> str:
 def measure_definition(key: str) -> str:
     return {
         "tasks": L("Twoja prośba, po której w tej samej sesji, przed następną prośbą, Claude coś edytował "
-                   "albo zrobił commit. Prośba bez żadnej zmiany (pytanie, rozmowa) się nie liczy.",
+                   "albo zrobił commit. Jeśli zlecił to subagentom (np. koordynator z wykonawcami), liczy się "
+                   "każdy przebieg subagenta z edycją. Prośba bez żadnej zmiany (pytanie, rozmowa) się nie liczy.",
                    "A prompt of yours after which, in the same session and before your next prompt, Claude "
-                   "edited something or made a commit. A prompt with no change (a question, a chat) does not count."),
+                   "edited something or made a commit. If the work went to subagents (e.g. a coordinator with "
+                   "executors), every subagent run with an edit counts. A prompt with no change (a question, "
+                   "a chat) does not count."),
         "commits": L("Polecenia Bash z „git commit” (bez --amend), także w subagentach. Nieudany commit też się liczy.",
                      "Bash commands with “git commit” (not --amend), subagents included. A failed commit counts too."),
         "lines": L("Linie tekstu zapisane przez Edit, MultiEdit, Write i NotebookEdit (nowa treść, nie różnica).",
@@ -73,6 +76,22 @@ def limits() -> str:
              "by hand are not included. A large and a small task count the same, and lines are written text, not "
              "the quality of a change. So compare periods with a similar kind of work; with only a few units in a "
              "part the result is uncertain.")
+
+
+COMMIT_RATIO_WARN = 0.25  # commits per editing session below this: commits are not the unit of work
+
+
+def commit_warning(totals: Dict[str, int], few: int = FEW_UNITS) -> Optional[str]:
+    """a warning when commits cannot be compared as a unit (a no-commit policy, agents that do not
+    commit): far fewer commits than sessions with edits"""
+    sessions = totals.get("sessions", 0)
+    if sessions < few or totals.get("commits", 0) >= COMMIT_RATIO_WARN * sessions:
+        return None
+    return L(f"Commity: tylko {totals.get('commits', 0)} na {sessions} sesji z edycjami. Przy zasadzie "
+             f"„agenci nie commitują” commity nie są miarą pracy; porównuj zadania, pliki lub linie.",
+             f"Commits: only {totals.get('commits', 0)} for {sessions} sessions with edits. With a "
+             f"“agents do not commit” policy commits are not a measure of work; compare tasks, files "
+             f"or lines.")
 
 
 def _lines(text: object) -> int:
@@ -139,12 +158,16 @@ def work_units(calls: Iterable[Call], sessions: Mapping[SessionKey, SessionMeta]
     placed at its first edit or commit, so it always falls inside the calls' period."""
     out: List[Unit] = []
     effects: Dict[SessionKey, List[datetime.datetime]] = collections.defaultdict(list)
+    # first effect of every subagent run: a prompt that handed work to executors is one task per run
+    runs: Dict[SessionKey, Dict[Any, datetime.datetime]] = collections.defaultdict(dict)
     seen_files: Set[Tuple[datetime.date, str]] = set()
     for c in calls:
         w = call_work(c)
         if not w.effect:
             continue
         effects[c.session_key].append(c.time)
+        if c.is_subagent:
+            runs[c.session_key].setdefault(c.file_key, c.time)
         if w.commits:
             out.append(Unit(c.time, "commits", w.commits))
         if w.lines:
@@ -164,6 +187,11 @@ def work_units(calls: Iterable[Call], sessions: Mapping[SessionKey, SessionMeta]
         prompts = sorted(p.time for p in (meta.prompts if meta else []) if p.kind == "prompt")
         for i, start in enumerate(prompts):
             end = prompts[i + 1] if i + 1 < len(prompts) else None
+            agent_times = sorted(t for t in runs[key].values()
+                                 if t >= start and (end is None or t < end))
+            if agent_times:  # a coordinator run: one task per executor run, not one per prompt
+                out.extend(Unit(t, "tasks", 1) for t in agent_times)
+                continue
             j = bisect.bisect_left(times, start)
             if j < len(times) and (end is None or times[j] < end):
                 out.append(Unit(times[j], "tasks", 1))

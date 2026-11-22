@@ -713,6 +713,7 @@ def _part_json(first: datetime.date, last: datetime.date, units: Sequence[_work.
         "per_unit": {m: _rounded([_work.per_unit(weighted, n)])[0] for m, n in work.items()},
         "per_mtok": {m: _rounded([_work.per_mtok(weighted, n)], 2)[0] for m, n in work.items()},
         "uncertain": {m: n < _work.FEW_UNITS for m, n in work.items()},
+        "commit_warning": _work.commit_warning(work),
     }
 
 
@@ -741,7 +742,15 @@ def work_json(stats: Stats, calls: List[Call], sessions: Mapping[SessionKey, Ses
         first = f.from_ or data_start or calls[0].time.astimezone().date()
         if data_start and first < data_start:
             first = data_start  # no days before the data begins
-        last = f.to or max(today, last_call)
+        # the later part ends at the last day with data: idle days after it, and today's partial
+        # day, would only lower its per-day values
+        last = f.to
+        if last is None:
+            last = last_call
+            if last == today and last > first:
+                last -= datetime.timedelta(days=1)
+                calls = [c for c in calls if c.time.astimezone().date() <= last]
+                units = [u for u in units if u.time.astimezone().date() <= last]
         auto = split is None
         cut = split
         if cut is None and last > first:  # halves of the period, the later one a day longer
@@ -771,6 +780,7 @@ def work_json(stats: Stats, calls: List[Call], sessions: Mapping[SessionKey, Ses
         "limits": _work.limits(),
         "few_units": _work.FEW_UNITS,
         "totals": work,
+        "commit_warning": _work.commit_warning(work),
         "weighted": _r(weighted),
         "per_unit": {m: _rounded([_work.per_unit(weighted, n)])[0] for m, n in work.items()},
         "per_mtok": {m: _rounded([_work.per_mtok(weighted, n)], 2)[0] for m, n in work.items()},

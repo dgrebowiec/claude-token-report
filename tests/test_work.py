@@ -57,6 +57,14 @@ class CountTest(unittest.TestCase):
         self.assertEqual(work.count_commits(None), 0)
 
 
+class CommitWarningTest(unittest.TestCase):
+    def test_warning(self):
+        i18n.set_lang("en")
+        self.assertIsNone(work.commit_warning({"sessions": 2, "commits": 0}))  # too few to judge
+        self.assertIsNone(work.commit_warning({"sessions": 10, "commits": 5}))
+        self.assertIn("1 for 10", work.commit_warning({"sessions": 10, "commits": 1}))
+
+
 class WorkTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -79,6 +87,17 @@ class WorkTest(unittest.TestCase):
         # the question and "how are you" changed nothing; the amend prompt had no edit / commit
         self.assertEqual(totals["tasks"], 2)
         self.assertEqual(totals["sessions"], 1)
+
+    def test_coordinator_run_counts_one_task_per_agent(self):
+        sub = [c for c in self.calls if c.is_subagent]
+        main = [c for c in self.calls if not c.is_subagent]
+        # a second executor run inside the same prompt: two tasks, not one
+        import copy
+        extra = copy.copy(sub[0])
+        extra.file_key = extra.file_key[:2] + ("agent-sub2",)
+        extra.time = sub[0].time + datetime.timedelta(minutes=1)
+        units = work.work_units(main + sub + [extra], self.sessions)
+        self.assertEqual(work.totals(units)["tasks"], 3)
 
     def test_api_split(self):
         store = api.DataStore(self.root)
@@ -107,6 +126,10 @@ class WorkTest(unittest.TestCase):
         auto = store.work_of(f)["compare"]
         self.assertTrue(auto["auto"])
         self.assertEqual(auto["split"], "2026-09-03")
+
+    def test_after_part_ends_at_last_day_with_data(self):
+        out = api.DataStore(self.root).work({})["compare"]
+        self.assertEqual(out["after"]["to"], "2026-09-04")  # not today, not the idle days after
 
     def test_api_errors_and_private(self):
         store = api.DataStore(self.root, private=True)

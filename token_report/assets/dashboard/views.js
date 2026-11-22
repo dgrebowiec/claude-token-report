@@ -1673,6 +1673,10 @@
       if (c) {
         var ch = c.change[m];
         if (c.outside) cmp.appendChild(h('p.w-warn', t('w_outside')));
+        if (m === 'commits') {
+          var cw = c.before.commit_warning || c.after.commit_warning || w.commit_warning;
+          if (cw) cmp.appendChild(h('p.w-warn', cw));
+        }
         cmp.appendChild(h('div.w-cmp', [workSide(t('w_before'), c.before, m, me, w.few_units),
           h('div.w-arrow', { 'aria-hidden': 'true' }, '→'),
           workSide(t('w_after'), c.after, m, me, w.few_units, ch)]));
