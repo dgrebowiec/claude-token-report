@@ -315,6 +315,7 @@
 
   function signals(hb) {
     var p = D.panel(t('o_sig'), { hint: t('o_sig_hint') });
+    p.appendChild(pctNote(hb.habits, 'pn_scope_range'));
     if (hb.score != null) p.querySelector('h2').appendChild(h('span.pill', t('o_score', { v: hb.score })));
     if (hb.score == null) p.appendChild(muted(t('o_sig_na')));
     else if (!hb.do_first.length) p.appendChild(h('div.sig-ok', [D.status('good'), h('span', t('o_sig_none'))]));
@@ -682,6 +683,8 @@
   // ------------------------------------------------------------------ Habits
 
   Object.assign(D.i18n.pl, {
+    pn_pct: 'Procent = jaka część całego zużycia (tokenów ważonych) {scope} poszła na ten nawyk ponad normę, czyli ile dało się zaoszczędzić. Poniżej {a}% dobrze, {a}–{b}% drobne, {b}–{c}% do poprawy, powyżej {c}% źle.',
+    pn_scope_range: 'w tym zakresie', pn_scope_sess: 'w tej sesji (lub zaznaczonym fragmencie)', pn_scope_week: 'w danym tygodniu',
     h_score: 'Wynik ogólny', h_score_hint: 'Średnia ocen obszarów (dobrze = 100, drobne = 90, do poprawy = 50, źle = 0) ważona tym, ile każdy obszar kosztuje. Obszary bez oceny się nie liczą.',
     h_score_na: 'Za mało danych, żeby policzyć wynik w tym okresie.',
     h_band_good: 'dobre nawyki', h_band_warn: 'jest co poprawić', h_band_bad: 'dużo do zyskania',
@@ -702,6 +705,8 @@
     h_session: 'sesja {v}', h_view_tool: '{v}: {t}'
   });
   Object.assign(D.i18n.en, {
+    pn_pct: 'Percent = the share of all usage (weighted tokens) {scope} that went on this habit above its norm, i.e. how much could be saved. Below {a}% good, {a}–{b}% minor, {b}–{c}% needs work, above {c}% bad.',
+    pn_scope_range: 'in this range', pn_scope_sess: 'in this session (or the selected part)', pn_scope_week: 'in that week',
     h_score: 'Overall score', h_score_hint: 'The average rating of the areas (good = 100, minor = 90, needs work = 50, bad = 0) weighted by what each area costs. Areas without a rating do not count.',
     h_score_na: 'Too little data to compute the score in this period.',
     h_band_good: 'good habits', h_band_warn: 'room to improve', h_band_bad: 'a lot to gain',
@@ -731,6 +736,15 @@
     if (unit === '%') return fmt.num(v, 1) + '%';
     if (unit === 'tokens') return tok(v);
     return fmt.int(v);
+  }
+
+  /* one muted note explaining the habit percentages; limits come from the API (thresholds), else the defaults */
+  function pctNote(list, scopeKey) {
+    var th = null;
+    (list || []).forEach(function (x) { if (!th && x && x.thresholds && x.thresholds.rating === 'cost') th = x.thresholds; });
+    th = th || { minor: 0.1, good: 2, bad: 5 };
+    var n = function (v) { return String(+(+v).toFixed(1)).replace('.', D.lang === 'en' ? '.' : ','); };
+    return h('p.hint.pct-note', t('pn_pct', { scope: t(scopeKey), a: n(th.minor), b: n(th.good), c: n(th.bad) }));
   }
 
   function copyText(s) {
@@ -901,6 +915,7 @@
       var gauge = box();
       var scorePanel = D.panel(t('h_score'), { hint: t('h_score_hint') });
       scorePanel.classList.add('h-score');
+      scorePanel.appendChild(pctNote(list, 'pn_scope_range'));
       var chips = h('div.h-counts', GROUPS.filter(function (s) { return s !== 'na' || counts.na; }).map(function (s) {
         return h('span.h-count', [D.status(s), h('b', fmt.int(counts[s] || 0))]);
       }));
@@ -1305,6 +1320,7 @@
     var p = D.panel(t('s_hints'), { hint: t('s_hints_hint') });
     var rated = hb.habits.filter(function (x) { return x.status !== 'na'; });
     if (!rated.length) { p.appendChild(muted(t('s_hints_few') + ' ' + (hb.habits[0] ? hb.habits[0].verdict : ''))); return p; }
+    p.appendChild(pctNote(hb.habits, 'pn_scope_sess'));
     if (hb.few) p.appendChild(muted(t('s_hints_uncertain', { n: hb.calls, m: hb.few_calls })));
     var order = { bad: 0, warn: 1, minor: 2, good: 3 };
     rated.sort(function (a, b) { return order[a.status] - order[b.status] || b.cost_weighted - a.cost_weighted; });
@@ -1580,7 +1596,7 @@
         if (n >= 2) Charts.spark(spk, a.values, { refLine: ref, color: CHANGE_COLOR[a.change] || 'var(--acc)', height: 44,
           labels: titles, fmt: function (v) { return metricText(v, a.unit); }, aria: a.title });
       });
-      stack.appendChild(sect(t('tr_areas'), { hint: t('tr_areas_hint') }, [cards,
+      stack.appendChild(sect(t('tr_areas'), { hint: t('tr_areas_hint') }, [pctNote(tr.areas, 'pn_scope_week'), cards,
         tr.skipped.length ? note(t('tr_skipped', { v: tr.skipped.map(function (x) { return x.title; }).join(', ') })) : null]));
       root.appendChild(stack);
     }

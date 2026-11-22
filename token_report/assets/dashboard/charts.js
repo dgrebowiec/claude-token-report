@@ -145,39 +145,59 @@
     return s;
   }
 
+  var LEGEND_KEY = 'ctr-legend-full';
+  function legendFull() { try { return localStorage.getItem(LEGEND_KEY) === '1'; } catch (e) { return false; } }
+
   function legend(parent, items, hidden, redraw) {
-    var lg = div('legend' + (items.some(function (it) { return it.note; }) ? ' rich' : ''), parent);
-    items.forEach(function (it, i) {
-      var b = document.createElement('button');
-      b.type = 'button';
-      b.setAttribute('aria-pressed', hidden && hidden[i] ? 'false' : 'true');
-      if (it.shape) b.appendChild(swatch(it.shape, it.color));
-      else { var sw = document.createElement('i'); sw.style.background = it.color; b.appendChild(sw); }
-      if (it.note) {
-        var tx = document.createElement('span');
-        var strong = document.createElement('b'); strong.textContent = it.label; tx.appendChild(strong);
-        tx.appendChild(document.createTextNode(' — ' + it.note));
-        (it.keys || []).forEach(function (kk) { // inline colour keys, e.g. the token types of a bar
-          var ks = document.createElement('span'); ks.className = 'lg-key';
-          var ki = document.createElement('i'); ki.style.background = kk.color; ks.appendChild(ki);
-          ks.appendChild(document.createTextNode(kk.label));
-          tx.appendChild(document.createTextNode(' ')); tx.appendChild(ks);
+    var rich = items.some(function (it) { return it.note; });
+    var lg = div('legend', parent), full = rich && legendFull(), toggle = null;
+    function fill() {
+      lg.textContent = '';
+      lg.className = 'legend' + (rich ? (full ? ' rich' : ' compact') : '');
+      items.forEach(function (it, i) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.setAttribute('aria-pressed', hidden && hidden[i] ? 'false' : 'true');
+        if (it.shape) b.appendChild(swatch(it.shape, it.color));
+        else { var sw = document.createElement('i'); sw.style.background = it.color; b.appendChild(sw); }
+        if (it.note) {
+          var tx = document.createElement('span');
+          var strong = document.createElement('b'); strong.textContent = it.label; tx.appendChild(strong);
+          if (full) tx.appendChild(document.createTextNode(' — ' + it.note));
+          else b.title = it.label + ' — ' + it.note;
+          (it.keys || []).forEach(function (kk) { // inline colour keys, e.g. the token types of a bar
+            var ks = document.createElement('span'); ks.className = 'lg-key';
+            var ki = document.createElement('i'); ki.style.background = kk.color; ks.appendChild(ki);
+            ks.appendChild(document.createTextNode(kk.label));
+            tx.appendChild(document.createTextNode(' ')); tx.appendChild(ks);
+          });
+          b.appendChild(tx);
+        } else b.appendChild(document.createTextNode(it.label));
+        if (it.value != null) { var v = document.createElement('b'); v.textContent = it.value; b.appendChild(v); }
+        if (redraw) b.addEventListener('click', function () {
+          hidden[i] = !hidden[i];
+          if (hidden.every(Boolean)) hidden[i] = false; // keep at least one series
+          redraw();
         });
-        b.appendChild(tx);
-      } else b.appendChild(document.createTextNode(it.label));
-      if (it.value != null) { var v = document.createElement('b'); v.textContent = it.value; b.appendChild(v); }
-      if (redraw) b.addEventListener('click', function () {
-        hidden[i] = !hidden[i];
-        if (hidden.every(Boolean)) hidden[i] = false; // keep at least one series
-        redraw();
+        else b.tabIndex = -1;
+        lg.appendChild(b);
       });
-      else b.tabIndex = -1;
-      lg.appendChild(b);
-    });
+      if (toggle) toggle.textContent = full ? (pl() ? 'Zwiń opisy' : 'Hide descriptions') : (pl() ? 'Pokaż opisy' : 'Show descriptions');
+    }
+    if (rich) {
+      toggle = document.createElement('button');
+      toggle.type = 'button'; toggle.className = 'lg-toggle';
+      toggle.addEventListener('click', function () {
+        full = !full;
+        try { localStorage.setItem(LEGEND_KEY, full ? '1' : '0'); } catch (e) { /* private browsing */ }
+        fill();
+      });
+      parent.appendChild(toggle);
+    }
+    fill();
     return lg;
   }
 
-  /* pointer handling shared by the column charts: index of the column under the pointer */
   function columns(chart, hit, n, onIndex, onLeave, onClick) {
     function idx(ev) { // the hit area spans exactly the n columns
       var r = hit.getBoundingClientRect();

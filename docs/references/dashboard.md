@@ -348,7 +348,7 @@ przebudowy cache z nadmiarem, prośby i powiadomienia, kompaktowania, subagenci 
 przerywana linia progu `LONG_CONTEXT`; pośrodku rząd znaczników próśb (trójkąty, puste = powiadomienia)
 i kompaktowań (kwadraty + pionowa linia); u dołu słupki tokenów ważonych (do 600 wywołań skumulowane wg rodzaju
 tokenów, powyżej jednym kolorem: główna / subagent), przebudowy na czerwono z trójkątem; pionowe kreski to
-przerwy ≥ 5 min (podpis czasu, mocniejsze > 60 min); legenda pod wykresem opisuje każdy znacznik zdaniem
+przerwy ≥ 5 min (podpis czasu, mocniejsze > 60 min); legenda pod wykresem domyślnie jest zwarta (sam znacznik i nazwa, opis w podpowiedzi `title`); link „Pokaż opisy” / „Zwiń opisy” przełącza pełną wersję (wybór w `localStorage`, klucz `ctr-legend-full`); pełna legenda opisuje każdy znacznik zdaniem
 (co oznacza i gdzie go szukać, np. pełny trójkąt = Twoja wiadomość, pusty = powiadomienie: zadanie w tle
 skończyło się i samo uruchomiło model); przeciągnięcie po wykresie zawęża cały ekran sesji do wybranych wywołań (`calls=a-b`, sekcja „Strona”); tooltip: numer, czas, model, kontekst, tokeny wg rodzaju,
 narzędzia z rozmiarem wyniku, przebudowa (przyczyna, przerwa, nadmiar). Dalej: „Wnioski dla tej sesji” (oceniane
@@ -674,3 +674,8 @@ Z weryfikacji końcowej na prawdziwych danych (ok. 24 tys. wywołań, 35 dni):
   `package-data` (`assets/dashboard/*`), a pakiet `token_report.dashboard` jest na liście `packages`.
 - Testy: `tests/test_dashboard_server.py`, `tests/test_dashboard_api.py`, `tests/test_tools_usage.py`,
   `tests/test_habits.py`, `tests/test_trends.py`, `tests/test_work.py`.
+
+
+### Procenty nawyków
+
+Każdy ekran z procentami albo statusami nawyków (Przegląd, Nawyki, Wnioski dla tej sesji, Trend) ma tę samą krótką notkę (`pctNote` w `views.js`): procent to część całego zużycia (tokenów ważonych) w zakresie / sesji (lub fragmencie) / tygodniu, która poszła na nawyk ponad normę; progi (dobrze / drobne / do poprawy / źle) pochodzą z `thresholds` w API.
