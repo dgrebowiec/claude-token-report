@@ -783,8 +783,11 @@
       // the headline is the cost as % of usage, rated by the same limits
       lims.push(t('h_lim_cost', { g: metricText(g, unit), b: metricText(b, unit) }));
     } else {
-      if (g != null) lims.push(t('h_lim_good', { op: up ? '≥' : '≤', v: metricText(g, unit) }));
-      if (b != null) lims.push(t('h_lim_bad', { op: up ? '<' : '>', v: metricText(b, unit) }));
+      // no cost: only the note on how the status is set (a "good ≤ 0" limit reads oddly)
+      if (b != null) {
+        if (g != null) lims.push(t('h_lim_good', { op: up ? '≥' : '≤', v: metricText(g, unit) }));
+        lims.push(t('h_lim_bad', { op: up ? '<' : '>', v: metricText(b, unit) }));
+      }
       if (hb.status !== 'na') note = t('h_lim_ratio');
     }
     var head = h('div.hm-head', [h('span.hm-val', shown), h('span.hm-lim', lims.join(' · '))]);
@@ -822,7 +825,8 @@
   }
 
   function costText(hb) {
-    if (!hb.cost_weighted) return t('h_cost_none');
+    // "cannot be counted" only where there is no cost rule; a counted cost of 0 is shown as 0
+    if (!hb.cost_weighted && (hb.thresholds || {}).rating !== 'cost') return t('h_cost_none');
     return t('h_cost_v', { v: tok(hb.cost_weighted), p: fmt.pct(hb.cost_pct) });
   }
 
@@ -1309,6 +1313,7 @@
           h('span.s-hval', metricText(x.metric.value, x.metric.unit)),
           h('span.sig-cost', x.cost_weighted ? costText(x) : '')]),
         h('p', x.verdict),
+        x.cost_rule ? h('p.muted', { style: 'font-size:.85em' }, t('h_rule', { v: x.cost_rule })) : null,
         x.status !== 'good' && x.actions.length ? h('p.s-do', richText(x.actions[0])) : null]);
     })));
     p.appendChild(h('a.more', { href: D.link('habits') }, t('o_sig_all') + ' →'));
