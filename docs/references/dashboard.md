@@ -347,9 +347,9 @@ okresu).
   przebudowa, której poprzednie wywołanie było w tygodniu wcześniej, nie jest widoczna. Obszary wymagające pełnej
   analizy (`NEEDS_HOTSPOTS`: szum Bash, skille, mapa projektu) są pominięte (`skipped`), więc wynik tygodnia
   może się różnić od wyniku z `/api/habits`.
+- Tygodnie niepełne (dane zaczynają się albo kończą w ich środku) są oznaczone `partial`/`days` i nie wchodzą do okien porównania.
 - Tydzień z mniej niż `FEW_CALLS` (30) wywołaniami ma `uncertain: true` (karta i tak daje wtedy `na`).
 - Porównanie: ostatnie `k = min(4, n // 2)` tygodni z `k` tygodniami przed nimi (`compare_windows()`); karta
-  Tygodnie niepełne (dane zaczynają się albo kończą w ich środku) są oznaczone `partial`/`days` i nie wchodzą do okien porównania.
   każdego okna liczona na wszystkich jego wywołaniach razem. Przy `n < 2` tygodniach `enough_history: false`,
   `compare: null` i `message` („za mało historii”).
 - Kierunek zmiany (`change()`): `better` / `worse` / `same` według `higher_is_better` progu obszaru. „Bez zmian”,
@@ -397,12 +397,15 @@ czy po prostu mniej pracy.
 
 | klucz | miara | definicja |
 |---|---|---|
-  Gdy prośba zlecona jest subagentom (koordynator z wykonawcami), zadaniem jest każdy przebieg subagenta z edycją, nie cała prośba. `commit_warning` w `/api/work` (i w częściach porównania) ostrzega, gdy commitów jest mniej niż 1/4 liczby sesji z edycjami (`COMMIT_RATIO_WARN`); druga połowa porównania kończy się na ostatnim dniu z danymi (bez dzisiejszego niepełnego dnia).
 | `tasks` | zadania | prośba użytkownika (`Prompt.kind == "prompt"`; komendy `/clear`, `/compact`… nie są prośbami), po której w tej samej sesji, przed następną prośbą, była co najmniej jedna edycja albo commit; liczona w chwili pierwszej takiej zmiany |
 | `commits` | commity | segmenty polecenia Bash (podział po `&&`, `\|\|`, `;`, `\|`, nowej linii) zaczynające się od `git … commit` (także `git -C <dir>`, zmienne środowiska przed), bez `--amend` (`count_commits()`) |
 | `lines` | zmienione linie | linie `new_string` (Edit, każdy wpis MultiEdit), `content` (Write), `new_source` (NotebookEdit) — zapisany tekst, nie różnica |
 | `files` | edytowane pliki | różne ścieżki edytowane danego (lokalnego) dnia; ten sam plik w dwa dni liczy się dwa razy |
 | `sessions` | sesje z efektem | sesje z co najmniej jedną edycją albo commitem; liczone przy pierwszej zmianie |
+
+Gdy prośba zlecona jest subagentom (koordynator z wykonawcami), zadaniem jest każdy przebieg subagenta z edycją, nie cała prośba. `commit_warning` w `/api/work` (i w częściach porównania) ostrzega, gdy commitów jest mniej niż 1/4 liczby sesji z edycjami (`COMMIT_RATIO_WARN`); druga połowa porównania kończy się na ostatnim dniu z danymi (bez dzisiejszego niepełnego dnia).
+
+Tygodnie na osi (`Axis`, `timeline`) mają `days` (dni z danymi) i `partial` (dane zaczynają się albo kończą w środku tygodnia: pierwszy i bieżący); wykres opisuje je „tydzień niepełny”, a `/api/trends` pomija je w oknach porównania (`partial_weeks()`).
 
 **Ograniczenia** (`work.limits()`, pokazywane na stronie): liczy się tylko praca widoczna w transkryptach Claude
 Code (praca ręczna i poza Claude nie wchodzi); duże i małe zadanie liczą się tak samo; linie to zapisany tekst,
@@ -425,8 +428,7 @@ albo nieznany parametr → 400). Odpowiedź (cache na filtr i `split` do `reload
 ```
 
 Oś serii jest ta sama co w Przeglądzie (`Axis`: dni albo tygodnie). Okres porównania: od `from` (albo początku
-Tygodnie na osi (`Axis`, `timeline`) mają `days` (dni z danymi) i `partial` (dane zaczynają się albo kończą w środku tygodnia: pierwszy i bieżący); wykres opisuje je „tydzień niepełny”, a `/api/trends` pomija je w oknach porównania (`partial_weeks()`).
-danych) do `to` (albo dziś); bez `split` dzielony na połowy (druga o dzień dłuższa przy nieparzystej liczbie dni),
+danych) do `to` (albo ostatniego dnia z danymi, bez dzisiejszego niepełnego dnia); bez `split` dzielony na połowy (druga o dzień dłuższa przy nieparzystej liczbie dni),
 `auto: true`. „Przed” to dni < `split`, „po” — od `split`. Średnie dzienne liczone na dni kalendarzowe części
 (`active_days` dla informacji); tokeny części to wszystkie wywołania części, także bez efektu. `outside: true`, gdy
 `split` leży poza okresem (jedna część pusta). Odpowiedź nie zawiera ścieżek plików ani treści poleceń, więc
