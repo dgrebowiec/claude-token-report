@@ -120,7 +120,7 @@ class DataStore:
             self._habits: Dict[Filters, List[Habit]] = {}
             self._session_rows: Dict[Filters, List[Dict[str, Any]]] = {}
             self._session_json: Dict[Tuple[SessionKey, Optional[Tuple[int, int]]], Dict[str, Any]] = {}
-            self._trends: Dict[Filters, Dict[str, Any]] = {}
+            self._trends: Dict[tuple, Dict[str, Any]] = {}
             self._series: Dict[Tuple[str, Filters], Dict[str, Any]] = {}
             self._work: Dict[Tuple[Filters, Optional[datetime.date]], Dict[str, Any]] = {}
             # cards of finished weeks survive a reload: their calls do not change any more
@@ -365,9 +365,11 @@ class DataStore:
     def trends(self, query: Mapping[str, Sequence[str]]) -> Dict[str, Any]:
         """the JSON of /api/trends: the habit card of every week in the filters (see trends.py);
         finished weeks are cached across reloads, the answer per filter set until reload()"""
-        f = self.parse_filters(query)
+        f = self.parse_filters(query, extra=("split",))
+        raw = _one(query, "split")
+        split = _parse_date("split", raw) if raw else None
         with self._lock:
-            cached = self._trends.get(f)
+            cached = self._trends.get((f, split))
             if cached is not None:
                 return cached
         weeks = _trends.split_weeks(self.select(f))
@@ -378,15 +380,15 @@ class DataStore:
                 cards.append((monday, self._week_card(f, monday, calls, monday < this_week)))
             coverage = _trends.partial_weeks(weeks)
             # partial weeks (the first, the current) would skew a comparison: only full weeks
-            windows = _trends.compare_windows([m for m in weeks if not coverage[m][1]])
+            windows = _trends.compare_windows([m for m in weeks if not coverage[m][1]], split)
             earlier = recent = None
             if windows:
                 earlier, recent = (_trends.card_of([c for m in ms for c in weeks[m]],
                                                    self.sessions, self.namer) for ms in windows)
-            out = _trends.trends_json(cards, earlier, recent, windows, coverage)
+            out = _trends.trends_json(cards, earlier, recent, windows, coverage, split)
             out["filters"] = _filters_json(f)
             out["empty"] = not any(weeks.values())
-            self._trends[f] = out
+            self._trends[(f, split)] = out
             return out
 
     def _week_card(self, f: Filters, monday: datetime.date, calls: List[Call],

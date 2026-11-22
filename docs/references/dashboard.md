@@ -337,8 +337,12 @@ subagenci, pliki, wyszukiwania, prośby (przy `--private` tylko liczba).
 
 ## Trend
 
-**`GET /api/trends?…`** — `DataStore.trends(query)`, logika w `token_report/dashboard/trends.py`. Parametry: tylko
-filtry (`from`, `to`, `project`, `model`); obsługiwane osobno w `server.py` (nie liczy pełnego `aggregate()`
+**`GET /api/trends?…`** — `DataStore.trends(query)`, logika w `token_report/dashboard/trends.py`. Parametry:
+filtry (`from`, `to`, `project`, `model`) i opcjonalnie `split=YYYY-MM-DD` — własna data podziału porównania:
+„przed” = wszystkie pełne tygodnie kończące się przed datą, „po” = wszystkie pełne tygodnie od niej (tydzień
+zawierający datę i tygodnie niepełne nie liczą się; gdy po którejś stronie nie ma tygodnia, `compare: null` i
+`message` to mówi). Bez `split` zostaje domyślne porównanie ostatnich k tygodni z k wcześniejszymi. Odpowiedź ma
+`split` (też w `compare`). Zła data to 400. Obsługiwane osobno w `server.py` (nie liczy pełnego `aggregate()`
 okresu).
 
 - Wybrane wywołania dzielone są na lokalne tygodnie kalendarzowe pon.–niedz. (`split_weeks()`; tygodnie bez wywołań
@@ -379,7 +383,9 @@ Odpowiedź:
 widoków), z rozgrzanym parserem ~2,6 s, po `reload()` (zakończone tygodnie z cache) ~1,7 s, okres od 2026-10-25
 ~1,5 s; drugie wywołanie z tymi samymi filtrami — z cache.
 
-**Widok Trend** (`#/trend`, `views.js`): przy jednym tygodniu stan „Za mało historii”; wykres liniowy wyniku
+**Widok Trend** (`#/trend`, `views.js`): u góry pole daty „Data zmiany” (parametr `split` w hashu adresu, np.
+`#/trend?split=2026-11-02`) i przycisk „Domyślnie” (czyści ją); panel porównania ma wtedy tytuł „Przed … a od …”.
+Przy jednym tygodniu stan „Za mało historii”; wykres liniowy wyniku
 ogólnego (pasma: źle < 40, do poprawy < 75, dobrze; przerywana zielona kreska „dobrze od 75”) z podpowiedzią tygodnia (zakres, wywołania, „niepewne”);
 panel „Ostatnie k tyg. a k wcześniejsze” (przy k = 1 „Ostatni tydzień a poprzedni”) z wierszami „Obszar: z X do Y,
 poprawa / pogorszenie / bez zmian” — najpierw pogorszenia, potem poprawy; karty obszarów z dwiema osobnymi

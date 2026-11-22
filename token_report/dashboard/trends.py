@@ -110,10 +110,17 @@ def _range(mondays: Sequence[datetime.date]) -> Dict[str, str]:
             "to": (mondays[-1] + datetime.timedelta(days=6)).isoformat(), "weeks": len(mondays)}
 
 
-def compare_windows(mondays: Sequence[datetime.date]
+def compare_windows(mondays: Sequence[datetime.date], split: Optional[datetime.date] = None
                     ) -> Optional[Tuple[List[datetime.date], List[datetime.date]]]:
     """(earlier, recent) weeks: the last min(COMPARE_WEEKS, n // 2) weeks and as many before
-    them; None with fewer than MIN_WEEKS weeks"""
+    them; None with fewer than MIN_WEEKS weeks. With `split` (the user's own date): every week
+    that ends before it, and every week that starts on or after it (the week containing the date
+    belongs to neither); None when one side has no week."""
+    if split is not None:
+        week = datetime.timedelta(days=6)
+        earlier = [m for m in mondays if m + week < split]
+        recent = [m for m in mondays if m >= split]
+        return (earlier, recent) if earlier and recent else None
     n = len(mondays)
     if n < MIN_WEEKS:
         return None
@@ -138,8 +145,8 @@ def partial_weeks(weeks: Mapping[datetime.date, Sequence["Call"]]
 def trends_json(weeks: Sequence[Tuple[datetime.date, WeekCard]],
                 earlier: Optional[WeekCard], recent: Optional[WeekCard],
                 windows: Optional[Tuple[List[datetime.date], List[datetime.date]]],
-                coverage: Optional[Mapping[datetime.date, Tuple[int, bool]]] = None
-                ) -> Dict[str, Any]:
+                coverage: Optional[Mapping[datetime.date, Tuple[int, bool]]] = None,
+                split: Optional[datetime.date] = None) -> Dict[str, Any]:
     """the /api/trends answer (without its filters): one point per week for the overall score
     and for every area, and the comparison of the two windows"""
     week_rows = []
@@ -181,15 +188,21 @@ def trends_json(weeks: Sequence[Tuple[datetime.date, WeekCard]],
         b = recent.score if recent else None
         score = {"earlier": a, "recent": b, "change": change(a, b, "points", True)}
     enough = windows is not None
+    if split is not None:
+        message = L(f"Brak pełnych tygodni po obu stronach daty {split.isoformat()} (niepełne się nie liczą). Wybierz inną datę albo wróć do domyślnego porównania.",
+                    f"No full weeks on both sides of {split.isoformat()} (partial weeks do not count). Pick another date or reset to the default comparison.")
+    else:
+        message = L(
+            f"Za mało historii: trend potrzebuje co najmniej {MIN_WEEKS} pełnych tygodni danych (niepełne się nie liczą).",
+            f"Too little history: a trend needs at least {MIN_WEEKS} full weeks of data (partial weeks do not count).")
     return {
         "weeks": week_rows,
         "areas": areas,
         "compare": {"earlier": _range(windows[0]), "recent": _range(windows[1]),
-                    "score": score} if windows else None,
+                    "score": score, "split": split.isoformat() if split else None} if windows else None,
+        "split": split.isoformat() if split else None,
         "enough_history": enough,
-        "message": None if enough else L(
-            f"Za mało historii: trend potrzebuje co najmniej {MIN_WEEKS} pełnych tygodni danych (niepełne się nie liczą).",
-            f"Too little history: a trend needs at least {MIN_WEEKS} full weeks of data (partial weeks do not count)."),
+        "message": None if enough else message,
         "skipped": [{"key": k, "title": t} for k, t in skipped],
         "few_calls": FEW_CALLS,
     }

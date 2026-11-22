@@ -1436,6 +1436,8 @@
     tr_areas: 'Obszary w czasie', tr_areas_hint: 'Wartość metryki w kolejnych tygodniach. Każda karta ma dwie osobne oceny. Przy liczbie „teraz” mówi, jak jest w ostatnim tygodniu według progów karty nawyków. W rogu „trend” mówi, w którą stronę idzie: ostatnie tygodnie wobec wcześniejszych (liczby w stopce). Mogą się różnić: „teraz: źle” i „trend: poprawa” znaczy, że jest lepiej, ale jeszcze nie dobrze. Kolor linii to trend: zielony — poprawa, czerwony — pogorszenie, niebieski — bez zmian. Zielona przerywana kreska to próg, od którego metryka jest „dobra” (≤ lub ≥ zależnie od obszaru).',
     tr_good_from: 'dobrze od {v}', tr_good_thr: 'próg: {v}', tr_last: 'ostatni tydzień: {v}', tr_card: 'Karta →',
     tr_skipped: 'Pominięte w trendzie (wymagają pełnej analizy całego okresu): {v}. Zobacz je w widoku Nawyki.',
+    tr_split: 'Data zmiany', tr_split_default: 'Domyślnie', tr_split_hint: 'Własna data podziału porównania „przed / po”: tygodnie w całości przed nią kontra tygodnie od niej (tydzień z tą datą i niepełne tygodnie się nie liczą). Zapisana w adresie strony.',
+    tr_cmp_split: 'Przed {s} ({a} tyg.) a od {s} ({b} tyg.)',
     tr_few: 'Za mało historii', tr_one: 'Na razie jest jeden tydzień danych. Trend pojawi się, gdy będą co najmniej dwa — wróć za tydzień albo wybierz dłuższy okres.'
   });
   Object.assign(D.i18n.en, {
@@ -1449,6 +1451,8 @@
     tr_areas: 'Areas over time', tr_areas_hint: 'The metric in the weeks one after another. Every card has two separate ratings. Next to the number, “now” says how the last week stands against the habit card thresholds. In the corner, “trend” says which way it is going: the last weeks against the ones before (numbers in the footer). They can differ: “now: bad” with “trend: better” means it is improving but not good yet. The line colour is the trend: green — better, red — worse, blue — no change. The green dashed line is the threshold from which the metric counts as “good” (≤ or ≥ depending on the area).',
     tr_good_from: 'good from {v}', tr_good_thr: 'good: {v}', tr_last: 'last week: {v}', tr_card: 'Card →',
     tr_skipped: 'Left out of the trend (they need the full analysis of the whole period): {v}. See them in the Habits view.',
+    tr_split: 'Change date', tr_split_default: 'Default', tr_split_hint: 'Your own split date for the before / after comparison: full weeks entirely before it against full weeks from it on (the week containing the date and partial weeks do not count). Kept in the page address.',
+    tr_cmp_split: 'Before {s} ({a} wk) vs from {s} ({b} wk)',
     tr_few: 'Too little history', tr_one: 'There is one week of data so far. The trend appears with at least two — come back next week or pick a longer period.'
   });
 
@@ -1466,9 +1470,12 @@
     ]);
   }
 
+  function trendSplit(ctx) { return /^\d{4}-\d{2}-\d{2}$/.test(ctx.extra.split || '') ? ctx.extra.split : null; }
+
   D.view('trend', {
     endpoints: ['trends'],
-    render: function (root, data) {
+    params: function (ep, ctx) { var s = trendSplit(ctx); return s ? { split: s } : {}; },
+    render: function (root, data, ctx) {
       var tr = data.trends, weeks = tr.weeks;
       var labels = weeks.map(function (w) { return fmt.date(w.start); });
       var titles = weeks.map(function (w) {
@@ -1477,8 +1484,20 @@
       });
       var stack = h('div.stack.flat');
 
+      // own split date of the before / after comparison (kept in the URL hash)
+      var sp = trendSplit(ctx);
+      var sdate = h('input.ctl', { type: 'date', 'aria-label': t('tr_split'), value: sp || '',
+        min: ctx.meta.range && ctx.meta.range.from, max: fmtIso(new Date()) });
+      sdate.addEventListener('change', function () {
+        if (/^\d{4}-\d{2}-\d{2}$/.test(sdate.value)) D.go({ extra: Object.assign({}, ctx.extra, { split: sdate.value }) });
+      });
+      root.appendChild(h('div.w-ctl', [h('label.muted', [t('tr_split') + ' ', sdate]),
+        h('button.btn', { type: 'button', disabled: !sp, onclick: function () {
+          D.go({ extra: Object.assign({}, ctx.extra, { split: null }) });
+        } }, t('tr_split_default')), qTip(t('tr_split_hint'))]));
+
       if (!tr.enough_history) {
-        stack.appendChild(D.stateBox('soon', t('tr_few'), t('tr_one')));
+        stack.appendChild(sp ? D.stateBox('soon', t('tr_few'), tr.message) : D.stateBox('soon', t('tr_few'), t('tr_one')));
       }
 
       // overall score
@@ -1498,7 +1517,9 @@
           .sort(function (x, y) { return CHANGE_ORDER[x.change] - CHANGE_ORDER[y.change]; })
           .map(function (a) { return changeRow(a.title, a.earlier.value, a.recent.value, a.unit, a.change); });
         if (c.score && c.score.change) rows.unshift(changeRow(t('tr_score_row'), c.score.earlier, c.score.recent, 'points', c.score.change));
-        stack.appendChild(sect(k === 1 ? t('tr_cmp1') : t('tr_cmp', { k: k }), { hint: t('tr_cmp_hint', { a: rangeText(c.recent), b: rangeText(c.earlier) }) },
+        var cmpTitle = c.split ? t('tr_cmp_split', { s: fmt.date(c.split), a: c.earlier.weeks, b: k })
+          : k === 1 ? t('tr_cmp1') : t('tr_cmp', { k: k });
+        stack.appendChild(sect(cmpTitle, { hint: t('tr_cmp_hint', { a: rangeText(c.recent), b: rangeText(c.earlier) }) },
           [rows.length ? h('ul.tr-list', rows) : muted(t('tr_none'))]));
       }
 

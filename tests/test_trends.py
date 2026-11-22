@@ -99,6 +99,30 @@ class TrendsStoreTest(unittest.TestCase):
         self.assertGreater(scores[0], scores[1])
         self.assertEqual(data["compare"]["score"]["change"], "worse")
 
+    def test_own_split_date(self):
+        full = lambda weeks: {m: (7, False) for m in weeks}  # noqa: E731
+        with mock.patch.object(trends, "partial_weeks", full):
+            store = api.DataStore(self.root)
+            data = store.trends({"split": ["2026-09-07"]})
+            self.assertTrue(data["enough_history"])
+            self.assertEqual(data["split"], "2026-09-07")
+            self.assertEqual(data["compare"]["split"], "2026-09-07")
+            self.assertEqual(data["compare"]["earlier"]["to"], "2026-09-06")
+            self.assertEqual(data["compare"]["recent"]["from"], "2026-09-07")
+            self.assertEqual(self.area(data, "cache")["change"], "worse")
+            # inside a week: that week belongs to neither side, so one side is empty
+            data = store.trends({"split": ["2026-09-09"]})
+            self.assertFalse(data["enough_history"])
+            self.assertIsNone(data["compare"])
+            self.assertIn("2026-09-09", data["message"])
+            # the default comparison is untouched and cached apart
+            self.assertIsNone(store.trends({})["split"])
+            self.assertIsNone(store.trends({})["compare"]["split"])
+        # partial weeks stay out, a split date does not bring them back
+        data = self.store.trends({"split": ["2026-09-07"]})
+        self.assertTrue(any(w["partial"] for w in data["weeks"]))
+        self.assertIsNone(data["compare"])
+
     def test_shape_without_hotspot_areas(self):
         data = self.store.trends({})
         keys = [a["key"] for a in data["areas"]]
@@ -170,6 +194,15 @@ class ChangeTest(unittest.TestCase):
         earlier, recent = trends.compare_windows(mondays[:3])
         self.assertEqual((earlier, recent), ([mondays[1]], [mondays[2]]))
 
+    def test_windows_with_a_split_date(self):
+        mondays = [datetime.date(2026, 1, 5) + datetime.timedelta(days=7 * i) for i in range(6)]
+        earlier, recent = trends.compare_windows(mondays, datetime.date(2026, 1, 26))  # a Monday
+        self.assertEqual((earlier, recent), (mondays[:3], mondays[3:]))
+        earlier, recent = trends.compare_windows(mondays, datetime.date(2026, 1, 28))  # mid-week
+        self.assertEqual((earlier, recent), (mondays[:3], mondays[4:]))
+        self.assertIsNone(trends.compare_windows(mondays, datetime.date(2026, 1, 1)))
+        self.assertIsNone(trends.compare_windows(mondays, datetime.date(2027, 1, 1)))
+
     def test_gap_weeks_are_filled(self):
         class C:  # a call stand-in: only the time is used
             def __init__(self, t):
@@ -189,6 +222,8 @@ class TrendsEndpointTest(_ServerCase):
         self.get_json("/api/trends?colour=red", status=400)
         q = urllib.parse.urlencode({"from": "2030-01-01"})
         self.assertTrue(self.get_json("/api/trends?" + q)["empty"])
+        self.get_json("/api/trends?split=yesterday", status=400)
+        self.assertIn("compare", self.get_json("/api/trends?split=2026-09-07"))
 
 
 if __name__ == "__main__":

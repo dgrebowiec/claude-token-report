@@ -576,7 +576,7 @@ the view and filters live in the address, so a link or a refresh keeps them. Vie
 - **Tools**: tool usage, the biggest results, Bash noise, used and unused skills.
 - **Models and projects**: usage by model and project; a click sets the filter.
 - **Sessions**: a searchable session list; open one for its timeline of calls, context, cache rewrites and tools.
-- **Trend**: the habit card week by week and recent weeks against earlier ones.
+- **Trend**: the habit card week by week and recent weeks against earlier ones (or full weeks before / after a split date you pick; partial weeks are always left out).
 
 Every tab except Overview has a chart over time, and every metric has a `?` with an explanation. Drag across
 a chart over time with the mouse to narrow the whole screen to the selected days or weeks (a bar at the top says
