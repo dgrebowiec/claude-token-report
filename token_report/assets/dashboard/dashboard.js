@@ -35,7 +35,7 @@
       per_day: '{v} na aktywny dzień', per_call: '{v} na wywołanie', subagents: '+ {n} subagentów',
       hit_good: 'z odczytu cache', hit_writes: 'zapisy do cache: {v}% zużycia ważonego', raw_sub: 'przeczytane i napisane przez model', per_turn: '{v} wywołań na prośbę',
       range_sub: '{a} – {b}', explain: 'wyjaśnienie', total: 'Razem', no_data: 'brak danych',
-      st_good: 'dobrze', st_warn: 'do poprawy', st_bad: 'źle', st_na: 'brak oceny',
+      st_good: 'dobrze', st_minor: 'drobne', st_warn: 'do poprawy', st_bad: 'źle', st_na: 'brak oceny',
       zoom_dates: 'Zawężono do {r} (zaznaczenie na wykresie)', zoom_calls: 'Zawężono do wywołań {a}–{b} (zaznaczenie na wykresie)',
       zoom_back: '↺ Wróć do wybranego zakresu', zoom_back_s: '↺ Pokaż całą sesję'
     },
@@ -61,7 +61,7 @@
       per_day: '{v} per active day', per_call: '{v} per call', subagents: '+ {n} subagents',
       hit_good: 'read from cache', hit_writes: 'cache writes: {v}% of weighted usage', raw_sub: 'read and written by the model', per_turn: '{v} calls per prompt',
       range_sub: '{a} – {b}', explain: 'explain', total: 'Total', no_data: 'no data',
-      st_good: 'good', st_warn: 'needs work', st_bad: 'bad', st_na: 'not rated',
+      st_good: 'good', st_minor: 'minor', st_warn: 'needs work', st_bad: 'bad', st_na: 'not rated',
       zoom_dates: 'Narrowed to {r} (selected on a chart)', zoom_calls: 'Narrowed to calls {a}–{b} (selected on a chart)',
       zoom_back: '↺ Back to the chosen range', zoom_back_s: '↺ Show the whole session'
     }
@@ -147,6 +147,7 @@
     check: '<path d="M5 12.5l4.5 4.5L19 7"/>',
     spark: '<path d="M12 3l2.2 5.6L20 11l-5.8 2.4L12 19l-2.2-5.6L4 11l5.8-2.4z"/>',
     good: '<circle cx="12" cy="12" r="10" fill="currentColor" stroke="none"/><path d="M7.5 12.5l3 3 6-6.5" stroke="var(--card)" stroke-width="2.4"/>',
+    minor: '<circle cx="12" cy="12" r="10" fill="currentColor" stroke="none"/><path d="M12 7.5v5.5M12 16.4v.4" stroke="var(--card)" stroke-width="2.4"/>',
     warn: '<path d="M12 2.5l10 18H2z" fill="currentColor" stroke="none"/><path d="M12 9v5M12 17v.4" stroke="var(--card)" stroke-width="2.4"/>',
     bad: '<path d="M8 2h8l6 6v8l-6 6H8l-6-6V8z" fill="currentColor" stroke="none"/><path d="M8.5 8.5l7 7M15.5 8.5l-7 7" stroke="var(--card)" stroke-width="2.4"/>',
     na: '<circle cx="12" cy="12" r="9.5" fill="none" stroke-dasharray="3 2.6"/><path d="M8 12h8"/>'

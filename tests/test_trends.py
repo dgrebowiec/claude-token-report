@@ -97,7 +97,7 @@ class TrendsStoreTest(unittest.TestCase):
         self.assertEqual(data["compare"]["recent"]["from"], "2026-09-07")
         # the score weighs areas by cost; here the overhead area (rated by cost too) is bad in the
         # first week, so the weeks' scores may be equal
-        self.assertEqual(len(data["weeks"][0]["counts"]), 4)
+        self.assertEqual(len(data["weeks"][0]["counts"]), 5)
 
     def test_own_split_date(self):
         full = lambda weeks: {m: (7, False) for m in weeks}  # noqa: E731

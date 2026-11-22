@@ -42,8 +42,8 @@ if TYPE_CHECKING:
     from .naming import Namer
     from .transcripts import Call, FileKey, SessionKey, SessionMeta
 
-GOOD, WARN, BAD, NA = "good", "warn", "bad", "na"
-STATUS_ORDER = (BAD, WARN, GOOD, NA)  # how the card lists them
+GOOD, MINOR, WARN, BAD, NA = "good", "minor", "warn", "bad", "na"
+STATUS_ORDER = (BAD, WARN, MINOR, GOOD, NA)  # how the card lists them
 
 # "good" limits of the shares that are partly unavoidable: the cost counts only what is above them
 LONG_CTX_GOOD_PCT = 10  # share of usage in calls with a long context (LONG_CONTEXT)
@@ -67,17 +67,18 @@ CHEAP_MODEL = "claude-sonnet-5-5"  # what "a cheaper model" is priced as (the la
 CHEAP_MODEL_NAME = "Sonnet 5.5"
 
 # the status of every rated area comes from its cost as a share of the total usage
-COST_GOOD_PCT = 2  # below: good
+MINOR_MIN_PCT = 0.1  # below: good (the habit costs next to nothing); from here: minor
+COST_GOOD_PCT = 2  # below: minor (a small cost, a small fix); from here: needs work
 COST_BAD_PCT = 5  # above: bad; in between: needs work
 
-SCORE_POINTS = {GOOD: 100, WARN: 50, BAD: 0}
+SCORE_POINTS = {GOOD: 100, MINOR: 90, WARN: 50, BAD: 0}
 SCORE_FLOOR = 0.1  # every rated area weighs at least this share of the most expensive one
 DO_FIRST = 3
 TOP_EVIDENCE = 3  # sessions linked from one area
 
 
 def status_name(status: str) -> str:
-    return {GOOD: L("dobrze", "good"), WARN: L("do poprawy", "needs work"),
+    return {GOOD: L("dobrze", "good"), MINOR: L("drobne", "minor"), WARN: L("do poprawy", "needs work"),
             BAD: L("źle", "bad"), NA: L("brak danych", "no data")}[status]
 
 
@@ -85,7 +86,7 @@ def status_name(status: str) -> str:
 class Habit:
     key: str
     title: str
-    status: str  # GOOD / WARN / BAD / NA
+    status: str  # GOOD / MINOR / WARN / BAD / NA
     metric: Dict[str, Any]  # the cost as % of usage {"value": 7.2, "unit": "%"}; value None when "na"
     thresholds: Dict[str, Any]  # {"good": 2, "bad": 5, "unit": "%", "rating": "cost", ...}
     cost_weighted: float  # weighted tokens it cost or could save; 0 when it cannot be counted
@@ -95,6 +96,7 @@ class Habit:
     evidence: List[Dict[str, str]] = field(default_factory=list)  # {"view": ..., "session": ...}
     detail: Optional[Dict[str, Any]] = None  # the area's own ratio: {"value", "unit", "label"}
     cost_rule: str = ""  # one sentence: how the cost is counted
+    conclusion: str = ""  # one plain sentence by status (empty when "na")
 
     def to_json(self, total: float) -> Dict[str, Any]:
         value = self.metric.get("value")
@@ -105,7 +107,7 @@ class Habit:
                 "detail": None if self.detail is None else dict(
                     self.detail, value=None if self.detail["value"] is None
                     else round(self.detail["value"], 2)),
-                "cost_rule": self.cost_rule,
+                "cost_rule": self.cost_rule, "conclusion": self.conclusion,
                 "cost_weighted": round(self.cost_weighted, 1),
                 "cost_pct": round(pct(self.cost_weighted, total), 2) if total else 0.0,
                 "why": self.why, "verdict": self.verdict, "actions": self.actions,
@@ -114,15 +116,43 @@ class Habit:
 
 def _cost_status(cost: float, total: float) -> str:
     """the status of an area: what it costs as a share of the total usage (good below
-    COST_GOOD_PCT, bad above COST_BAD_PCT); the ratio the card shows does not decide it"""
+    MINOR_MIN_PCT, minor below COST_GOOD_PCT, bad above COST_BAD_PCT); the ratio the card shows
+    does not decide it. The costs are excess over a norm, so any real cost means the habit is off"""
     share = pct(cost, total) if total else 0.0
-    return GOOD if share < COST_GOOD_PCT else BAD if share > COST_BAD_PCT else WARN
+    return (GOOD if share < MINOR_MIN_PCT else MINOR if share < COST_GOOD_PCT
+            else BAD if share > COST_BAD_PCT else WARN)
+
+
+def conclusion_text(status: str, cost_pct: Optional[float], has_cost: bool = True) -> str:
+    """the one-sentence conclusion of an area by its status (cost_pct: its share of usage)"""
+    p = f"{cost_pct or 0.0:.1f}"
+    if status == GOOD:
+        return L("W porządku: nic tu nie trzeba zmieniać.", "Fine: nothing to change here.")
+    if status == MINOR:
+        if not has_cost:
+            return L("Do drobnej poprawy: kosztu nie da się policzyć, ale uzupełnienie mapy "
+                     "projektu oszczędzi Claude'owi szukania.",
+                     "Minor fix: the cost cannot be counted, but completing the project map "
+                     "saves Claude from searching.")
+        return L(f"Do drobnej poprawy: nawyk nie jest idealny, ale kosztuje tylko {p}% zużycia. "
+                 f"Popraw przy okazji, nie w pierwszej kolejności.",
+                 f"Minor fix: the habit is not perfect, but it costs only {p}% of usage. "
+                 f"Fix it along the way, not first.")
+    if status == WARN:
+        return L(f"Do poprawy: kosztuje {p}% zużycia (od 2% warto się tym zająć).",
+                 f"Needs work: it costs {p}% of usage (from 2% it is worth your time).")
+    if status == BAD:
+        return L(f"Źle: kosztuje {p}% zużycia. To jedno z miejsc, gdzie tracisz najwięcej; "
+                 f"zacznij od tego.",
+                 f"Bad: it costs {p}% of usage. This is one of the places where you lose the "
+                 f"most; start here.")
+    return ""
 
 
 def _cost_limits() -> Dict[str, Any]:
     """the limits of an area rated by cost: its cost as % of usage (the metric)"""
-    return {"good": COST_GOOD_PCT, "bad": COST_BAD_PCT, "unit": "%", "higher_is_better": False,
-            "rating": "cost"}
+    return {"minor": MINOR_MIN_PCT, "good": COST_GOOD_PCT, "bad": COST_BAD_PCT, "unit": "%",
+            "higher_is_better": False, "rating": "cost"}
 
 
 def _detail(value: float, unit: str, label: str) -> Dict[str, Any]:
@@ -589,8 +619,8 @@ def _project_map(c: _Ctx) -> Habit:
                        f"{os.path.basename(item.name)} ({os.path.basename(p.root)}) has "
                        f"{item.lines} lines and was read {item.uses} times."))
         actions.append(action_large_file())
-    # its cost cannot be counted, so the status keeps the old rule, capped at "needs work"
-    status = WARN if long_files or missing or large else GOOD
+    # its cost cannot be counted, so it is never rated above "minor"
+    status = MINOR if long_files or missing or large else GOOD
     if not parts:
         parts.append(L("Claude nie szukał w kółko tych samych rzeczy, a CLAUDE.md ma rozsądną "
                        "długość.", "Claude did not look up the same things again and again, and "
@@ -960,6 +990,8 @@ def habits(stats: Stats, calls: Sequence["Call"],
     out = [area(ctx) for area in AREAS]
     for h in out:
         h.cost_rule = cost_rule(h.key)
+        h.conclusion = conclusion_text(h.status, pct(h.cost_weighted, ctx.total),
+                                       h.thresholds.get("rating") != "ratio")
     return out
 
 
@@ -973,7 +1005,7 @@ class HabitScore:
 
 
 def habit_score(items: Sequence[Habit]) -> HabitScore:
-    """good = 100, needs work = 50, bad = 0, averaged with a weight that grows with the cost
+    """good = 100, minor = 90, needs work = 50, bad = 0, averaged with a weight that grows with the cost
     (each rated area weighs at least SCORE_FLOOR of the costliest one); "na" does not count"""
     counts = {s: 0 for s in STATUS_ORDER}
     for h in items:
@@ -986,6 +1018,8 @@ def habit_score(items: Sequence[Habit]) -> HabitScore:
     score = sum(w * SCORE_POINTS[h.status] for w, h in zip(weights, rated)) / sum(weights)
     order = {h.key: i for i, h in enumerate(items)}
     problems = [h for h in rated if h.status in (BAD, WARN)]
+    if not problems:
+        problems = [h for h in rated if h.status == MINOR]
     problems.sort(key=lambda h: (-h.cost_weighted, h.status != BAD, order[h.key]))
     return HabitScore(int(round(score)), counts, problems[:DO_FIRST])
 

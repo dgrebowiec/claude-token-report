@@ -16,7 +16,7 @@
     o_side: 'Sesja główna i subagenci', o_side_hint: 'Twoja rozmowa i osobne instancje Claude uruchomione do zadań pobocznych.',
     o_avgctx: 'średni kontekst {v}',
     o_sig: 'Najważniejsze sygnały', o_sig_hint: 'Obszary z karty nawyków, które w tym okresie kosztują najwięcej.',
-    o_sig_none: 'Nic pilnego: żaden obszar nie jest oceniony jako „źle” ani „do poprawy”.',
+    o_sig_none: 'Nic pilnego: żaden obszar nie jest oceniony jako „źle”, „do poprawy” ani „drobne”.',
     o_sig_na: 'Za mało danych, żeby ocenić nawyki w tym okresie.',
     o_sig_cost: '≈ {v} zużycia', o_sig_all: 'Wszystkie nawyki', o_score: 'wynik {v}/100',
     t_input: 'Wejście', t_cache_read: 'Odczyt cache', t_cache_write_5m: 'Zapis cache 5 min',
@@ -88,7 +88,7 @@
     o_side: 'Main session and subagents', o_side_hint: 'Your conversation and the separate Claude instances started for side tasks.',
     o_avgctx: 'average context {v}',
     o_sig: 'Top signals', o_sig_hint: 'Areas of the habit card that cost the most in this period.',
-    o_sig_none: 'Nothing urgent: no area is rated “bad” or “needs work”.',
+    o_sig_none: 'Nothing urgent: no area is rated “bad”, “needs work” or “minor”.',
     o_sig_na: 'Too little data to rate the habits in this period.',
     o_sig_cost: '≈ {v} of usage', o_sig_all: 'All habits', o_score: 'score {v}/100',
     t_input: 'Input', t_cache_read: 'Cache read', t_cache_write_5m: 'Cache write 5 min',
@@ -682,47 +682,47 @@
   // ------------------------------------------------------------------ Habits
 
   Object.assign(D.i18n.pl, {
-    h_score: 'Wynik ogólny', h_score_hint: 'Średnia ocen obszarów (dobrze = 100, do poprawy = 50, źle = 0) ważona tym, ile każdy obszar kosztuje. Obszary bez oceny się nie liczą.',
+    h_score: 'Wynik ogólny', h_score_hint: 'Średnia ocen obszarów (dobrze = 100, drobne = 90, do poprawy = 50, źle = 0) ważona tym, ile każdy obszar kosztuje. Obszary bez oceny się nie liczą.',
     h_score_na: 'Za mało danych, żeby policzyć wynik w tym okresie.',
     h_band_good: 'dobre nawyki', h_band_warn: 'jest co poprawić', h_band_bad: 'dużo do zyskania',
     h_areas: '{n} obszarów ocenionych', h_first: 'Zrób najpierw',
     h_first_hint: 'Trzy obszary, w których zmiana nawyku da największą oszczędność.',
-    h_first_none: 'Nic pilnego: żaden obszar nie jest oceniony jako „źle” ani „do poprawy”.',
+    h_first_none: 'Nic pilnego: żaden obszar nie jest oceniony jako „źle”, „do poprawy” ani „drobne”.',
     h_saving: '≈ {v} ważonych · {p} zużycia', h_goto: 'Pokaż kartę',
     h_good: 'Robisz dobrze', h_good_hint: 'Te nawyki już oszczędzają tokeny — warto je utrzymać.',
     h_good_none: 'Jeszcze żaden obszar nie jest oceniony jako „dobrze”. Zacznij od sekcji „Zrób najpierw”.',
-    h_group_bad: 'Źle', h_group_warn: 'Do poprawy', h_group_good: 'Dobrze', h_group_na: 'Bez oceny',
+    h_group_bad: 'Źle', h_group_warn: 'Do poprawy', h_group_minor: 'Drobne', h_group_good: 'Dobrze', h_group_na: 'Bez oceny',
     h_cost: 'Koszt', h_cost_none: 'nie do policzenia', h_cost_v: '{v} ważonych · {p} zużycia',
     h_why: 'Dlaczego to ważne', h_seen: 'Co widać', h_do: 'Co zrobić', h_data: 'Pokaż dane',
     h_copy: 'Kopiuj', h_copied: 'Skopiowano: {v}', h_copy_err: 'Nie udało się skopiować',
     h_lim_good: 'dobrze {op} {v}', h_lim_bad: 'źle {op} {v}', h_value: 'wartość {v}',
-    h_lim_cost: 'ocena wg kosztu: dobrze < {g} · źle > {b} zużycia',
+    h_lim_cost: 'ocena wg kosztu: dobrze < {m} · drobne < {g} · źle > {b} zużycia',
     h_rule: 'Jak liczony koszt: {v}',
-    h_lim_ratio: 'Kosztu tego obszaru nie da się policzyć, więc status wynika z samej wartości (najwyżej „do poprawy”).',
+    h_lim_ratio: 'Kosztu tego obszaru nie da się policzyć, więc status wynika z samej wartości (najwyżej „drobne”).',
     h_session: 'sesja {v}', h_view_tool: '{v}: {t}'
   });
   Object.assign(D.i18n.en, {
-    h_score: 'Overall score', h_score_hint: 'The average rating of the areas (good = 100, needs work = 50, bad = 0) weighted by what each area costs. Areas without a rating do not count.',
+    h_score: 'Overall score', h_score_hint: 'The average rating of the areas (good = 100, minor = 90, needs work = 50, bad = 0) weighted by what each area costs. Areas without a rating do not count.',
     h_score_na: 'Too little data to compute the score in this period.',
     h_band_good: 'good habits', h_band_warn: 'room to improve', h_band_bad: 'a lot to gain',
     h_areas: '{n} areas rated', h_first: 'Do first',
     h_first_hint: 'The three areas where changing a habit saves the most.',
-    h_first_none: 'Nothing urgent: no area is rated “bad” or “needs work”.',
+    h_first_none: 'Nothing urgent: no area is rated “bad”, “needs work” or “minor”.',
     h_saving: '≈ {v} weighted · {p} of usage', h_goto: 'Show the card',
     h_good: 'You are doing well', h_good_hint: 'These habits already save tokens — keep them.',
     h_good_none: 'No area is rated “good” yet. Start with “Do first”.',
-    h_group_bad: 'Bad', h_group_warn: 'Needs work', h_group_good: 'Good', h_group_na: 'Not rated',
+    h_group_bad: 'Bad', h_group_warn: 'Needs work', h_group_minor: 'Minor', h_group_good: 'Good', h_group_na: 'Not rated',
     h_cost: 'Cost', h_cost_none: 'cannot be counted', h_cost_v: '{v} weighted · {p} of usage',
     h_why: 'Why it matters', h_seen: 'What the data shows', h_do: 'What to do', h_data: 'Show the data',
     h_copy: 'Copy', h_copied: 'Copied: {v}', h_copy_err: 'Could not copy',
     h_lim_good: 'good {op} {v}', h_lim_bad: 'bad {op} {v}', h_value: 'value {v}',
-    h_lim_cost: 'rated by cost: good < {g} · bad > {b} of usage',
+    h_lim_cost: 'rated by cost: good < {m} · minor < {g} · bad > {b} of usage',
     h_rule: 'How the cost is counted: {v}',
-    h_lim_ratio: 'The cost of this area cannot be counted, so the status comes from the value alone (at most “needs work”).',
+    h_lim_ratio: 'The cost of this area cannot be counted, so the status comes from the value alone (at most “minor”).',
     h_session: 'session {v}', h_view_tool: '{v}: {t}'
   });
 
-  var GROUPS = ['bad', 'warn', 'good', 'na'];
+  var GROUPS = ['bad', 'warn', 'minor', 'good', 'na'];
 
   function scoreBand(s) { return s >= 75 ? 'good' : s >= 40 ? 'warn' : 'bad'; }
 
@@ -781,7 +781,7 @@
     var lims = [], shown = metricText(v, unit), note = null;
     if (th.rating === 'cost') {
       // the headline is the cost as % of usage, rated by the same limits
-      lims.push(t('h_lim_cost', { g: metricText(g, unit), b: metricText(b, unit) }));
+      lims.push(t('h_lim_cost', { m: metricText(th.minor, unit), g: metricText(g, unit), b: metricText(b, unit) }));
     } else {
       // no cost: only the note on how the status is set (a "good ≤ 0" limit reads oddly)
       if (b != null) {
@@ -797,14 +797,16 @@
     var max = unit === '%' && up ? 100 : Math.max(hi * 1.5, v != null ? v * 1.08 : 0);
     if (unit === '%') max = Math.max(Math.min(max, 100), hi * 1.1);
     function at(x) { return Math.max(0, Math.min(100, 100 * x / max)); }
+    var mn = th.rating === 'cost' && th.minor != null && th.minor < lo ? th.minor : null;
     var zones = up ? [['bad', 0, lo], ['warn', lo, hi], ['good', hi, max]]
+      : mn != null ? [['good', 0, mn], ['minor', mn, lo], ['warn', lo, hi], ['bad', hi, max]]
       : [['good', 0, lo], ['warn', lo, hi], ['bad', hi, max]];
     var bar = h('div.hm-bar', { role: 'img', 'aria-label': (v == null ? t('st_na') : t('h_value', { v: metricText(v, unit) })) +
       '; ' + lims.join('; ') });
-    zones.forEach(function (z) {
-      bar.appendChild(h('span.hz.hz-' + z[0], { style: 'left:' + at(z[1]) + '%;width:' + (at(z[2]) - at(z[1])) + '%' }));
+    zones.forEach(function (z, i) {
+      bar.appendChild(h('span.hz.hz-' + z[0] + (i === zones.length - 1 ? '.hz-last' : ''), { style: 'left:' + at(z[1]) + '%;width:' + (at(z[2]) - at(z[1])) + '%' }));
     });
-    [lo, hi].forEach(function (x) { bar.appendChild(h('span.hm-tick', { style: 'left:' + at(x) + '%' })); });
+    (mn != null ? [mn, lo, hi] : [lo, hi]).forEach(function (x) { bar.appendChild(h('span.hm-tick', { style: 'left:' + at(x) + '%' })); });
     if (v != null) bar.appendChild(h('span.hm-mark.hm-' + hb.status, { style: 'left:' + at(v) + '%' }));
     var scale = h('div.hm-scale', [h('span', { style: 'left:' + at(lo) + '%' }, metricText(lo, unit)),
       h('span', { style: 'left:' + at(hi) + '%' }, metricText(hi, unit))]);
@@ -840,6 +842,7 @@
   function habitCard(hb) {
     return h('article.hcard.hc-' + hb.status, { id: 'habit-' + hb.key }, [
       h('div.hc-head', [h('h3', hb.title), D.status(hb.status, hb.status_name)]),
+      hb.conclusion ? h('p.hc-concl', hb.conclusion) : null,
       meter(hb),
       detailLine(hb),
       h('div.hc-cost', [h('span.hc-lbl', t('h_cost')), h('span', costText(hb))]),
@@ -1303,9 +1306,9 @@
     var rated = hb.habits.filter(function (x) { return x.status !== 'na'; });
     if (!rated.length) { p.appendChild(muted(t('s_hints_few') + ' ' + (hb.habits[0] ? hb.habits[0].verdict : ''))); return p; }
     if (hb.few) p.appendChild(muted(t('s_hints_uncertain', { n: hb.calls, m: hb.few_calls })));
-    var order = { bad: 0, warn: 1, good: 2 };
+    var order = { bad: 0, warn: 1, minor: 2, good: 3 };
     rated.sort(function (a, b) { return order[a.status] - order[b.status] || b.cost_weighted - a.cost_weighted; });
-    var probs = rated.filter(function (x) { return x.status !== 'good'; });
+    var probs = rated.filter(function (x) { return x.status === 'bad' || x.status === 'warn' || x.status === 'minor'; });
     if (!probs.length) p.appendChild(h('div.sig-ok', [D.status('good'), h('span', t('s_hints_ok'))]));
     // a short row per rated area; the full card (why, all actions) is on the Habits view
     p.appendChild(h('ul.sigs.s-hints', rated.map(function (x) {
@@ -1313,9 +1316,10 @@
         h('div.sig-head', [D.status(x.status, x.status_name), h('b', x.title),
           h('span.s-hval', metricText(x.metric.value, x.metric.unit)),
           h('span.sig-cost', x.cost_weighted ? costText(x) : '')]),
+        x.conclusion ? h('p.hc-concl', x.conclusion) : null,
         h('p', x.verdict),
         x.cost_rule ? h('p.muted', { style: 'font-size:.85em' }, t('h_rule', { v: x.cost_rule })) : null,
-        x.status !== 'good' && x.actions.length ? h('p.s-do', richText(x.actions[0])) : null]);
+        x.status !== 'good' && x.status !== 'na' && x.actions.length ? h('p.s-do', richText(x.actions[0])) : null]);
     })));
     p.appendChild(h('a.more', { href: D.link('habits') }, t('o_sig_all') + ' →'));
     return p;

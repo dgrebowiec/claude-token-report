@@ -6,8 +6,9 @@ import unittest
 from unittest import mock
 
 from token_report import i18n
-from token_report.habits import (AREA_KEYS, BAD, DO_FIRST, GOOD, NA, NEEDS_HOTSPOTS, WARN, Habit,
-                                 habit_score, habits, habits_json)
+from token_report.habits import (AREA_KEYS, BAD, DO_FIRST, GOOD, MINOR, NA, NEEDS_HOTSPOTS, WARN,
+                                 Habit, _cost_status, conclusion_text, habit_score, habits,
+                                 habits_json, status_name)
 from token_report.hotspots import InstructionFile, Item, ProjectHotspots
 from token_report.naming import Namer
 from token_report.pricing import price_for
@@ -113,7 +114,7 @@ class AreaTest(_Case):
         s.rebuilds.count, s.rebuilds.waste = 1, 5.0
         s.rebuilds.waste_by_cause[CAUSE_EXPIRED] = 5.0
         s.rebuilds.by_cause[CAUSE_EXPIRED] = 1
-        self.assertStatus(area("cache", s), GOOD)  # 0.5%
+        self.assertStatus(area("cache", s), MINOR)  # 0.5%
 
         s = stats_of()
         s.rebuilds.count, s.rebuilds.waste = 2, 60.0
@@ -157,7 +158,7 @@ class AreaTest(_Case):
         self.assertIn("150k", h.why + h.verdict)
         self.assertNotIn("200k", h.why + h.verdict)
         s.weighted = expected * 100 / 1
-        self.assertStatus(area("long_context", s, calls), GOOD)
+        self.assertStatus(area("long_context", s, calls), MINOR)  # 1%
         short = calls_of()  # context ~1.1k: nothing above the limit
         h = area("long_context", s, short)
         self.assertEqual(h.cost_weighted, 0.0)
@@ -180,7 +181,7 @@ class AreaTest(_Case):
         private = area("bash_noise", s, namer=Namer(True))
         self.assertNotIn("deploy_secret", private.verdict + " ".join(private.actions))
         s.waste.noisy_excess_weighted = 1.0  # the whole noisy weight does not decide, only the excess
-        self.assertStatus(area("bash_noise", s), GOOD)
+        self.assertStatus(area("bash_noise", s), MINOR)
         self.assertAlmostEqual(area("bash_noise", s).detail["value"], 9.0)
         s.waste.bash_results = 0
         self.assertStatus(area("bash_noise", s), NA)
@@ -251,7 +252,7 @@ class AreaTest(_Case):
         s.overhead_weighted = 60.0
         self.assertStatus(area("overhead", s), WARN)  # 3.5%
         s.overhead_weighted = 20.0
-        self.assertStatus(area("overhead", s), GOOD)  # 1.2%
+        self.assertStatus(area("overhead", s), MINOR)  # 1.2%
 
     def test_skills(self):
         calls = calls_of()
@@ -263,7 +264,7 @@ class AreaTest(_Case):
         # cost: the 5 unused descriptions (500 tokens) re-read in every call, whatever the overhead
         cost = sum(min(1.0, 500 / c.context) * c.weighted_by_type["cache_read"] for c in calls)
         self.assertGreater(cost, 0)
-        for share, status in ((6, BAD), (3, WARN), (1, GOOD)):
+        for share, status in ((6, BAD), (3, WARN), (1, MINOR)):
             s.weighted = cost * 100 / share
             h = area("skills", s, calls)
             self.assertStatus(h, status)
@@ -273,7 +274,7 @@ class AreaTest(_Case):
             sk.used[f"sk{i}"] = 1
         h = area("skills", s, calls)  # 1 of 6 unused: a smaller cost, the same rule
         self.assertAlmostEqual(h.cost_weighted, cost / 5)
-        self.assertStatus(h, GOOD)
+        self.assertStatus(h, MINOR)
         sk.named["sk5"] = 2
         self.assertIn("sk5", area("skills", s, calls).verdict)
         self.assertNotIn("sk5", area("skills", s, calls, namer=Namer(True)).verdict)
@@ -287,11 +288,11 @@ class AreaTest(_Case):
         project = ProjectHotspots("/home/user/proj", files=[Item("lib/util.py", 6, 2, False)])
         s.hotspots = [project]
         h = area("project_map", s, reads)
-        self.assertStatus(h, WARN)
+        self.assertStatus(h, MINOR)
         self.assertIn("util.py", h.verdict)
         project.instructions = [InstructionFile("CLAUDE.md", 300)]
         h = area("project_map", s, reads)
-        self.assertStatus(h, WARN)  # no cost to count: the old rule, capped at "needs work"
+        self.assertStatus(h, MINOR)  # no cost to count: never above "minor"
         self.assertEqual(h.thresholds["rating"], "ratio")
         self.assertIn("300", h.verdict)
         s.hotspots_hidden = True
@@ -439,7 +440,7 @@ class HeadlineTest(_Case):
                     self.assertEqual(h.thresholds["rating"], "ratio")
                     self.assertEqual(h.metric["unit"], "count")
                     continue
-                self.assertEqual(h.thresholds, {"good": 2, "bad": 5, "unit": "%",
+                self.assertEqual(h.thresholds, {"minor": 0.1, "good": 2, "bad": 5, "unit": "%",
                                                 "higher_is_better": False, "rating": "cost"})
                 self.assertEqual(h.metric["unit"], "%")
                 self.assertAlmostEqual(h.metric["value"], 100 * h.cost_weighted / s.weighted)
@@ -534,7 +535,53 @@ class ScoreTest(_Case):
         sc = habit_score(items)
         self.assertEqual([h.key for h in sc.do_first], ["d", "b", "a"])
         self.assertEqual(len(sc.do_first), DO_FIRST)
-        self.assertEqual(sc.counts, {BAD: 2, WARN: 2, GOOD: 1, NA: 1})
+        self.assertEqual(sc.counts, {BAD: 2, WARN: 2, MINOR: 0, GOOD: 1, NA: 1})
+
+    def test_minor_points_and_do_first_fallback(self):
+        self.assertEqual(habit_score([_habit("a", MINOR, 5)]).score, 90)
+        self.assertEqual(habit_score([_habit("a", WARN, 5)]).score, 50)
+        items = [_habit("a", MINOR, 10), _habit("b", GOOD, 900), _habit("c", MINOR, 50),
+                 _habit("d", MINOR, 30), _habit("e", MINOR, 20)]
+        sc = habit_score(items)
+        self.assertEqual([h.key for h in sc.do_first], ["c", "d", "e"])  # no bad/warn: minor ones
+        items.append(_habit("f", WARN, 1))
+        self.assertEqual([h.key for h in habit_score(items).do_first], ["f"])  # minor not mixed in
+
+    def test_thresholds_of_the_cost_share(self):
+        for share, status in ((0.05, GOOD), (0.5, MINOR), (3, WARN), (6, BAD)):
+            self.assertEqual(_cost_status(share, 100.0), status, share)
+        self.assertEqual(_cost_status(0.1, 100.0), MINOR)  # exactly MINOR_MIN_PCT
+        self.assertEqual(_cost_status(0.0, 0.0), GOOD)
+
+    def test_conclusion_by_status(self):
+        self.assertEqual(conclusion_text(NA, 0.0), "")
+        self.assertEqual(conclusion_text(GOOD, 0.0), "Fine: nothing to change here.")
+        self.assertIn("costs only 0.5% of usage", conclusion_text(MINOR, 0.5))
+        self.assertIn("cannot be counted", conclusion_text(MINOR, 0.0, has_cost=False))
+        self.assertIn("costs 3.0% of usage", conclusion_text(WARN, 3.0))
+        self.assertIn("costs 6.0% of usage", conclusion_text(BAD, 6.0))
+        i18n.set_lang("pl")
+        try:
+            self.assertEqual(conclusion_text(GOOD, 0.0), "W porządku: nic tu nie trzeba zmieniać.")
+            self.assertIn("kosztuje tylko 0.5% zużycia", conclusion_text(MINOR, 0.5))
+            self.assertIn("kosztu nie da się policzyć", conclusion_text(MINOR, 0.0, has_cost=False))
+            self.assertIn("Do poprawy: kosztuje 3.0% zużycia", conclusion_text(WARN, 3.0))
+            self.assertIn("Źle: kosztuje 6.0% zużycia", conclusion_text(BAD, 6.0))
+            self.assertEqual(status_name(MINOR), "drobne")
+        finally:
+            i18n.set_lang("en")
+
+    def test_json_carries_the_conclusion(self):
+        s = stats_of()
+        s.rebuilds.count, s.rebuilds.waste = 1, 5.0
+        s.rebuilds.waste_by_cause[CAUSE_EXPIRED] = 5.0
+        s.rebuilds.by_cause[CAUSE_EXPIRED] = 1
+        h = area("cache", s)
+        self.assertEqual(h.status, MINOR)
+        data = h.to_json(s.weighted)
+        self.assertEqual(data["status_name"], status_name(MINOR))
+        self.assertIn("0.5%", data["conclusion"])
+        self.assertEqual(data["thresholds"]["minor"], 0.1)
 
     def test_json(self):
         calls = calls_of(tools=[READ])
@@ -548,7 +595,7 @@ class ScoreTest(_Case):
         self.assertEqual(explore["cost_pct"], 25.0)
         self.assertEqual(data["do_first"][0]["cost_pct"],
                          max(h["cost_pct"] for h in data["habits"]))
-        self.assertEqual(explore["thresholds"], {"good": 2, "bad": 5, "unit": "%",
+        self.assertEqual(explore["thresholds"], {"minor": 0.1, "good": 2, "bad": 5, "unit": "%",
                                                  "higher_is_better": False, "rating": "cost"})
         self.assertEqual(explore["metric"], {"value": 25.0, "unit": "%"})
         self.assertEqual(explore["detail"]["unit"], "%")

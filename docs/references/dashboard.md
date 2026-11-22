@@ -196,26 +196,36 @@ listę `Habit` w kolejności `AREA_KEYS`, `habit_score(habits)` → `HabitScore(
 sesji (wywołania sesji) i dla tygodnia (`aggregate(..., hotspots=False)` i `habits(..., hotspots=False)`:
 obszary z `NEEDS_HOTSPOTS` — szum Bash, skille, mapa projektu — mają wtedy `na`).
 
-**Habit** (pola JSON): `key`, `title`, `status` (`good` / `warn` / `bad` / `na`) i `status_name`,
+**Habit** (pola JSON): `key`, `title`, `status` (`good` / `minor` / `warn` / `bad` / `na`) i `status_name` (PL „drobne”, EN „minor”), `conclusion` (jedno zdanie wniosku wg statusu, patrz niżej),
 `metric {value, unit}` — **nagłówek karty = koszt obszaru jako % zużycia** (`unit: "%"`; `value: null` przy
 `na`), `detail {value, unit, label}` — dawny wskaźnik obszaru pod nagłówkiem (np. 92% „nieużywanych skilli”,
 60 000 „tokenów stałego początku rozmowy”; `null` dla `project_map`), `cost_rule` — jedno zdanie, jak
-liczony jest koszt (PL/EN, ze stałymi z kodu), `thresholds {good, bad, unit, higher_is_better, rating}`
-(dla obszarów z kosztem: `good` = 2, `bad` = 5, `unit` `%`, `higher_is_better` false, `rating` `"cost"`),
+liczony jest koszt (PL/EN, ze stałymi z kodu), `thresholds {minor, good, bad, unit, higher_is_better, rating}`
+(dla obszarów z kosztem: `minor` = 0,1, `good` = 2, `bad` = 5, `unit` `%`, `higher_is_better` false, `rating` `"cost"`),
 `cost_weighted` i `cost_pct` (% tokenów ważonych w filtrze; `metric.value` równa się `cost_pct`), `why`
 (dlaczego to ważne), `verdict` (co widać w danych; przy `na` — dlaczego brak oceny), `actions` (konkretne
 kroki), `evidence` (`{"view": "cache"|"context"|"tools"|"overview"}`, przy narzędziach też `"tool"`, albo
 `{"view": "session", "session": "<id>"}` — do 3 sesji).
 
 **Statusy.** Status obszaru wynika z jego **kosztu** (`cost_weighted`) jako % całego zużycia w filtrze
-(`cost_pct`): `good` poniżej `COST_GOOD_PCT` = 2%, `warn` od 2% do 5% włącznie, `bad` powyżej
-`COST_BAD_PCT` = 5% (stałe w `habits.py`). Ten sam koszt jest nagłówkiem karty i punktem na wykresie w
+(`cost_pct`): `good` poniżej `MINOR_MIN_PCT` = 0,1%, `minor` („drobne”) od 0,1% do 2%, `warn` od 2% do 5% włącznie,
+`bad` powyżej `COST_BAD_PCT` = 5% (stałe w `habits.py`; `COST_GOOD_PCT` = 2% to dolna granica `warn`). Koszty są
+nadwyżką ponad normę, więc koszt > 0 znaczy, że nawyk nie jest idealny: `good` oznacza „koszt pomijalny”, a `minor` —
+„nawyk do poprawy, ale tani” (np. 77% nieużywanych skilli przy 0,2% zużycia). Ten sam koszt jest nagłówkiem karty i punktem na wykresie w
 Trendzie (koszt % tygodnia, niżej = lepiej, linia „dobrze” przy 2%). Wyjątek: `project_map` — jego koszt
 jest zawsze 0 (nie da się policzyć), więc `metric` to liczba (`unit: "count"`), a status wynika z dawnej reguły,
-co najwyżej `warn` (`thresholds.rating = "ratio"`). Udział kosztu jest dokładny przy każdej liczbie wywołań,
+co najwyżej `minor` (gdzie dawniej było `warn`; `thresholds.rating = "ratio"`). Udział kosztu jest dokładny przy każdej liczbie wywołań,
 więc karta jest oceniana także przy mniej niż `FEW_CALLS` (30) wywołaniach (np. zawężony fragment sesji); wtedy
 JSON ma `few: true` (oraz `calls`, `few_calls`), a widok dopisuje, że oceny są orientacyjne. `na` dostaje obszar
 bez wywołań albo bez danych dla niego — nigdy `good`.
+
+**Wniosek** (`conclusion`): jedno zdanie wg statusu (PL/EN), z % kosztu: `good` „W porządku: nic tu nie trzeba
+zmieniać.”; `minor` „Do drobnej poprawy: … kosztuje tylko X% zużycia. Popraw przy okazji, nie w pierwszej kolejności.”
+(dla `project_map` bez kosztu: „kosztu nie da się policzyć, ale uzupełnienie mapy projektu oszczędzi Claude'owi
+szukania”); `warn` „Do poprawy: kosztuje X% zużycia (od 2% warto się tym zająć).”; `bad` „Źle: kosztuje X% zużycia.
+To jedno z miejsc, gdzie tracisz najwięcej; zacznij od tego.”; `na` — pusty (werdykt już mówi dlaczego). Karta i
+„Wnioski dla tej sesji” pokazują go pod tytułem, przed werdyktem; działania (`actions`) widać dla `minor`, `warn` i
+`bad`, nie dla `good`.
 
 **Koszt liczy tylko to, co da się zaoszczędzić**, w tokenach ważonych. Ponowne czytanie wyniku, który zostaje
 w rozmowie, liczy `waste.result_weight` po cenach modelu (zapis 5 min × cena wejścia + cena odczytu z cache ×
@@ -245,14 +255,14 @@ oszacowanie. Przy szukaniu i odpowiedziach koszt to nadwyżka ponad próg „dob
 Progi porad w `tips.py` (`*_PCT`) nie wpływają na kartę.
 
 
-**Wynik ogólny** (`score`, 0–100): `good` = 100, `warn` = 50, `bad` = 0, średnia ważona kosztem: waga obszaru
+**Wynik ogólny** (`score`, 0–100): `good` = 100, `minor` = 90, `warn` = 50, `bad` = 0, średnia ważona kosztem: waga obszaru
 to `cost_weighted + max(0,1 × największy koszt, 1)`, więc obszar bez policzalnego kosztu też się liczy, ale
 drogi problem obniża wynik najbardziej. Obszary `na` się nie liczą; bez ocenionych obszarów `score: null`.
 
 **Zrób najpierw** (`do_first`, do 3): obszary `bad` i `warn` o największym `cost_weighted` (przy równym koszcie
-`bad` przed `warn`): `{key, title, status, cost_weighted, cost_pct, action}` (`action` = pierwsze działanie).
+`bad` przed `warn`); gdy ich nie ma, do 3 obszarów `minor`: `{key, title, status, cost_weighted, cost_pct, action}` (`action` = pierwsze działanie).
 
-Odpowiedź `/api/habits`: `score`, `statuses [{key, name, count}]` (kolejność `bad`, `warn`, `good`, `na`),
+Odpowiedź `/api/habits`: `score`, `statuses [{key, name, count}]` (kolejność `bad`, `warn`, `minor`, `good`, `na`),
 `do_first`, `habits [...]` (z `detail` i `cost_rule`), `total_weighted`.
 
 **Teksty.** Zdania porad wspólne z raportem są funkcjami w `tips.py` (`action_cache()`, `action_long_context()`,
@@ -378,7 +388,7 @@ Odpowiedź:
 
 ```
 {"weeks": [{"key": "2026-W46", "label": "2026-W46 (11-09..11-15)", "start": "2026-11-09", "end": "2026-11-15",
-            "calls", "weighted", "uncertain", "score": 0-100|null, "counts": {"bad", "warn", "good", "na"}}],
+            "calls", "weighted", "uncertain", "score": 0-100|null, "counts": {"bad", "warn", "minor", "good", "na"}}],
  "areas": [{"key", "title", "unit", "thresholds", "values": [na tydzień, null przy na], "statuses": [...],
             "costs": [tokeny ważone], "earlier": {"value", "status"}, "recent": {...},
             "change": "better"|"worse"|"same"|null}],
@@ -400,7 +410,7 @@ Przy jednym tygodniu stan „Za mało historii”; wykres liniowy wyniku
 ogólnego (pasma: źle < 40, do poprawy < 75, dobrze; przerywana zielona kreska „dobrze od 75”) z podpowiedzią tygodnia (zakres, wywołania, „niepewne”);
 panel „Ostatnie k tyg. a k wcześniejsze” (przy k = 1 „Ostatni tydzień a poprzedni”) z wierszami „Obszar: z X do Y,
 poprawa / pogorszenie / bez zmian” — najpierw pogorszenia, potem poprawy; karty obszarów z dwiema osobnymi
-ocenami: przy wartości ostatniego tygodnia „teraz: źle / do poprawy / dobrze” (progi karty nawyków), w rogu
+ocenami: przy wartości ostatniego tygodnia „teraz: źle / do poprawy / drobne / dobrze” (progi karty nawyków), w rogu
 „trend: poprawa / pogorszenie / bez zmian” (ostatnie k tygodni wobec k wcześniejszych, liczby „trend: X → Y”
 w stopce); sparkline w kolorze trendu (zielony / czerwony / niebieski) z przerywaną zieloną kreską progu „dobrze” obszaru (`thresholds.good` z `/api/trends`, podpis „próg: ≤ 10%”, „≥” dla obszarów, gdzie więcej = lepiej, np. subagenci; bez kreski, gdy obszar nie ma progu; skala sparkline obejmuje próg), link „Karta →”
 do widoku Nawyki; notka o pominiętych obszarach. Style w `dashboard.css` (sekcja „trend view”).
@@ -503,8 +513,8 @@ pomija `ConnectionError`, np. `BrokenPipeError`).
 
 **Motywy.** Jasny i ciemny; domyślnie wg `prefers-color-scheme`, przełącznik zapisuje wybór w `localStorage`
 (`ctr-theme`) i ustawia `data-theme` na `<html>`. Paleta i serie `--s1..--s4` jak w raporcie HTML
-(`assets/report.css`), plus `--s5`, `--s6` dla wykresów z większą liczbą serii. Statusy `good` / `warn` /
-`bad` / `na` (`Dash.status()`) mają ikonę o innym kształcie (koło z ✓, trójkąt z !, ośmiokąt z ✕,
+(`assets/report.css`), plus `--s5`, `--s6` dla wykresów z większą liczbą serii. Statusy `good` / `minor` /
+`warn` / `bad` / `na` (`Dash.status()`; `minor` w spokojnym turkusie `--minor`) mają ikonę o innym kształcie (koło z ✓, koło z !, trójkąt z !, ośmiokąt z ✕,
 przerywany okrąg) i tekst, więc nie zależą od samego koloru. `prefers-reduced-motion` wyłącza animacje.
 
 **Teksty.** Interfejs ma jeden słownik `I18N {pl, en}` w `dashboard.js` (`Dash.t(key, vars)`); język wybiera
@@ -586,8 +596,8 @@ Dane: `/api/habits` (karta z `habits.py`, patrz „Karta nawyków”). Układ od
 - **Zrób najpierw** — `do_first` (do 3): tytuł (klik przewija do karty obszaru i ją podświetla), status, pierwsze
   działanie, szacowana oszczędność w tokenach ważonych i jako % zużycia (`cost_pct`).
 - **Robisz dobrze** — obszary `good` z wartością metryki i werdyktem; gdy żadnego nie ma, zachęta do „Zrób najpierw”.
-- **Karty obszarów** pogrupowane `bad` → `warn` → `good` → `na`, w grupie od największego kosztu. Karta:
-  tytuł i status (ikona + tekst), nagłówek = koszt w % zużycia (`metric`) na pasku ze strefami 2% / 5%
+- **Karty obszarów** pogrupowane `bad` → `warn` → `minor` → `good` → `na`, w grupie od największego kosztu. Karta:
+  tytuł i status (ikona + tekst), pod nim wniosek (`conclusion`), nagłówek = koszt w % zużycia (`metric`) na pasku ze strefami 0,1% / 2% / 5%
   (`thresholds`; dla `project_map` liczba i jego własne granice), pod nim przyciszona linia `detail`
   (wartość + etykieta) i „Jak liczony koszt: …” (`cost_rule`),
   koszt (`cost_weighted` + `cost_pct`, przy 0 „nie do policzenia”), „co widać” (`verdict`), „co zrobić”
