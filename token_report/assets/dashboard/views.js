@@ -697,7 +697,7 @@
     h_copy: 'Kopiuj', h_copied: 'Skopiowano: {v}', h_copy_err: 'Nie udało się skopiować',
     h_lim_good: 'dobrze {op} {v}', h_lim_bad: 'źle {op} {v}', h_value: 'wartość {v}',
     h_lim_cost: 'ocena wg kosztu: dobrze < {g} · źle > {b} zużycia',
-    h_metric_lims: 'Pasek pokazuje koszt jako % zużycia; o statusie decyduje koszt, nie wartość obok. Progi samej wartości (porada w raporcie tekstowym): {v}.',
+    h_rule: 'Jak liczony koszt: {v}',
     h_lim_ratio: 'Kosztu tego obszaru nie da się policzyć, więc status wynika z samej wartości (najwyżej „do poprawy”).',
     h_session: 'sesja {v}', h_view_tool: '{v}: {t}'
   });
@@ -717,7 +717,7 @@
     h_copy: 'Copy', h_copied: 'Copied: {v}', h_copy_err: 'Could not copy',
     h_lim_good: 'good {op} {v}', h_lim_bad: 'bad {op} {v}', h_value: 'value {v}',
     h_lim_cost: 'rated by cost: good < {g} · bad > {b} of usage',
-    h_metric_lims: 'The bar shows the cost as % of usage; the status comes from the cost, not from the value beside it. Limits of the value itself (the text report tip): {v}.',
+    h_rule: 'How the cost is counted: {v}',
     h_lim_ratio: 'The cost of this area cannot be counted, so the status comes from the value alone (at most “needs work”).',
     h_session: 'session {v}', h_view_tool: '{v}: {t}'
   });
@@ -780,13 +780,7 @@
     var g = th.good, b = th.bad, up = !!th.higher_is_better;
     var lims = [], shown = metricText(v, unit), note = null;
     if (th.rating === 'cost') {
-      // the status comes from the cost (share of usage), not from the metric: the bar shows the cost
-      var mlims = [];
-      if (g != null) mlims.push(t('h_lim_good', { op: up ? '≥' : '≤', v: metricText(g, unit) }));
-      if (b != null) mlims.push(t('h_lim_bad', { op: up ? '<' : '>', v: metricText(b, unit) }));
-      note = t('h_metric_lims', { v: mlims.join(' · ') });
-      g = th.cost_good; b = th.cost_bad; up = false; unit = '%';
-      v = hb.metric.value == null ? null : hb.cost_pct;
+      // the headline is the cost as % of usage, rated by the same limits
       lims.push(t('h_lim_cost', { g: metricText(g, unit), b: metricText(b, unit) }));
     } else {
       if (g != null) lims.push(t('h_lim_good', { op: up ? '≥' : '≤', v: metricText(g, unit) }));
@@ -832,11 +826,20 @@
     return t('h_cost_v', { v: tok(hb.cost_weighted), p: fmt.pct(hb.cost_pct) });
   }
 
+  /* the area's own ratio under the cost headline, e.g. "92% nieużywanych skilli" */
+  function detailLine(hb) {
+    var d = hb.detail;
+    if (!d || d.value == null) return null;
+    return h('div.muted.hc-detail', { style: 'font-size:.85em' }, metricText(d.value, d.unit) + ' ' + d.label);
+  }
+
   function habitCard(hb) {
     return h('article.hcard.hc-' + hb.status, { id: 'habit-' + hb.key }, [
       h('div.hc-head', [h('h3', hb.title), D.status(hb.status, hb.status_name)]),
       meter(hb),
+      detailLine(hb),
       h('div.hc-cost', [h('span.hc-lbl', t('h_cost')), h('span', costText(hb))]),
+      hb.cost_rule ? h('div.muted', { style: 'font-size:.85em' }, t('h_rule', { v: hb.cost_rule })) : null,
       h('div.hc-sec', [h('div.hc-lbl', t('h_seen')), h('p', hb.verdict)]),
       hb.actions.length ? h('div.hc-sec', [h('div.hc-lbl', t('h_do')),
         h('ul.hc-do', hb.actions.map(function (a) { return h('li', richText(a)); }))]) : null,
@@ -930,7 +933,8 @@
 
       var stack = h('div.stack', [scoreOverTime(ctx.filters), good]);
       GROUPS.forEach(function (st) {
-        var items = list.filter(function (x) { return x.status === st; });
+        var items = list.filter(function (x) { return x.status === st; })
+          .sort(function (a, b) { return b.cost_weighted - a.cost_weighted; });
         if (!items.length) return;
         stack.appendChild(h('section.h-group', [
           h('h2.h-gtitle', [D.status(st, t('h_group_' + st)), h('span.muted', '(' + items.length + ')')]),
@@ -1452,7 +1456,7 @@
     tr_from_to: 'z {a} do {b}', tr_better: 'poprawa', tr_worse: 'pogorszenie', tr_same: 'bez zmian',
     tr_trend: 'trend: {v}', tr_now: 'teraz: {v}', tr_trend_ft: 'trend: {a} → {b}', tr_trend_tip: 'Ostatnie tygodnie ({b}) wobec wcześniejszych ({a}).', tr_now_tip: 'Ocena ostatniego tygodnia według progów karty nawyków.',
     tr_score_row: 'Wynik ogólny', tr_none: 'Brak obszarów do porównania w obu okresach.',
-    tr_areas: 'Obszary w czasie', tr_areas_hint: 'Wartość metryki w kolejnych tygodniach. Każda karta ma dwie osobne oceny. Przy liczbie „teraz” mówi, jak jest w ostatnim tygodniu według progów karty nawyków. W rogu „trend” mówi, w którą stronę idzie: ostatnie tygodnie wobec wcześniejszych (liczby w stopce). Mogą się różnić: „teraz: źle” i „trend: poprawa” znaczy, że jest lepiej, ale jeszcze nie dobrze. Kolor linii to trend: zielony — poprawa, czerwony — pogorszenie, niebieski — bez zmian. Zielona przerywana kreska to próg, od którego metryka jest „dobra” (≤ lub ≥ zależnie od obszaru).',
+    tr_areas: 'Obszary w czasie', tr_areas_hint: 'Koszt obszaru (% zużycia tygodnia) w kolejnych tygodniach; niżej = lepiej. Każda karta ma dwie osobne oceny. Przy liczbie „teraz” mówi, jak jest w ostatnim tygodniu według progów karty nawyków. W rogu „trend” mówi, w którą stronę idzie: ostatnie tygodnie wobec wcześniejszych (liczby w stopce). Mogą się różnić: „teraz: źle” i „trend: poprawa” znaczy, że jest lepiej, ale jeszcze nie dobrze. Kolor linii to trend: zielony — poprawa, czerwony — pogorszenie, niebieski — bez zmian. Zielona przerywana kreska to próg, od którego metryka jest „dobra” .',
     tr_good_from: 'dobrze od {v}', tr_good_thr: 'próg: {v}', tr_last: 'ostatni tydzień: {v}', tr_card: 'Karta →',
     tr_skipped: 'Pominięte w trendzie (wymagają pełnej analizy całego okresu): {v}. Zobacz je w widoku Nawyki.',
     tr_split: 'Data zmiany', tr_split_default: 'Domyślnie', tr_split_hint: 'Własna data podziału porównania „przed / po”: tygodnie w całości przed nią kontra tygodnie od niej (tydzień z tą datą i niepełne tygodnie się nie liczą). Zapisana w adresie strony.',
@@ -1467,7 +1471,7 @@
     tr_from_to: 'from {a} to {b}', tr_better: 'better', tr_worse: 'worse', tr_same: 'no change',
     tr_trend: 'trend: {v}', tr_now: 'now: {v}', tr_trend_ft: 'trend: {a} → {b}', tr_trend_tip: 'The last weeks ({b}) against the ones before ({a}).', tr_now_tip: 'The last week rated by the habit card thresholds.',
     tr_score_row: 'Overall score', tr_none: 'No area can be compared in both periods.',
-    tr_areas: 'Areas over time', tr_areas_hint: 'The metric in the weeks one after another. Every card has two separate ratings. Next to the number, “now” says how the last week stands against the habit card thresholds. In the corner, “trend” says which way it is going: the last weeks against the ones before (numbers in the footer). They can differ: “now: bad” with “trend: better” means it is improving but not good yet. The line colour is the trend: green — better, red — worse, blue — no change. The green dashed line is the threshold from which the metric counts as “good” (≤ or ≥ depending on the area).',
+    tr_areas: 'Areas over time', tr_areas_hint: 'The area\'s cost (% of the week\'s usage) in the weeks one after another; lower = better. Every card has two separate ratings. Next to the number, “now” says how the last week stands against the habit card thresholds. In the corner, “trend” says which way it is going: the last weeks against the ones before (numbers in the footer). They can differ: “now: bad” with “trend: better” means it is improving but not good yet. The line colour is the trend: green — better, red — worse, blue — no change. The green dashed line is the threshold from which the metric counts as “good”.',
     tr_good_from: 'good from {v}', tr_good_thr: 'good: {v}', tr_last: 'last week: {v}', tr_card: 'Card →',
     tr_skipped: 'Left out of the trend (they need the full analysis of the whole period): {v}. See them in the Habits view.',
     tr_split: 'Change date', tr_split_default: 'Default', tr_split_hint: 'Your own split date for the before / after comparison: full weeks entirely before it against full weeks from it on (the week containing the date and partial weeks do not count). Kept in the page address.',

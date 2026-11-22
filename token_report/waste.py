@@ -6,6 +6,7 @@ stays in the conversation and is re-read on every following call, which the weig
 """
 from __future__ import annotations
 
+import bisect
 import collections
 import dataclasses
 import datetime
@@ -18,7 +19,7 @@ from typing import (TYPE_CHECKING, Any, DefaultDict, Dict, Iterable, Iterator, L
 from .classify import command_family, file_commands, limits_output
 from .i18n import L
 from .periods import local_day
-from .pricing import W_CACHE_READ, W_WRITE_5M, model_weight
+from .pricing import REF_PRICE, W_WRITE_5M, price_for
 
 if TYPE_CHECKING:
     from .transcripts import Call, SessionKey, SessionMeta
@@ -137,6 +138,7 @@ class Waste:
     bash_tokens: int = 0  # estimated tokens of all of them
     noisy_tokens: int = 0  # of the unlimited noisy ones
     noisy_weighted: float = 0.0
+    noisy_excess_weighted: float = 0.0  # the part of them above NOISY_TOKENS: what a limit would save
     families: List[Family] = field(default_factory=list)
     skills: Skills = field(default_factory=Skills)
 
@@ -157,15 +159,37 @@ class ToolResult(NamedTuple):
     later: int  # calls after this one in the same conversation file (they re-read the result)
 
 
-def iter_tool_results(calls: Iterable["Call"]) -> Iterator[ToolResult]:
-    """every tool use, conversation file by file in time order"""
+def compaction_times(sessions: Optional[Mapping["SessionKey", "SessionMeta"]]
+                     ) -> Dict[Any, List[datetime.datetime]]:
+    """/compact times per conversation file, sorted"""
+    out: DefaultDict[Any, List[datetime.datetime]] = collections.defaultdict(list)
+    for meta in (sessions or {}).values():
+        for t, file_key in meta.compactions:
+            out[file_key].append(t)
+    for times in out.values():
+        times.sort()
+    return out
+
+
+def iter_tool_results(calls: Iterable["Call"],
+                      sessions: Optional[Mapping["SessionKey", "SessionMeta"]] = None
+                      ) -> Iterator[ToolResult]:
+    """every tool use, conversation file by file in time order. With `sessions` the re-reads
+    (`later`) stop at the next /compact of the conversation, which drops the result."""
+    compactions = compaction_times(sessions)
     by_file: DefaultDict[Tuple, List["Call"]] = collections.defaultdict(list)
     for call in calls:
         by_file[call.file_key].append(call)
-    for file_calls in by_file.values():
+    for file_key, file_calls in by_file.items():
         file_calls.sort(key=lambda c: c.time)
+        comp = compactions.get(file_key)
+        times = [c.time for c in file_calls] if comp else []
         for index, call in enumerate(file_calls):
             later = len(file_calls) - index - 1
+            if comp:
+                i = bisect.bisect_right(comp, call.time)
+                if i < len(comp):
+                    later = min(later, max(0, bisect.bisect_left(times, comp[i]) - index - 1))
             for tool_id, (name, tool_input) in call.tools.items():
                 chars = call.result_chars.get(tool_id)
                 yield ToolResult(call, tool_id, name, tool_input or {},
@@ -174,13 +198,15 @@ def iter_tool_results(calls: Iterable["Call"]) -> Iterator[ToolResult]:
 
 def result_weight(tokens: int, model: str, later: int) -> float:
     """what a result costs in weighted tokens: written to the cache once, then read again on
-    every later call of the conversation"""
-    return tokens * model_weight(model) * (W_WRITE_5M + W_CACHE_READ * later)
+    every later call of the conversation (at the model's own cache-read price)"""
+    p_in, _p_out, p_cache_read = price_for(model)
+    return tokens * (p_in * W_WRITE_5M + p_cache_read * later) / REF_PRICE
 
 
-def _bash_noise(calls: Iterable["Call"], out: Waste) -> None:
+def _bash_noise(calls: Iterable["Call"], out: Waste,
+                sessions: Optional[Mapping["SessionKey", "SessionMeta"]] = None) -> None:
     families: Dict[str, Family] = {}
-    for res in iter_tool_results(calls):
+    for res in iter_tool_results(calls, sessions):
         if res.name != "Bash" or res.tokens is None:
             continue
         command = str(res.input.get("command") or "")
@@ -198,6 +224,7 @@ def _bash_noise(calls: Iterable["Call"], out: Waste) -> None:
         fam.unlimited += 1
         fam.tokens += tokens
         fam.weighted += weighted
+        out.noisy_excess_weighted += result_weight(tokens - NOISY_TOKENS, res.call.model, res.later)
         if tokens > fam.biggest:
             fam.biggest, fam.example = tokens, command
     for name, fam in families.items():
@@ -280,7 +307,7 @@ def _day_in_span(t: datetime.datetime,
 def find_waste(calls: List["Call"], sessions: Mapping["SessionKey", "SessionMeta"],
                span: Tuple[Optional[datetime.date], Optional[datetime.date]] = (None, None)) -> Waste:
     out = Waste()
-    _bash_noise(calls, out)
+    _bash_noise(calls, out, sessions)
     _skill_usage(calls, sessions, out, span)
     return out
 

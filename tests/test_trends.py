@@ -138,9 +138,8 @@ class TrendsStoreTest(unittest.TestCase):
         for th in by.values():
             self.assertIn("good", th)
             self.assertIn("higher_is_better", th)
-        self.assertTrue(any(th["higher_is_better"] for th in by.values()))
-        self.assertTrue(any(th["good"] is not None and not th["higher_is_better"]
-                            for th in by.values()))
+        for th in by.values():  # every area is charted as its cost in % of usage
+            self.assertEqual((th["good"], th["unit"], th["higher_is_better"]), (2, "%", False))
 
     def test_one_week_is_too_little_history(self):
         data = self.store.trends({"to": ["2026-09-06"]})

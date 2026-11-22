@@ -10,7 +10,8 @@ from token_report.habits import (AREA_KEYS, BAD, DO_FIRST, GOOD, NA, NEEDS_HOTSP
                                  habit_score, habits, habits_json)
 from token_report.hotspots import InstructionFile, Item, ProjectHotspots
 from token_report.naming import Namer
-from token_report.waste import CHARS_PER_TOKEN
+from token_report.pricing import price_for
+from token_report.waste import CHARS_PER_TOKEN, NOISY_TOKENS, Waste, find_waste, iter_tool_results, result_weight
 from token_report.stats import CAUSE_EXPIRED, CAUSE_MODEL, FEW_CALLS, RebuildEvent, Stats, aggregate
 from token_report.tips import tips
 from token_report.transcripts import Call, SessionMeta
@@ -129,20 +130,37 @@ class AreaTest(_Case):
         s.tokens.clear()
         self.assertStatus(area("cache", s), NA)
 
-    def test_long_context(self):
-        s = stats_of()
-        s.by_context["300k+"].weighted = 300.0
-        h = area("long_context", s)
-        self.assertStatus(h, BAD)
-        self.assertAlmostEqual(h.cost_weighted, 200.0)  # 30% - 10% of 1000
-        s.by_context["300k+"].weighted = 50.0
-        h = area("long_context", s)
-        self.assertStatus(h, GOOD)
+    def test_long_context_counts_the_part_above_the_limit(self):
+        long_usage = {"input_tokens": 100, "cache_read_input_tokens": 199_900, "output_tokens": 50}
+        calls = calls_of()
+        for call in calls:
+            call.usage = dict(long_usage)
+            call._finish()
+        self.assertEqual(calls[0].context, 200_000)
+        # 150k of the 200k context is the limit: 1/4 of the input side is "above" it, output is not
+        expected = sum(0.25 * (c.weighted - c.weighted_by_type["output"]) for c in calls)
+        s = stats_of(weighted=expected * 100 / 6)
+        h = area("long_context", s, calls)
+        self.assertAlmostEqual(h.cost_weighted, expected)
+        self.assertStatus(h, BAD)  # 6%
+        self.assertAlmostEqual(h.metric["value"], 6.0)
+        self.assertIn("150k", h.why + h.verdict)
+        self.assertNotIn("200k", h.why + h.verdict)
+        s.weighted = expected * 100 / 1
+        self.assertStatus(area("long_context", s, calls), GOOD)
+        short = calls_of()  # context ~1.1k: nothing above the limit
+        h = area("long_context", s, short)
         self.assertEqual(h.cost_weighted, 0.0)
+        # subagent calls are not counted
+        subs = calls_of(sub=True)
+        for call in subs:
+            call.usage = dict(long_usage)
+            call._finish()
+        self.assertEqual(area("long_context", s, subs).cost_weighted, 0.0)
 
     def test_bash_noise(self):
         s = stats_of()
-        s.waste.bash_results, s.waste.noisy_weighted = 10, 60.0
+        s.waste.bash_results, s.waste.noisy_weighted, s.waste.noisy_excess_weighted = 10, 90.0, 60.0
         s.waste.families = [Family("git diff", unlimited=3)]
         h = area("bash_noise", s)
         self.assertStatus(h, BAD)
@@ -151,8 +169,9 @@ class AreaTest(_Case):
         s.waste.families = [Family("./deploy_secret.sh", unlimited=3)]
         private = area("bash_noise", s, namer=Namer(True))
         self.assertNotIn("deploy_secret", private.verdict + " ".join(private.actions))
-        s.waste.noisy_weighted = 1.0
+        s.waste.noisy_excess_weighted = 1.0  # the whole noisy weight does not decide, only the excess
         self.assertStatus(area("bash_noise", s), GOOD)
+        self.assertAlmostEqual(area("bash_noise", s).detail["value"], 9.0)
         s.waste.bash_results = 0
         self.assertStatus(area("bash_noise", s), NA)
 
@@ -160,7 +179,7 @@ class AreaTest(_Case):
         calls = calls_of(tools=[READ])
         h = area("model", aggregated(calls), calls)
         self.assertStatus(h, BAD)
-        self.assertEqual(h.metric["value"], 100.0)
+        self.assertEqual(h.detail["value"], 100.0)
         self.assertGreater(h.cost_weighted, 0)
         calls = calls_of(tools=[READ], model="claude-sonnet-5")
         h = area("model", aggregated(calls), calls)
@@ -177,8 +196,8 @@ class AreaTest(_Case):
         simple_sub = calls_of(tools=[READ], sub=True)
         calls = mixed + simple_sub
         h = area("model", aggregated(calls), calls)
-        self.assertEqual(h.metric["value"], 100.0)
-        self.assertIn("1 agents", h.verdict)
+        self.assertEqual(h.detail["value"], 100.0)
+        self.assertIn("usage): 1.", h.verdict)
 
     def test_overhead_counts_only_real_starts(self):
         def meta(call, first=None, continued=False):
@@ -217,7 +236,8 @@ class AreaTest(_Case):
         s.overhead_tokens, s.overhead_weighted = 60_000.0, 100.0  # 5/6 of it above the good limit
         h = area("overhead", s)
         self.assertStatus(h, BAD)  # 100 x 35k/60k = 58 = 5.8%
-        self.assertEqual(h.metric["value"], 60_000.0)
+        self.assertEqual(h.detail["value"], 60_000.0)
+        self.assertAlmostEqual(h.metric["value"], 100 * 35 / 60 / 10)  # of 1000 weighted
         s.overhead_weighted = 60.0
         self.assertStatus(area("overhead", s), WARN)  # 3.5%
         s.overhead_weighted = 20.0
@@ -310,8 +330,9 @@ class AreaTest(_Case):
         s.turns = FEW_CALLS // 2  # 200k per request
         h = area("output", s, calls)
         self.assertStatus(h, BAD)
-        self.assertEqual(h.metric["unit"], "tokens")
-        self.assertAlmostEqual(h.metric["value"], 200_000)
+        self.assertEqual(h.metric["unit"], "%")
+        self.assertEqual(h.detail["unit"], "tokens")
+        self.assertAlmostEqual(h.detail["value"], 200_000)
         s.turns = 0
         self.assertStatus(area("output", s, calls), NA)
 
@@ -319,10 +340,10 @@ class AreaTest(_Case):
         calls = self._output_calls(20_000)
         s = stats_of(weighted=1000.0)
         s.turns = FEW_CALLS
-        a = area("output", s, calls).metric["value"]
+        a = area("output", s, calls).detail["value"]
         s = stats_of(weighted=9_000_000.0)
         s.turns = FEW_CALLS
-        self.assertEqual(area("output", s, calls).metric["value"], a)
+        self.assertEqual(area("output", s, calls).detail["value"], a)
 
     def test_output_split_and_actions(self):
         calls = self._output_calls(10_000, tools=[("Write", {"content": "x" * 10_500})])
@@ -366,13 +387,15 @@ class AreaTest(_Case):
         calls = [make_call(0, tools=[READ], result_tokens=10_000)] + calls_of()[1:]
         h = area("big_results", aggregated(calls), calls)
         self.assertStatus(h, BAD)
-        self.assertAlmostEqual(h.cost_weighted, 10_000 * (1.25 + 0.1 * (FEW_CALLS - 1)))
+        # only the part above BIG_RESULT_TOKENS counts
+        self.assertAlmostEqual(h.cost_weighted, 5_000 * (1.25 + 0.1 * (FEW_CALLS - 1)))
+        self.assertEqual(h.detail["value"], 1)
         self.assertIn("Read", h.verdict)
         # a /compact right after the result: no later call re-reads it
         sessions = {(PROJ, "s1"): SessionMeta(PROJ, compactions=[
             (T0 + datetime.timedelta(seconds=30), (PROJ, "s1", None))])}
         h = area("big_results", aggregated(calls, sessions), calls, sessions=sessions)
-        self.assertAlmostEqual(h.cost_weighted, 10_000 * 1.25)
+        self.assertAlmostEqual(h.cost_weighted, 5_000 * 1.25)
         calls = [make_call(0, tools=[READ], result_tokens=100)] + calls_of()[1:]
         self.assertStatus(area("big_results", aggregated(calls), calls), GOOD)
         calls = calls_of()
@@ -391,6 +414,92 @@ class AreaTest(_Case):
         self.assertEqual(h.cost_weighted, 0.0)
         calls = calls_of()
         self.assertStatus(area("subagents", aggregated(calls), calls), NA)
+
+
+class HeadlineTest(_Case):
+    def test_headline_is_the_cost_and_the_ratio_is_the_detail(self):
+        calls = calls_of(tools=[READ])
+        s = aggregated(calls)
+        out = card(s, calls)
+        for key, h in out.items():
+            if h.status == NA:
+                continue
+            with self.subTest(area=key):
+                if key == "project_map":
+                    self.assertEqual(h.thresholds["rating"], "ratio")
+                    self.assertEqual(h.metric["unit"], "count")
+                    continue
+                self.assertEqual(h.thresholds, {"good": 2, "bad": 5, "unit": "%",
+                                                "higher_is_better": False, "rating": "cost"})
+                self.assertEqual(h.metric["unit"], "%")
+                self.assertAlmostEqual(h.metric["value"], 100 * h.cost_weighted / s.weighted)
+                data = h.to_json(s.weighted)
+                self.assertEqual(data["metric"]["value"], data["cost_pct"])
+                self.assertTrue(data["cost_rule"])
+                self.assertTrue(data["detail"]["label"])
+        model = out["model"]
+        self.assertEqual(model.detail["value"], 100.0)  # the old ratio
+        self.assertLess(model.metric["value"], 100.0)  # the headline is the saving
+        na = area("cache", stats_of(n=3))
+        self.assertIsNone(na.metric["value"])
+
+    def test_overhead_cost_excludes_the_skills_card(self):
+        calls = calls_of()
+        s = stats_of()
+        s.overhead_tokens, s.overhead_weighted = 60_000.0, 120_000.0
+        plain = area("overhead", s, calls)
+        self.assertAlmostEqual(plain.cost_weighted, 70_000.0)
+        sk = s.waste.skills
+        sk.conversations = 1
+        sk.available = {f"sk{i}": 100 for i in range(6)}
+        sk.used["sk0"] = 1
+        skills_cost = area("skills", s, calls).cost_weighted
+        self.assertGreater(skills_cost, 0)
+        self.assertAlmostEqual(area("overhead", s, calls).cost_weighted, 70_000.0 - skills_cost)
+        # skills "na" (no hotspots analysis): nothing is subtracted
+        self.assertAlmostEqual(area("overhead", s, calls, hotspots=False).cost_weighted, 70_000.0)
+        # never below zero
+        sk.available = {f"sk{i}": 10_000_000 for i in range(6)}
+        s.overhead_weighted = 120.0
+        self.assertEqual(area("overhead", s, calls).cost_weighted, 0.0)
+
+
+class ResultWeightTest(_Case):
+    def test_re_read_uses_the_model_cache_read_price(self):
+        # Opus 5: input 5, cache read 0.50 ($/M); Opus 5.5: input 4, cache read 0.20
+        for model in ("claude-opus-5", "claude-opus-5-5"):
+            p_in, _o, p_read = price_for(model)
+            self.assertAlmostEqual(result_weight(1000, model, 10),
+                                   1000 * (p_in * 1.25 + p_read * 10) / 5.0)
+        self.assertAlmostEqual(result_weight(1000, "claude-opus-5", 10), 1000 * (1.25 + 1.0))
+        self.assertAlmostEqual(result_weight(1000, "claude-opus-5-5", 10), 1000 * (1.0 + 0.4))
+        self.assertLess(result_weight(1000, "claude-opus-5-5", 10),
+                        result_weight(1000, "claude-opus-5", 10))
+
+    def _bash_calls(self):
+        calls = [make_call(0, tools=[("Bash", {"command": "git diff"})], result_tokens=3000)]
+        return calls + calls_of()[1:]
+
+    def test_later_stops_at_the_next_compact(self):
+        calls = self._bash_calls()
+        later = lambda sessions: next(r.later for r in iter_tool_results(calls, sessions) if r.tokens)
+        self.assertEqual(later(None), FEW_CALLS - 1)
+        sessions = {(PROJ, "s1"): SessionMeta(PROJ, compactions=[
+            (T0 + datetime.timedelta(minutes=3, seconds=30), (PROJ, "s1", None))])}
+        self.assertEqual(later(sessions), 3)  # calls 1, 2, 3 come before the /compact
+
+    def test_bash_noise_is_bounded_by_the_compact_and_counts_the_excess(self):
+        calls = self._bash_calls()
+        w = find_waste(calls, {})
+        model = calls[0].model
+        self.assertAlmostEqual(w.noisy_weighted, result_weight(3000, model, FEW_CALLS - 1))
+        self.assertAlmostEqual(w.noisy_excess_weighted,
+                               result_weight(3000 - NOISY_TOKENS, model, FEW_CALLS - 1))
+        sessions = {(PROJ, "s1"): SessionMeta(PROJ, compactions=[
+            (T0 + datetime.timedelta(seconds=30), (PROJ, "s1", None))])}
+        w = find_waste(calls, sessions)
+        self.assertAlmostEqual(w.noisy_weighted, result_weight(3000, model, 0))
+        self.assertAlmostEqual(w.noisy_excess_weighted, result_weight(1000, model, 0))
 
 
 def _habit(key, status, cost):
@@ -425,12 +534,17 @@ class ScoreTest(_Case):
         data = json.loads(json.dumps(habits_json(habits(s, calls), s.weighted)))
         self.assertEqual([h["key"] for h in data["habits"]], list(AREA_KEYS))
         self.assertTrue(0 <= data["score"] <= 100)
-        self.assertEqual(data["do_first"][0]["key"], "explore")
-        self.assertEqual(data["do_first"][0]["cost_pct"], 25.0)
         explore = next(h for h in data["habits"] if h["key"] == "explore")
-        self.assertEqual(explore["thresholds"], {"good": 15, "bad": 25, "unit": "%",
-                                                 "higher_is_better": False, "rating": "cost",
-                                                 "cost_good": 2, "cost_bad": 5})
+        self.assertEqual(explore["cost_pct"], 25.0)
+        self.assertEqual(data["do_first"][0]["cost_pct"],
+                         max(h["cost_pct"] for h in data["habits"]))
+        self.assertEqual(explore["thresholds"], {"good": 2, "bad": 5, "unit": "%",
+                                                 "higher_is_better": False, "rating": "cost"})
+        self.assertEqual(explore["metric"], {"value": 25.0, "unit": "%"})
+        self.assertEqual(explore["detail"]["unit"], "%")
+        self.assertIn("15%", explore["cost_rule"])
+        for h in data["habits"]:
+            self.assertTrue(h["cost_rule"], h["key"])
         self.assertEqual(explore["status_name"], "bad")
 
 

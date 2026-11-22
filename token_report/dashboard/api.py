@@ -198,7 +198,8 @@ class DataStore:
         with self._lock:  # the Namer is shared and not thread-safe
             out = self._tools.get(f)
             if out is None:
-                out = (tool_usage(calls, self.namer), top_results(calls, TOP_RESULTS, self.namer))
+                out = (tool_usage(calls, self.namer, self.sessions),
+                       top_results(calls, TOP_RESULTS, self.namer, self.sessions))
                 self._tools[f] = out
             return out
 

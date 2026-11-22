@@ -83,10 +83,11 @@ def _detail(res: ToolResult, namer: Optional["Namer"]) -> Optional[str]:
     return None
 
 
-def iter_tool_weights(calls: Iterable["Call"]) -> Iterator[Tuple[ToolResult, float]]:
+def iter_tool_weights(calls: Iterable["Call"], sessions: Optional[Mapping[Any, Any]] = None
+                      ) -> Iterator[Tuple[ToolResult, float]]:
     """(tool result, its share of its call's weighted tokens) for every tool use"""
     shares: Dict[int, Dict[Any, float]] = {}  # id(call) -> tool id -> share of the call
-    for res in iter_tool_results(calls):
+    for res in iter_tool_results(calls, sessions):
         call = res.call
         if id(call) not in shares:
             shares[id(call)] = {tid: share for tid, (_, share)
@@ -94,10 +95,11 @@ def iter_tool_weights(calls: Iterable["Call"]) -> Iterator[Tuple[ToolResult, flo
         yield res, call.weighted * shares[id(call)][res.tool_id]
 
 
-def tool_usage(calls: Iterable["Call"], namer: Optional["Namer"] = None) -> List[ToolRow]:
+def tool_usage(calls: Iterable["Call"], namer: Optional["Namer"] = None,
+               sessions: Optional[Mapping[Any, Any]] = None) -> List[ToolRow]:
     """one row per tool, the most expensive results first"""
     rows: Dict[str, ToolRow] = {}
-    for res, weighted in iter_tool_weights(calls):
+    for res, weighted in iter_tool_weights(calls, sessions):
         call = res.call
         key, name, server = tool_key(res.name)
         row = rows.get(key)
@@ -173,10 +175,10 @@ def describe_input(name: str, tool_input: Mapping[str, Any],
     return _short(text), False
 
 
-def top_results(calls: Iterable["Call"], n: int, namer: Optional["Namer"] = None
-                ) -> List[TopResult]:
+def top_results(calls: Iterable["Call"], n: int, namer: Optional["Namer"] = None,
+                sessions: Optional[Mapping[Any, Any]] = None) -> List[TopResult]:
     """the n largest single tool results, the largest first"""
-    best = heapq.nlargest(n, (r for r in iter_tool_results(calls) if r.tokens),
+    best = heapq.nlargest(n, (r for r in iter_tool_results(calls, sessions) if r.tokens),
                           key=lambda r: (r.tokens, r.call.time))
     out = []
     for res in best:
