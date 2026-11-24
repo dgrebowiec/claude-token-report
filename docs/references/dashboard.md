@@ -42,9 +42,12 @@ zakresu (> 31 dni → tygodnie, od poniedziałku). Raporty tekstowe i HTML nadal
 
 ## Opcje
 
+**Kolejność wyboru portu:** `--port N` (ścisły) > zmienna `CLAUDE_TOKEN_REPORT_PORT` > zapisane `dashboard_port` > `8765`. Port ze zmiennej lub z ustawień zachowuje się jak domyślny (nasz działający dashboard jest używany ponownie, a port zajęty przez inny program → wolny port + jedna linia). Gdy źródło ≠ domyślne, jedna linia je podaje; wartość spoza 1–65535 lub nie-liczba → jedno ostrzeżenie i pominięcie. Konfigurator raportu nie ma pola na port (zapis tylko przez `--save-port`), ale zachowuje zapisaną wartość.
+
 | opcja | znaczenie |
 |---|---|
 | `--port N` | port serwera; domyślnie `8765`: nasz dashboard tam jest używany ponownie, a port zajęty przez inny program → wolny port + jedna linia o tym. Jawne `--port N`: zajęty przez inny program → błąd i kod ≠ 0; nasz dashboard jest używany ponownie; `--port 0` = dowolny wolny port |
+| `--save-port` | tylko z `--port N`: zapisuje N jako domyślny port (klucz `dashboard_port` w pliku ustawień, `~/.claude/claude-token-report.json` lub `CLAUDE_TOKEN_REPORT_CONFIG`) i uruchamia. Bez `--port` błąd |
 | `--no-browser` | nie otwieraj przeglądarki, tylko wypisz adres |
 | `--days N` | wczytaj tylko ostatnie N dni kalendarzowych, licząc dziś (domyślnie cała historia); `N ≤ 0` → błąd |
 | `--dir KATALOG` | katalog transkryptów (domyślnie `~/.claude/projects`); brak katalogu → ten sam komunikat co w raporcie |

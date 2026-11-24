@@ -19,6 +19,10 @@ All notable changes to this project are documented here. The format follows
   `python3 -m token_report.dashboard`).
 - Default dashboard port is 8765, so a second start reuses the running dashboard; if another program holds
   8765, a free port is used (one line says so). An explicit `--port N` stays strict.
+- Remembered dashboard port: `--port N --save-port` saves it (setting `dashboard_port` in the settings
+  file), the env variable `CLAUDE_TOKEN_REPORT_PORT` overrides it for one run. Order: `--port` > env >
+  saved > 8765; env and saved values fall back to a free port like the default. Invalid values are
+  ignored with one warning line.
 - Starting the dashboard on a port where it already runs opens the running one instead of failing
   (a `--private` request is never served by a server without `--private`).
 - `--session ID|current` opens a session directly (`current` = newest session of this directory's project).

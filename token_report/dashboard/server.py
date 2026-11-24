@@ -19,6 +19,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 from .. import __version__, i18n
 from ..i18n import L
+from ..settings import parse_port, save_dashboard_port, saved_dashboard_port
 from ..transcripts import current_session, default_root, find_session
 from .api import ENDPOINTS, DataStore, FilterError
 
@@ -37,6 +38,7 @@ ASSET_TYPES = {
 
 
 DEFAULT_PORT = 8765  # tried first when --port is not given; a foreign program there -> any free port
+PORT_ENV = "CLAUDE_TOKEN_REPORT_PORT"
 APP = "claude-token-report"  # what /api/ping answers, so another copy of the dashboard is recognised
 
 
@@ -66,6 +68,27 @@ def probe(port: int, timeout: float = 1.0) -> Optional[dict]:
     return data if resp.status == 200 and isinstance(data, dict) and data.get("app") == APP else None
 
 
+def resolve_port() -> "tuple[int, Optional[str]]":
+    """the port to try when --port is not given, and where it came from (None = the built-in default):
+    env CLAUDE_TOKEN_REPORT_PORT > saved setting `dashboard_port` > DEFAULT_PORT. A bad value is
+    reported once and skipped."""
+    raw = os.environ.get(PORT_ENV)
+    if raw not in (None, ""):
+        port = parse_port(raw)
+        if port:
+            return port, f"env {PORT_ENV}"
+        print(L(f"{PORT_ENV}={raw!r} to nie port (1-65535) — pomijam",
+                f"{PORT_ENV}={raw!r} is not a port (1-65535) — ignoring"), flush=True)
+    saved = saved_dashboard_port()
+    if saved is not None:
+        port = parse_port(saved)
+        if port:
+            return port, L("zapisane ustawienie dashboard_port", "saved setting dashboard_port")
+        print(L(f"zapisane dashboard_port={saved!r} to nie port (1-65535) — pomijam",
+                f"saved dashboard_port={saved!r} is not a port (1-65535) — ignoring"), flush=True)
+    return DEFAULT_PORT, None
+
+
 def session_url(base: str, session_id: Optional[str]) -> str:
     return base + (f"#/session/{session_id}" if session_id else "")
 
@@ -80,12 +103,18 @@ def build_parser() -> argparse.ArgumentParser:
             "the command does (Ctrl+C stops it). Sends nothing, uses no tokens."),
         formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--port", type=int, default=None, metavar="N",
-                    help=L(f"port serwera (domyślnie {DEFAULT_PORT}: działający dashboard jest używany "
+                    help=L(f"port serwera (domyślnie {DEFAULT_PORT}, albo zmienna {PORT_ENV}, albo zapisane dashboard_port; "
+                           f"działający dashboard jest używany "
                            f"ponownie, a gdy port zajmuje inny program, wybierany jest wolny port; "
                            f"jawne --port N nie ma zapasowego wyjścia; 0 = dowolny wolny)",
-                           f"server port (default {DEFAULT_PORT}: a running dashboard is reused, and if another "
+                           f"server port (default {DEFAULT_PORT}, or env {PORT_ENV}, or the saved dashboard_port; a running dashboard is reused, and if another "
                            f"program holds the port a free one is used; an explicit --port N has no fallback; "
                            f"0 = any free port)"))
+    ap.add_argument("--save-port", action="store_true",
+                    help=L("zapisz port z --port jako domyślny (ustawienie dashboard_port) i uruchom; "
+                           f"bez zapisu można go ustawić zmienną {PORT_ENV}",
+                           "save the --port value as the default (setting dashboard_port) and start; "
+                           f"without saving, the {PORT_ENV} variable sets it"))
     ap.add_argument("--no-browser", action="store_true",
                     help=L("nie otwieraj przeglądarki, tylko wypisz adres",
                            "don't open the browser, only print the address"))
@@ -282,6 +311,10 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     args = ap.parse_args(argv)
     if args.days is not None and args.days <= 0:
         ap.error(L("--days musi być > 0", "--days must be > 0"))
+    if args.save_port and not args.port:
+        ap.error(L("--save-port wymaga --port N (1-65535)", "--save-port needs --port N (1-65535)"))
+    if args.port is not None and not 0 <= args.port <= 65535:
+        ap.error(L("--port musi być w zakresie 0-65535", "--port must be 0-65535"))
     root = args.dir or default_root()
     if not os.path.isdir(root):
         sys.exit(L(f"brak katalogu {root} — czy Claude Code był tu używany? (--dir)",
@@ -296,8 +329,16 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
             print(L(f"nie znaleziono sesji dla {what} — otwieram przegląd",
                     f"no session found for {what} — opening the overview"), flush=True)
     explicit = args.port is not None
+    if args.save_port:
+        try:
+            path = save_dashboard_port(args.port)
+            print(L(f"zapisano port {args.port} w {path}", f"saved port {args.port} in {path}"), flush=True)
+        except OSError as e:
+            print(L(f"nie udało się zapisać portu: {e}", f"could not save the port: {e}"), flush=True)
     if not explicit:
-        args.port = DEFAULT_PORT
+        args.port, source = resolve_port()
+        if source:
+            print(L(f"port {args.port} ({source})", f"port {args.port} ({source})"), flush=True)
     fallback = False  # the default port is held by another program (or by a server we may not reuse)
     if args.port and _reuse(args, session_id, explicit):
         return

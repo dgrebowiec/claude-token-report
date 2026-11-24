@@ -291,26 +291,31 @@ class SessionOptionTest(unittest.TestCase):
         d = os.path.join(root, slug)
         os.makedirs(d, exist_ok=True)
         path = os.path.join(d, sid + ".jsonl")
-        with open(path, "w") as f:
+        with open(path, "w", encoding="utf-8") as f:
             f.write("{}\n")
         os.utime(path, (mtime, mtime))
         return d
 
     def test_current_is_newest_main_transcript_of_the_cwd_project(self):
         with tempfile.TemporaryDirectory() as root:
-            d = self.make(root, "-tmp-my-app", "old", 100)
-            self.make(root, "-tmp-my-app", "new", 200)
-            self.make(root, "-tmp-other", "newest", 300)
+            app, other = os.path.join(root, "my.app"), os.path.join(root, "other")
+            d = self.make(root, project_slug(app), "old", 100)
+            self.make(root, project_slug(app), "new", 200)
+            self.make(root, project_slug(other), "newest", 300)
             sub = os.path.join(d, "old", "subagents")
             os.makedirs(sub)
-            with open(os.path.join(sub, "agent-x.jsonl"), "w") as f:
+            with open(os.path.join(sub, "agent-x.jsonl"), "w", encoding="utf-8") as f:
                 f.write("{}\n")
             os.utime(os.path.join(sub, "agent-x.jsonl"), (400, 400))
-            self.assertEqual(current_session(root, "/tmp/my.app"), "new")
-            self.assertEqual(current_session(root, "/tmp/nothing"), None)
+            self.assertEqual(current_session(root, app), "new")
+            self.assertEqual(current_session(root, os.path.join(root, "nothing")), None)
 
     def test_slug_rule(self):
-        self.assertEqual(project_slug("/home/me/my.app_2"), "-home-me-my-app-2")
+        if os.name != "nt":  # on Windows a leading "/" gets the current drive in front
+            self.assertEqual(project_slug("/home/me/my.app_2"), "-home-me-my-app-2")
+        # Claude Code names the folder of C:\Users\x\proj "C--Users-x-proj" (checked on any OS)
+        self.assertEqual(project_slug("C:\\Users\\x\\proj"), "C--Users-x-proj")
+        self.assertEqual(project_slug("D:/work/my.app"), "D--work-my-app")
 
     def test_session_url_and_browser(self):
         with tempfile.TemporaryDirectory() as root:
@@ -334,6 +339,93 @@ class SessionOptionTest(unittest.TestCase):
             main(["dashboard", "--dir", root, "--session", "current"])
         self.assertIn("no session found", out.getvalue())
         self.assertTrue(browser.call_args[0][0].endswith("/"))
+
+
+class PortSourceTest(unittest.TestCase):
+    """--port > env CLAUDE_TOKEN_REPORT_PORT > saved dashboard_port > default"""
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.cfg = os.path.join(self.tmp.name, "cfg", "settings.json")
+        env = mock.patch.dict(os.environ, {"CLAUDE_TOKEN_REPORT_CONFIG": self.cfg})
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop(dash.PORT_ENV, None)
+
+    def save(self, data):
+        os.makedirs(os.path.dirname(self.cfg), exist_ok=True)
+        with open(self.cfg, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+
+    def test_default_when_nothing_is_set(self):
+        self.assertEqual(dash.resolve_port(), (dash.DEFAULT_PORT, None))
+
+    def test_saved_setting(self):
+        self.save({"dashboard_port": 9123})
+        port, source = dash.resolve_port()
+        self.assertEqual(port, 9123)
+        self.assertIn("dashboard_port", source)
+
+    def test_env_beats_saved(self):
+        self.save({"dashboard_port": 9123})
+        with mock.patch.dict(os.environ, {dash.PORT_ENV: "9456"}):
+            port, source = dash.resolve_port()
+        self.assertEqual(port, 9456)
+        self.assertIn(dash.PORT_ENV, source)
+
+    def test_invalid_values_warn_and_are_ignored(self):
+        self.save({"dashboard_port": 70000})
+        for bad in ("abc", "0", "65536", "-3"):
+            out = io.StringIO()
+            with mock.patch.dict(os.environ, {dash.PORT_ENV: bad}), contextlib.redirect_stdout(out):
+                self.assertEqual(dash.resolve_port(), (dash.DEFAULT_PORT, None))
+            self.assertEqual(out.getvalue().count("ignoring"), 2, bad)  # env line + saved line
+
+    def test_save_port_keeps_report_settings(self):
+        self.save({"level": "long", "elements": ["models"]})
+        with tempfile.TemporaryDirectory() as root, \
+                mock.patch.object(dash.DashboardServer, "serve_forever", side_effect=KeyboardInterrupt), \
+                contextlib.redirect_stdout(io.StringIO()):
+            sock = socket.socket()
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+            sock.close()
+            main(["dashboard", "--dir", root, "--no-browser", "--port", str(port), "--save-port"])
+        with open(self.cfg, encoding="utf-8") as f:
+            data = json.load(f)
+        self.assertEqual(data, {"level": "long", "elements": ["models"], "dashboard_port": port})
+
+    def test_save_port_needs_port(self):
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            main(["dashboard", "--no-browser", "--save-port"])
+        self.assertFalse(os.path.exists(self.cfg))
+
+    def test_saved_port_is_used_and_announced(self):
+        sock = socket.socket()
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+        sock.close()
+        self.save({"dashboard_port": port})
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as root, \
+                mock.patch.object(dash.DashboardServer, "serve_forever", side_effect=KeyboardInterrupt), \
+                contextlib.redirect_stdout(out):
+            main(["dashboard", "--dir", root, "--no-browser"])
+        self.assertIn(f"http://127.0.0.1:{port}/", out.getvalue())
+        self.assertIn(f"port {port} (saved setting dashboard_port)", out.getvalue())
+
+    def test_foreign_program_on_saved_port_falls_back(self):
+        with tempfile.TemporaryDirectory() as root, socket.socket() as busy:
+            busy.bind(("127.0.0.1", 0))
+            busy.listen(1)
+            port = busy.getsockname()[1]
+            self.save({"dashboard_port": port})
+            out = io.StringIO()
+            with mock.patch.object(dash.DashboardServer, "serve_forever", side_effect=KeyboardInterrupt), \
+                    contextlib.redirect_stdout(out):
+                main(["dashboard", "--dir", root, "--no-browser"])
+        self.assertIn("using a free port", out.getvalue())
+        self.assertNotIn(f"127.0.0.1:{port}/", out.getvalue())
 
 
 if __name__ == "__main__":

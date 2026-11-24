@@ -579,9 +579,15 @@ The default port is `8765`, so a second start does not fail when the dashboard a
 newest session of the current directory's project right away (`--session ID` opens that one); it works with a
 new and with a running server. With `claude-token-report`, `dashboard` must be the **first** argument. Options:
 
+**Remembered port.** Without `--port` the port is taken from, in order: env `CLAUDE_TOKEN_REPORT_PORT`, the saved
+setting `dashboard_port` (`claude-token-dashboard --port 9000 --save-port` writes it), then `8765`. Such a port
+behaves like the default (our running dashboard is reused, a foreign program means a free port plus one line),
+and one line names the source when it is not the default. An invalid value (not 1-65535) is ignored with a warning.
+
 | option | meaning |
 |---|---|
 | `--port N` | server port (default `8765`: our own dashboard there is reused; if another program holds it, a free port is used and one line says so. An explicit `--port N` has no fallback: a foreign program is an error. `--port 0` = any free port) |
+| `--save-port` | with `--port N`: save N as the default port (setting `dashboard_port` in the settings file next to the report settings) and start. Without `--port` it is an error |
 | `--no-browser` | don't open the browser, only print the address |
 | `--days N` | load only the last N days (default: the whole history) |
 | `--dir DIR` | transcripts dir (default `~/.claude/projects`) |
