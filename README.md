@@ -568,12 +568,12 @@ time and a habit card that tells you what to change to use fewer tokens.
 ```bash
 claude-token-report dashboard                 # starts the server and opens the browser
 python3 -m token_report dashboard -l pl       # from a clone, in Polish
-claude-token-report dashboard --no-browser --port 8765 --days 30 --private
-claude-token-dashboard --port 8765 --session current   # shortcut command, same options
+claude-token-report dashboard --no-browser --port 9000 --days 30 --private
+claude-token-dashboard --session current   # shortcut command, same options
 ```
 
 `claude-token-dashboard` is the same as `claude-token-report dashboard` (also `python3 -m token_report.dashboard`).
-With a fixed `--port`, a second start does not fail when the dashboard already runs there: it prints
+The default port is `8765`, so a second start does not fail when the dashboard already runs there (same with an explicit `--port`): it prints
 "Dashboard already running at ..." and just opens the browser (the running server keeps its own `--days`;
 `--private` is never served by a server started without it, so that is an error). `--session current` opens the
 newest session of the current directory's project right away (`--session ID` opens that one); it works with a
@@ -581,7 +581,7 @@ new and with a running server. With `claude-token-report`, `dashboard` must be t
 
 | option | meaning |
 |---|---|
-| `--port N` | server port (default `0`: any free port; a port used by another program is an error; our own dashboard there is reused) |
+| `--port N` | server port (default `8765`: our own dashboard there is reused; if another program holds it, a free port is used and one line says so. An explicit `--port N` has no fallback: a foreign program is an error. `--port 0` = any free port) |
 | `--no-browser` | don't open the browser, only print the address |
 | `--days N` | load only the last N days (default: the whole history) |
 | `--dir DIR` | transcripts dir (default `~/.claude/projects`) |

@@ -10,16 +10,16 @@ dopóki polecenie jest uruchomione.
 ```bash
 claude-token-report dashboard            # otwiera przeglądarkę
 python3 -m token_report dashboard -l pl  # to samo z kodu źródłowego, po polsku
-claude-token-report dashboard --no-browser --port 8765   # tylko wypisuje adres
-claude-token-dashboard --port 8765 --session current     # skrót: te same opcje; też `python3 -m token_report.dashboard`
+claude-token-report dashboard --no-browser --port 9000   # tylko wypisuje adres, jawny port
+claude-token-dashboard --session current     # skrót: te same opcje; też `python3 -m token_report.dashboard`
 ```
 
-**Ponowne użycie.** Przy `--port N` (≠ 0) serwer najpierw odpytuje `GET http://127.0.0.1:N/api/ping`
+**Ponowne użycie.** Domyślny port to `8765`. Serwer (bez `--port` na 8765, z `--port N` ≠ 0 na N) najpierw odpytuje `GET http://127.0.0.1:N/api/ping`
 (timeout 1 s). Odpowiedź `{"app": "claude-token-report", "ok", "version", "private", "days"}` oznacza nasz
 dashboard: polecenie wypisuje „Dashboard already running at http://localhost:N/ — opening it”, otwiera
 przeglądarkę (bez `--no-browser`) i kończy z kodem 0; ustawienia (`--days`) działającego serwera zostają
 (gdy `--days` się różni, wypisuje o tym linię). Żądanie z `--private` do serwera bez `--private` jest
-odrzucane (kod ≠ 0), bo nazwy projektów nie mogą wyciec. Port zajęty przez coś innego → błąd z podpowiedzią `--port`.
+odrzucane (kod ≠ 0), bo nazwy projektów nie mogą wyciec. Port zajęty przez coś innego → z jawnym `--port N` błąd z podpowiedzią `--port`; bez `--port` (domyślne 8765) jedna linia „port 8765 is used by another program — using a free port” i start na dowolnym wolnym porcie (tak samo, gdy na 8765 działa nasz dashboard bez `--private`, a prosisz o `--private`).
 
 **Sesja.** `--session current` = najnowsza główna sesja projektu bieżącego katalogu
 (`~/.claude/projects/<cwd z każdym znakiem poza A-Za-z0-9 zamienionym na ->/*.jsonl`, bez subagentów);
@@ -44,7 +44,7 @@ zakresu (> 31 dni → tygodnie, od poniedziałku). Raporty tekstowe i HTML nadal
 
 | opcja | znaczenie |
 |---|---|
-| `--port N` | port serwera; domyślnie `0`, czyli dowolny wolny port. Port zajęty przez inny program → czytelny błąd i kod wyjścia ≠ 0; nasz dashboard na nim jest używany ponownie |
+| `--port N` | port serwera; domyślnie `8765`: nasz dashboard tam jest używany ponownie, a port zajęty przez inny program → wolny port + jedna linia o tym. Jawne `--port N`: zajęty przez inny program → błąd i kod ≠ 0; nasz dashboard jest używany ponownie; `--port 0` = dowolny wolny port |
 | `--no-browser` | nie otwieraj przeglądarki, tylko wypisz adres |
 | `--days N` | wczytaj tylko ostatnie N dni kalendarzowych, licząc dziś (domyślnie cała historia); `N ≤ 0` → błąd |
 | `--dir KATALOG` | katalog transkryptów (domyślnie `~/.claude/projects`); brak katalogu → ten sam komunikat co w raporcie |

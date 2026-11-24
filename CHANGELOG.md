@@ -17,6 +17,8 @@ All notable changes to this project are documented here. The format follows
 - Efficiency view: work done for the tokens spent.
 - `claude-token-dashboard` command (same options as `claude-token-report dashboard`, also
   `python3 -m token_report.dashboard`).
+- Default dashboard port is 8765, so a second start reuses the running dashboard; if another program holds
+  8765, a free port is used (one line says so). An explicit `--port N` stays strict.
 - Starting the dashboard on a port where it already runs opens the running one instead of failing
   (a `--private` request is never served by a server without `--private`).
 - `--session ID|current` opens a session directly (`current` = newest session of this directory's project).

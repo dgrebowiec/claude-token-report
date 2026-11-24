@@ -102,6 +102,11 @@ class ServerTest(unittest.TestCase):
 
 
 class MainTest(unittest.TestCase):
+    def setUp(self):  # never touch the real default port: a dashboard of the owner may run there
+        patcher = mock.patch.object(dash, "DEFAULT_PORT", 0)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_missing_dir_exits(self):
         with self.assertRaises(SystemExit) as cm:
             main(["dashboard", "--dir", "/nonexistent/xyz", "--no-browser"])
@@ -207,7 +212,81 @@ class ReuseTest(unittest.TestCase):
         self.assertIn("--port", str(cm.exception.code))
 
 
+class DefaultPortTest(unittest.TestCase):
+    """no --port: DEFAULT_PORT is tried first (a free port stands in for 8765 here)"""
+
+    def setUp(self):
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            self.port = s.getsockname()[1]
+        patcher = mock.patch.object(dash, "DEFAULT_PORT", self.port)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def run_main(self, *argv):
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as root, \
+                mock.patch.object(dash.webbrowser, "open"), \
+                mock.patch.object(dash.DashboardServer, "serve_forever") as serve, \
+                contextlib.redirect_stdout(out):
+            main(["dashboard", "--dir", root, "--no-browser", *argv])
+        return out.getvalue(), serve
+
+    def test_default_port_is_8765(self):
+        self.assertIn(f"default {self.port}", dash.build_parser().format_help())
+
+    def test_free_default_port_is_used(self):
+        out, serve = self.run_main()
+        self.assertIn(f"http://127.0.0.1:{self.port}/", out)
+        serve.assert_called_once()
+
+    def test_our_dashboard_on_the_default_port_is_reused(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        srv = dash.DashboardServer(self.port, root=tmp.name)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        out, serve = self.run_main()
+        self.assertIn(f"already running at http://localhost:{self.port}/", out)
+        serve.assert_not_called()
+
+    def test_foreign_program_on_the_default_port_falls_back_to_a_free_port(self):
+        with socket.socket() as busy:
+            busy.bind(("127.0.0.1", self.port))
+            busy.listen(1)
+            out, serve = self.run_main()
+        self.assertIn(f"port {self.port} is used by another program — using a free port", out)
+        self.assertNotIn(f"127.0.0.1:{self.port}/", out)
+        self.assertRegex(out, r"dashboard: http://127\.0\.0\.1:\d+/")
+        serve.assert_called_once()
+
+    def test_explicit_port_stays_strict(self):
+        with tempfile.TemporaryDirectory() as root, socket.socket() as busy:
+            busy.bind(("127.0.0.1", self.port))
+            busy.listen(1)
+            with self.assertRaises(SystemExit) as cm:
+                main(["dashboard", "--dir", root, "--no-browser", "--port", str(self.port)])
+        self.assertIn("another program", str(cm.exception.code))
+
+    def test_private_request_with_a_public_server_on_the_default_port_gets_its_own_port(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        srv = dash.DashboardServer(self.port, root=tmp.name)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        out, serve = self.run_main("--private")
+        self.assertIn("starting a private one on a free port", out)
+        serve.assert_called_once()
+
+
 class SessionOptionTest(unittest.TestCase):
+    def setUp(self):  # never touch the real default port: a dashboard of the owner may run there
+        patcher = mock.patch.object(dash, "DEFAULT_PORT", 0)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def make(self, root, slug, sid, mtime):
         d = os.path.join(root, slug)
         os.makedirs(d, exist_ok=True)

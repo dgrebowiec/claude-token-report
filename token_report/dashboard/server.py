@@ -36,6 +36,7 @@ ASSET_TYPES = {
 }
 
 
+DEFAULT_PORT = 8765  # tried first when --port is not given; a foreign program there -> any free port
 APP = "claude-token-report"  # what /api/ping answers, so another copy of the dashboard is recognised
 
 
@@ -78,9 +79,13 @@ def build_parser() -> argparse.ArgumentParser:
             "Interactive dashboard in the browser. A local server on 127.0.0.1 runs as long as\n"
             "the command does (Ctrl+C stops it). Sends nothing, uses no tokens."),
         formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--port", type=int, default=0, metavar="N",
-                    help=L("port serwera (domyślnie 0, czyli dowolny wolny)",
-                           "server port (default 0: any free port)"))
+    ap.add_argument("--port", type=int, default=None, metavar="N",
+                    help=L(f"port serwera (domyślnie {DEFAULT_PORT}: działający dashboard jest używany "
+                           f"ponownie, a gdy port zajmuje inny program, wybierany jest wolny port; "
+                           f"jawne --port N nie ma zapasowego wyjścia; 0 = dowolny wolny)",
+                           f"server port (default {DEFAULT_PORT}: a running dashboard is reused, and if another "
+                           f"program holds the port a free one is used; an explicit --port N has no fallback; "
+                           f"0 = any free port)"))
     ap.add_argument("--no-browser", action="store_true",
                     help=L("nie otwieraj przeglądarki, tylko wypisz adres",
                            "don't open the browser, only print the address"))
@@ -238,13 +243,18 @@ class DashboardServer(ThreadingHTTPServer):
         return f"http://{HOST}:{self.server_address[1]}/"
 
 
-def _reuse(args: argparse.Namespace, session_id: Optional[str]) -> bool:
+def _reuse(args: argparse.Namespace, session_id: Optional[str], explicit: bool) -> bool:
     """True when our dashboard already runs on args.port: it is opened (not started again).
     A running instance without --private is not reused for a --private request: it would show names."""
     info = probe(args.port)
     if info is None:
         return False
     if args.private and not info.get("private"):
+        if not explicit:
+            print(L(f"na porcie {args.port} działa dashboard bez --private — uruchamiam prywatny na wolnym porcie",
+                    f"a dashboard without --private runs on port {args.port} — starting a private one on a free port"),
+                  flush=True)
+            return False
         sys.exit(L(f"na porcie {args.port} działa dashboard bez --private — zatrzymaj go albo wybierz inny "
                    f"--port (tryb prywatny nie może współdzielić takiego serwera)",
                    f"a dashboard without --private is already running on port {args.port} — stop it or "
@@ -285,12 +295,28 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
                     else f"'{args.session}'")
             print(L(f"nie znaleziono sesji dla {what} — otwieram przegląd",
                     f"no session found for {what} — opening the overview"), flush=True)
-    if args.port and _reuse(args, session_id):
+    explicit = args.port is not None
+    if not explicit:
+        args.port = DEFAULT_PORT
+    fallback = False  # the default port is held by another program (or by a server we may not reuse)
+    if args.port and _reuse(args, session_id, explicit):
         return
+    if not explicit and probe(args.port) is not None:
+        fallback = True  # our server there, but not usable for this request: _reuse said so already
     print(L("wczytuję transkrypty…", "loading transcripts…"), flush=True)
     try:
-        server = DashboardServer(args.port, root=root, days=args.days,
-                                 private=args.private, lang=args.lang)
+        try:
+            if fallback:
+                raise OSError(errno.EADDRINUSE, "in use")
+            server = DashboardServer(args.port, root=root, days=args.days,
+                                     private=args.private, lang=args.lang)
+        except OSError as e:
+            if explicit or e.errno != errno.EADDRINUSE:
+                raise
+            if not fallback:
+                print(L(f"port {args.port} jest zajęty przez inny program — używam wolnego portu",
+                        f"port {args.port} is used by another program — using a free port"), flush=True)
+            server = DashboardServer(0, root=root, days=args.days, private=args.private, lang=args.lang)
     except OSError as e:
         if e.errno == errno.EADDRINUSE:
             sys.exit(L(f"port {args.port} jest zajęty przez inny program (to nie ten dashboard) — "
