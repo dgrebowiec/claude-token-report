@@ -398,7 +398,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     if args.html or args.md:
         return
     if not args.no_news and sys.stdout.isatty() and news.is_due("text"):
-        print(news.text_line() + "\n")
+        print(news.text_box(color) + "\n")
         news.mark_seen("text")
     if prev_stats is not None:
         print(text_diff(stats, prev_stats, ctx, color=color))

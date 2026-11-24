@@ -70,6 +70,18 @@ def text_line() -> str:
              f"New: interactive dashboard in your browser → {COMMAND}")
 
 
+def text_box(color: bool = False) -> str:
+    """The terminal notice in a frame, so it stands out above the report; yellow when colours are on."""
+    line = text_line()
+    hint = L("(widoczne przez tydzień; --no-news wyłącza)", "(shown for a week; --no-news turns it off)")
+    width = max(len(line), len(hint)) + 2
+    rows = [f"╭{'─' * width}╮", f"│ {line.ljust(width - 2)} │", f"│ {hint.ljust(width - 2)} │",
+            f"╰{'─' * width}╯"]
+    if color:
+        rows = [f"\033[1;33m{r}\033[0m" for r in rows]
+    return "\n".join(rows)
+
+
 def html_banner() -> str:
     return (f"<p class=news>{L('Nowe: interaktywny dashboard w przeglądarce →', 'New: interactive dashboard in your browser →')} "
             f"<code>{COMMAND}</code></p>")

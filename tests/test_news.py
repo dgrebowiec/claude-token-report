@@ -47,8 +47,10 @@ class NewsTest(unittest.TestCase):
 
     def test_text_on_tty_shows_at_top_for_a_week(self):
         first = self.run_cli(tty=True)
-        self.assertTrue(first.startswith("New: interactive dashboard"))
-        self.assertIn("claude-token-report dashboard", first.splitlines()[0])
+        self.assertIn("╭", first.splitlines()[0])
+        self.assertIn("New: interactive dashboard", first.splitlines()[1])
+        self.assertIn("claude-token-report dashboard", first.splitlines()[1])
+        self.assertIn("--no-news", first.splitlines()[2])
         self.assertTrue(os.path.isfile(self.marker))
         self.assertIn("New: interactive dashboard", self.run_cli(tty=True))  # still within the week
         now = time.time()
@@ -74,7 +76,13 @@ class NewsTest(unittest.TestCase):
 
     def test_polish(self):
         i18n.set_lang("pl")
-        self.assertTrue(self.run_cli("-l", "pl", tty=True).startswith("Nowe: interaktywny dashboard"))
+        self.assertIn("Nowe: interaktywny dashboard", self.run_cli("-l", "pl", tty=True).splitlines()[1])
+
+    def test_box_is_framed_and_coloured(self):
+        lines = news.text_box().splitlines()
+        self.assertEqual(len({len(l) for l in lines}), 1)  # all rows equally wide
+        self.assertIn("\033[1;33m", news.text_box(color=True))
+        self.assertNotIn("\033[", news.text_box())
 
     def test_text_not_shown_or_marked_without_tty(self):
         self.assertNotIn("New: interactive", self.run_cli())
