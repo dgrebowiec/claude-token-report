@@ -18,6 +18,7 @@ from .settings import settings_path
 
 NEWS_ID = "dashboard-1.4.0"  # change it to announce something new
 COMMAND = "claude-token-report dashboard"
+SHORT_COMMAND = "claude-token-dashboard"  # the same, as its own command
 TEXT_DAYS = 7
 HTML_DAYS = 1
 _WINDOW = {"text": TEXT_DAYS, "html": HTML_DAYS}
@@ -70,13 +71,17 @@ def text_line() -> str:
              f"New: interactive dashboard in your browser → {COMMAND}")
 
 
+def extra_lines() -> list:
+    """Lines under the headline: the shorter command (more announcements can be added here)."""
+    return [L(f"  krócej: {SHORT_COMMAND}", f"  shorter: {SHORT_COMMAND}")]
+
+
 def text_box(color: bool = False) -> str:
     """The terminal notice in a frame, so it stands out above the report; yellow when colours are on."""
-    line = text_line()
     hint = L("(widoczne przez tydzień; --no-news wyłącza)", "(shown for a week; --no-news turns it off)")
-    width = max(len(line), len(hint)) + 2
-    rows = [f"╭{'─' * width}╮", f"│ {line.ljust(width - 2)} │", f"│ {hint.ljust(width - 2)} │",
-            f"╰{'─' * width}╯"]
+    lines = [text_line(), *extra_lines(), hint]
+    width = max(len(l) for l in lines) + 2
+    rows = [f"╭{'─' * width}╮", *(f"│ {l.ljust(width - 2)} │" for l in lines), f"╰{'─' * width}╯"]
     if color:
         rows = [f"\033[1;33m{r}\033[0m" for r in rows]
     return "\n".join(rows)
@@ -84,4 +89,4 @@ def text_box(color: bool = False) -> str:
 
 def html_banner() -> str:
     return (f"<p class=news>{L('Nowe: interaktywny dashboard w przeglądarce →', 'New: interactive dashboard in your browser →')} "
-            f"<code>{COMMAND}</code></p>")
+            f"<code>{COMMAND}</code> {L('(krócej:', '(shorter:')} <code>{SHORT_COMMAND}</code>)</p>")
