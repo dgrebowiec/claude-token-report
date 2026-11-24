@@ -29,7 +29,7 @@ All notable changes to this project are documented here. The format follows
   (a `--private` request is never served by a server without `--private`).
 - `--session ID|current` opens a session directly (`current` = newest session of this directory's project).
 - Pricing for Fable 5.2 and Mythos 5.2; Sonnet 5.5 as a reference model.
-- `--no-news` and a one-time what's-new notice at the top of the reports.
+- `--no-news` and a what's-new notice at the top of the reports (a week in the terminal, a day in HTML).
 
 ### Changed
 - The overview timeline (and the sparkline) shows every day or week of the chosen period, with zeros

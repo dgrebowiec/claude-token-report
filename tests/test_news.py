@@ -1,8 +1,9 @@
-"""The one-time what's-new notice: when it shows, when it is marked as seen."""
+"""The what's-new notice: when it shows, for how long, when it is marked as seen."""
 import contextlib
 import io
 import os
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -44,12 +45,32 @@ class NewsTest(unittest.TestCase):
         with open(path, encoding="utf-8") as f:
             return f.read()
 
-    def test_text_on_tty_shows_at_top_once(self):
+    def test_text_on_tty_shows_at_top_for_a_week(self):
         first = self.run_cli(tty=True)
         self.assertTrue(first.startswith("New: interactive dashboard"))
         self.assertIn("claude-token-report dashboard", first.splitlines()[0])
         self.assertTrue(os.path.isfile(self.marker))
-        self.assertNotIn("New: interactive dashboard", self.run_cli(tty=True))
+        self.assertIn("New: interactive dashboard", self.run_cli(tty=True))  # still within the week
+        now = time.time()
+        self.assertTrue(news.is_due("text", now + 6 * 86400))
+        self.assertFalse(news.is_due("text", now + 8 * 86400))
+
+    def test_first_time_is_kept(self):
+        news.mark_seen("text", 1000.0)
+        news.mark_seen("text", 5000.0)
+        self.assertTrue(news.is_due("text", 1000.0 + 6 * 86400))
+        self.assertFalse(news.is_due("text", 1000.0 + 7 * 86400))
+
+    def test_old_marker_without_times_is_due(self):
+        with open(self.marker, "w", encoding="utf-8") as f:
+            f.write('{"announced": "%s", "version": "1.4.0"}' % news.NEWS_ID)
+        self.assertTrue(news.is_due("text"))
+        self.assertTrue(news.is_due("html"))
+
+    def test_other_news_id_restarts(self):
+        with open(self.marker, "w", encoding="utf-8") as f:
+            f.write('{"announced": "old", "text": 1, "html": 1}')
+        self.assertTrue(news.is_due("text"))
 
     def test_polish(self):
         i18n.set_lang("pl")
@@ -65,24 +86,29 @@ class NewsTest(unittest.TestCase):
         self.assertNotIn("<p class=news>", self.html("--no-news"))
         self.assertFalse(os.path.exists(self.marker))
 
-    def test_html_banner_once_without_tty(self):
+    def test_html_banner_for_a_day(self):
         first = self.html()
         self.assertIn("<p class=news>", first)
         self.assertLess(first.index("<p class=news>"), first.index("<h1>"))
         self.assertIn("<code>claude-token-report dashboard</code>", first)
-        self.assertNotIn("<p class=news>", self.html())
+        self.assertIn("<p class=news>", self.html())  # same day
+        now = time.time()
+        self.assertTrue(news.is_due("html", now + 20 * 3600))
+        self.assertFalse(news.is_due("html", now + 25 * 3600))
 
-    def test_text_after_html_seen_is_quiet(self):
-        self.html()
-        self.assertNotIn("New: interactive", self.run_cli(tty=True))
+    def test_text_and_html_are_counted_separately(self):
+        news.mark_seen("html", 1000.0)
+        self.assertFalse(news.is_due("html", 1000.0 + 2 * 86400))
+        self.assertTrue(news.is_due("text", 1000.0 + 2 * 86400))
+        self.assertIn("New: interactive", self.run_cli(tty=True))
 
     def test_marker_write_failure_does_not_crash(self):
         blocker = os.path.join(self.tmp.name, "file")
         open(blocker, "w", encoding="utf-8").close()
         with mock.patch.dict(os.environ, {"CLAUDE_TOKEN_REPORT_NEWS": os.path.join(blocker, "x.json")}):
             self.assertIn("<p class=news>", self.html())
-            news.mark_seen()  # no exception
-            self.assertTrue(news.is_due())
+            news.mark_seen("html")  # no exception
+            self.assertTrue(news.is_due("html"))
 
     def test_marker_stores_version(self):
         news.mark_seen()

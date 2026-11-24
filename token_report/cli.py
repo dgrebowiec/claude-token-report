@@ -387,19 +387,19 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     daily = _daily_rows(window, calls, current) if args.daily else None
 
     if args.html:
-        show_news = not args.no_news and news.is_due()
+        show_news = not args.no_news and news.is_due("html")
         _write_file(args.html, html_report(stats, ctx, prev_stats, daily, news=show_news),
                     stats.n_calls, stats.weighted)
         if show_news:
-            news.mark_seen()
+            news.mark_seen("html")
     if args.md:
         _write_file(args.md, md_report(stats, ctx, prev_stats, daily),
                     stats.n_calls, stats.weighted)
     if args.html or args.md:
         return
-    if not args.no_news and sys.stdout.isatty() and news.is_due():
+    if not args.no_news and sys.stdout.isatty() and news.is_due("text"):
         print(news.text_line() + "\n")
-        news.mark_seen()
+        news.mark_seen("text")
     if prev_stats is not None:
         print(text_diff(stats, prev_stats, ctx, color=color))
         print()

@@ -1,14 +1,16 @@
-"""A one-time "what's new" notice at the top of the reports.
+"""A "what's new" notice at the top of the reports, shown for a while after its first appearance.
 
-The version that announced it is stored in a tiny JSON file next to the saved settings
+The terminal report keeps it for a week (TEXT_DAYS), the HTML report for a day (HTML_DAYS), each
+counted from the first time that kind of report showed it. When it was first shown is stored in a tiny JSON file next to the saved settings
 (``~/.claude/claude-token-report-news.json``; the settings override CLAUDE_TOKEN_REPORT_CONFIG
 moves it too, CLAUDE_TOKEN_REPORT_NEWS sets it directly). A later announcement only has to change
-NEWS_ID: it shows once, again. Reading and writing never fail the report.
+NEWS_ID: its clock starts again. Reading and writing never fail the report.
 """
 from __future__ import annotations
 
 import json
 import os
+import time
 from pathlib import Path
 
 from .i18n import L
@@ -16,6 +18,9 @@ from .settings import settings_path
 
 NEWS_ID = "dashboard-1.4.0"  # change it to announce something new
 COMMAND = "claude-token-report dashboard"
+TEXT_DAYS = 7
+HTML_DAYS = 1
+_WINDOW = {"text": TEXT_DAYS, "html": HTML_DAYS}
 
 
 def state_path() -> Path:
@@ -25,21 +30,37 @@ def state_path() -> Path:
     return settings_path().parent / "claude-token-report-news.json"
 
 
-def is_due() -> bool:
+def _load() -> dict:
     try:
         data = json.loads(state_path().read_text(encoding="utf-8"))
-        return data.get("announced") != NEWS_ID
-    except (OSError, ValueError, AttributeError):
+        if isinstance(data, dict) and data.get("announced") == NEWS_ID:
+            return data
+    except (OSError, ValueError):
+        pass
+    return {}
+
+
+def is_due(kind: str = "text", now: float = None) -> bool:
+    """True until the notice has been on screen in this kind of report ("text"/"html") for its window."""
+    first = _load().get(kind)
+    if not isinstance(first, (int, float)):
         return True
+    now = time.time() if now is None else now
+    return now - first < _WINDOW[kind] * 86400
 
 
-def mark_seen() -> None:
+def mark_seen(kind: str = "text", now: float = None) -> None:
+    """Remember the first time this kind of report showed the notice; later calls keep that time."""
     from . import __version__
+    data = _load()
+    if isinstance(data.get(kind), (int, float)):
+        return
+    data.update({"announced": NEWS_ID, "version": __version__,
+                 kind: time.time() if now is None else now})
     try:
         path = state_path()
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"announced": NEWS_ID, "version": __version__}) + "\n",
-                        encoding="utf-8")
+        path.write_text(json.dumps(data) + "\n", encoding="utf-8")
     except (OSError, ValueError):
         pass  # a read-only home must not break the report
 

@@ -261,9 +261,11 @@ Przykład — konfiguracja `{"level":"compact","elements":["activities","session
 ## Wiadomość o nowościach (`--no-news`)
 
 `token_report/news.py`: jednowierszowa wiadomość na górze raportu tekstowego (tylko na terminalu) i
-baner w HTML. Pokazuje się raz: po wyświetleniu zapisuje `{"announced": NEWS_ID, "version": ...}` w
+baner w HTML. Pokazuje się przez pewien czas od pierwszego wyświetlenia: w terminalu 7 dni (`TEXT_DAYS`),
+w HTML 1 dzień (`HTML_DAYS`), każdy rodzaj raportu liczony osobno. Przy pierwszym wyświetleniu zapisuje
+`{"announced": NEWS_ID, "version": ..., "text"|"html": <czas unix>}` w
 `~/.claude/claude-token-report-news.json` (obok konfiguracji; `CLAUDE_TOKEN_REPORT_NEWS` ustawia ścieżkę,
-`CLAUDE_TOKEN_REPORT_CONFIG` przenosi też ten plik). Nowe ogłoszenie = nowy `NEWS_ID`. Nie pokazuje się
+`CLAUDE_TOKEN_REPORT_CONFIG` przenosi też ten plik). Nowe ogłoszenie = nowy `NEWS_ID` (zegar startuje od nowa; zapis w starym formacie bez czasów też). Nie pokazuje się
 i nie zapisuje przy `--no-news`, `--dry-run`, `--md`, przekierowanym tekście ani w `dashboard`. Błąd zapisu
 jest ignorowany. Testy: `tests/test_news.py`.
 

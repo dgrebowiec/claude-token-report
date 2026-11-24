@@ -19,9 +19,10 @@ browser, with filters, charts over time and a habit card. It is opt-in, runs onl
 (localhost) and nothing starts or installs automatically. See [Dashboard](#dashboard) and
 [CHANGELOG.md](CHANGELOG.md).
 
-A one-line notice about it appears once at the top of a report (a terminal report only when it is
-shown on a terminal; the HTML report always, until the first HTML report is written) and is then
-remembered in `~/.claude/claude-token-report-news.json`. It is never shown with `--dry-run`, `--no-news`,
+A one-line notice about it appears at the top of the reports for a while: in the terminal report
+(only when it is shown on a terminal) for a week after it first appeared there, in the HTML report for
+a day after the first HTML report showed it. The first-shown times are kept in
+`~/.claude/claude-token-report-news.json`. It is never shown with `--dry-run`, `--no-news`,
 a redirected text report or the `dashboard` command. `--no-news` switches it off.
 
 ## Example
