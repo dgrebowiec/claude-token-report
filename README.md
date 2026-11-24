@@ -278,7 +278,7 @@ The bar after `│` shows the row's share of the total (in the period table: of 
 
 **HTML** (`--html report.html`), the top of the page; every number has a `?` with an explanation:
 
-![HTML report](docs/report-html.png)
+![HTML report](docs/screenshots/report-html.png)
 
 ## Install
 
@@ -566,7 +566,20 @@ An interactive dashboard in the browser: a local server recalculates the data on
 as the command does (Ctrl+C stops it). It shows the same numbers as the report, with filters, charts over
 time and a habit card that tells you what to change to use fewer tokens.
 
-![Dashboard](docs/dashboard.png)
+![Dashboard](docs/screenshots/dashboard-overview.png)
+
+<table>
+<tr>
+<td><img src="docs/screenshots/dashboard-habits.png" alt="Habits"><br><sub>Habits: what to change, ranked by cost</sub></td>
+<td><img src="docs/screenshots/dashboard-sessions.png" alt="Sessions"><br><sub>Sessions: every conversation, heaviest first</sub></td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/dashboard-session.png" alt="Session detail"><br><sub>One session: context, compactions, cache rewrites</sub></td>
+<td><img src="docs/screenshots/dashboard-trend.png" alt="Trend"><br><sub>Trend: habit score week by week</sub></td>
+</tr>
+</table>
+
+<sub>Screenshots use synthetic demo data.</sub>
 
 ```bash
 claude-token-report dashboard                 # starts the server and opens the browser
