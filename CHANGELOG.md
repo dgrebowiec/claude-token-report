@@ -15,10 +15,17 @@ All notable changes to this project are documented here. The format follows
 - The dashboard opens on the last 7 days; Trend covers the whole history until you pick a period.
 - Trend by week and recent-vs-earlier comparison, with your own before/after split date.
 - Efficiency view: work done for the tokens spent.
+- `claude-token-dashboard` command (same options as `claude-token-report dashboard`, also
+  `python3 -m token_report.dashboard`).
+- Starting the dashboard on a port where it already runs opens the running one instead of failing
+  (a `--private` request is never served by a server without `--private`).
+- `--session ID|current` opens a session directly (`current` = newest session of this directory's project).
 - Pricing for Fable 5.2 and Mythos 5.2; Sonnet 5.5 as a reference model.
 - `--no-news` and a one-time what's-new notice at the top of the reports.
 
 ### Changed
+- The overview timeline (and the sparkline) shows every day or week of the chosen period, with zeros
+  for days without calls.
 - One local-day rule for the text report and the dashboard; partial weeks are marked and left out
   of trend comparisons.
 

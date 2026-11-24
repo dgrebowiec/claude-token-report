@@ -86,6 +86,32 @@ class ApiTest(_ServerCase):
         self.assertEqual(set(meta["help"]), set(HELP))  # texts of the "?" marks, from tooltips.py
         self.assertTrue(all(isinstance(v, str) and v for v in meta["help"].values()))
 
+    def test_timeline_has_every_day_of_the_range(self):
+        data = self.get_json("/api/overview?from=2026-08-30&to=2026-09-04")
+        per = data["timeline"]["periods"]
+        self.assertEqual([p["key"] for p in per], ["2026-08-30", "2026-08-31", "2026-09-01",
+                                                    "2026-09-02", "2026-09-03", "2026-09-04"])
+        self.assertEqual([p["calls"] for p in per][:2] + [p["calls"] for p in per][4:], [0, 0, 0, 0])
+        self.assertEqual(per[0]["weighted"], 0)
+        self.assertGreater(per[2]["weighted"], 0)
+        cache = self.get_json("/api/cache?from=2026-08-30&to=2026-09-04")
+        self.assertEqual(len(cache["series"]["keys"]), 6)
+
+    def test_timeline_by_week_has_every_week(self):
+        data = self.get_json("/api/overview?from=2026-07-01&to=2026-09-30")
+        tl = data["timeline"]
+        self.assertEqual(tl["kind"], "week")
+        keys = [p["key"] for p in tl["periods"]]
+        self.assertEqual(keys[0], "2026-06-29")
+        self.assertEqual(keys[-1], "2026-09-28")
+        self.assertEqual(len(keys), 14)
+        self.assertEqual(sum(1 for p in tl["periods"] if p["calls"]), 1)
+
+    def test_open_timeline_covers_first_to_last_day_with_data(self):
+        data = self.get_json("/api/overview")
+        self.assertEqual([p["key"] for p in data["timeline"]["periods"]],
+                         ["2026-09-01", "2026-09-02"])
+
     def test_overview_matches_aggregate(self):
         calls, sessions = load(self.root, None, None)
         stats = aggregate(calls, sessions, Namer(False))

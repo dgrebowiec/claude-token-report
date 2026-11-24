@@ -26,8 +26,8 @@ from ..pricing import TOKEN_TYPES, model_weight, type_name, unknown_models
 from ..report_text import cause_name
 from ..session_detail import SessionDetail, effort_name, session_detail, ultracode_text
 from ..stats import (CAUSES, CTX_BUCKETS, FEW_CALLS, GAP_BUCKETS, LONG_CONTEXT, Bucket, Period, Stats,
-                     _in_span, _ttl_kind, aggregate, cache_hit, cache_write_share, ctx_growth, iter_rebuilds, rebuild_cause,
-                     timeline_kind)
+                     _in_span, _ttl_kind, aggregate, cache_hit, cache_write_share, ctx_growth, day_range, filled_periods, iter_rebuilds,
+                     rebuild_cause, MAX_TIMELINE_DAYS)
 from ..tooltips import HELP
 from ..tools_usage import (ToolRow, TopResult, describe_input, iter_tool_weights, tool_key,
                            tool_totals, tool_usage, top_results)
@@ -567,11 +567,18 @@ def week_coverage(stats: Stats, periods: Sequence[Period]) -> List[Dict[str, Any
             for p in periods]
 
 
+def dashboard_kind(stats: Stats) -> str:
+    """day or week, by the length of the whole period (not the days that have data)"""
+    rng = day_range(stats)
+    return "week" if rng and (rng[1] - rng[0]).days + 1 > MAX_TIMELINE_DAYS else "day"
+
+
 def timeline_json(stats: Stats) -> Dict[str, Any]:
-    kind = timeline_kind(stats)
+    kind = dashboard_kind(stats)
     periods = []
-    cover = week_coverage(stats, [p for _, p in stats.periods(kind)]) if kind == "week" else None
-    for i, (label, p) in enumerate(stats.periods(kind)):
+    shown = filled_periods(stats, kind)
+    cover = week_coverage(stats, [p for _, p in shown]) if kind == "week" else None
+    for i, (label, p) in enumerate(shown):
         periods.append({"key": p.date.isoformat() if p.date else label, "label": label,
                         **({"days": cover[i]["days"], "partial": cover[i]["partial"]} if cover else {}),
                         "weighted": _r(p.weighted), "raw": p.raw, "calls": p.calls,
@@ -585,11 +592,11 @@ TOP_SERIES = 5  # tools / models / projects drawn one by one in a series, the re
 
 
 class Axis:
-    """the days or weeks of the overview timeline (timeline_kind), shared by every view's series"""
+    """the days or weeks of the overview timeline (dashboard_kind), shared by every view's series"""
 
     def __init__(self, stats: Stats) -> None:
-        self.kind = timeline_kind(stats)
-        periods = stats.periods(self.kind)
+        self.kind = dashboard_kind(stats)
+        periods = filled_periods(stats, self.kind)
         self.labels = [label for label, _ in periods]
         self.periods = [p for _, p in periods]
         self.dates = [p.date for p in self.periods]

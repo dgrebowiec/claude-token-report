@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import errno
+import http.client
 import json
 import os
 import sys
@@ -18,7 +19,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 from .. import __version__, i18n
 from ..i18n import L
-from ..transcripts import default_root
+from ..transcripts import current_session, default_root, find_session
 from .api import ENDPOINTS, DataStore, FilterError
 
 HOST = "127.0.0.1"
@@ -35,10 +36,37 @@ ASSET_TYPES = {
 }
 
 
+APP = "claude-token-report"  # what /api/ping answers, so another copy of the dashboard is recognised
+
+
 def _prog_name() -> str:
-    name = os.path.basename(sys.argv[0])
-    base = "python3 -m token_report" if name == "__main__.py" else name or "claude-token-report"
-    return base + " dashboard"
+    path = sys.argv[0]
+    name = os.path.basename(path)
+    if name == "claude-token-dashboard":
+        return name
+    if name == "__main__.py":
+        if os.path.basename(os.path.dirname(path)) == "dashboard":
+            return "python3 -m token_report.dashboard"
+        return "python3 -m token_report dashboard"
+    return (name or "claude-token-report") + " dashboard"
+
+
+def probe(port: int, timeout: float = 1.0) -> Optional[dict]:
+    """the /api/ping answer of a dashboard of this app listening on `port`, None for anything else"""
+    conn = http.client.HTTPConnection(HOST, port, timeout=timeout)
+    try:
+        conn.request("GET", "/api/ping")
+        resp = conn.getresponse()
+        data = json.loads(resp.read(4096).decode("utf-8"))
+    except (OSError, ValueError, http.client.HTTPException):
+        return None
+    finally:
+        conn.close()
+    return data if resp.status == 200 and isinstance(data, dict) and data.get("app") == APP else None
+
+
+def session_url(base: str, session_id: Optional[str]) -> str:
+    return base + (f"#/session/{session_id}" if session_id else "")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -64,6 +92,11 @@ def build_parser() -> argparse.ArgumentParser:
                            "transcripts dir (default ~/.claude/projects)"))
     ap.add_argument("--private", action="store_true",
                     help=L("ukryj nazwy projektów i treść próśb", "hide project names and prompt text"))
+    ap.add_argument("--session", metavar="ID|current",
+                    help=L("otwórz od razu tę sesję: id (albo jego początek) albo „current” — najnowsza "
+                           "sesja projektu bieżącego katalogu",
+                           "open this session right away: an id (or its start) or \"current\", the "
+                           "newest session of the current directory's project"))
     ap.add_argument("-l", "--lang", choices=i18n.SUPPORTED, default="en",
                     help=L("język: en (domyślnie) albo pl", "language: en (default) or pl"))
     return ap
@@ -154,7 +187,9 @@ class Handler(BaseHTTPRequestHandler):
         elif path.startswith("/assets/"):
             self._asset(path[len("/assets/"):])
         elif path == "/api/ping":
-            self._json({"ok": True, "version": __version__})
+            srv = self.server
+            self._json({"app": APP, "ok": True, "version": __version__,
+                        "private": srv.private, "days": srv.days})  # type: ignore[attr-defined]
         elif path.startswith("/api/") and path[len("/api/"):] in ("meta", "sessions", "trends", "work") + ENDPOINTS:
             self._api(path[len("/api/"):], parts.query)
         elif path.startswith("/api/session/") and len(path) > len("/api/session/"):
@@ -203,8 +238,35 @@ class DashboardServer(ThreadingHTTPServer):
         return f"http://{HOST}:{self.server_address[1]}/"
 
 
+def _reuse(args: argparse.Namespace, session_id: Optional[str]) -> bool:
+    """True when our dashboard already runs on args.port: it is opened (not started again).
+    A running instance without --private is not reused for a --private request: it would show names."""
+    info = probe(args.port)
+    if info is None:
+        return False
+    if args.private and not info.get("private"):
+        sys.exit(L(f"na porcie {args.port} działa dashboard bez --private — zatrzymaj go albo wybierz inny "
+                   f"--port (tryb prywatny nie może współdzielić takiego serwera)",
+                   f"a dashboard without --private is already running on port {args.port} — stop it or "
+                   f"pick another --port (private mode must not reuse such a server)"))
+    url = session_url(f"http://localhost:{args.port}/", session_id)
+    print(L(f"Dashboard już działa pod {url} — otwieram",
+            f"Dashboard already running at {url} — opening it"), flush=True)
+    if args.days is not None and args.days != info.get("days"):
+        print(L("(ustawienia --days działającego serwera zostają bez zmian)",
+                "(the running server keeps its own --days setting)"), flush=True)
+    if not args.no_browser:
+        webbrowser.open(url)
+    return True
+
+
+def run() -> None:
+    """entry point of the `claude-token-dashboard` command"""
+    main()
+
+
 def main(argv: Optional[Sequence[str]] = None) -> None:
-    argv = sys.argv[2:] if argv is None else list(argv)
+    argv = sys.argv[1:] if argv is None else list(argv)
     i18n.set_lang(i18n.detect_lang(argv))
     ap = build_parser()
     args = ap.parse_args(argv)
@@ -214,16 +276,29 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
     if not os.path.isdir(root):
         sys.exit(L(f"brak katalogu {root} — czy Claude Code był tu używany? (--dir)",
                    f"no directory {root} — has Claude Code been used here? (--dir)"))
+    session_id = None
+    if args.session:
+        session_id = (current_session(root, os.getcwd()) if args.session == "current"
+                      else (lambda f: f[0][1] if f else None)(find_session(root, args.session)))
+        if session_id is None:
+            what = (L("bieżącego katalogu", "the current directory") if args.session == "current"
+                    else f"'{args.session}'")
+            print(L(f"nie znaleziono sesji dla {what} — otwieram przegląd",
+                    f"no session found for {what} — opening the overview"), flush=True)
+    if args.port and _reuse(args, session_id):
+        return
     print(L("wczytuję transkrypty…", "loading transcripts…"), flush=True)
     try:
         server = DashboardServer(args.port, root=root, days=args.days,
                                  private=args.private, lang=args.lang)
     except OSError as e:
         if e.errno == errno.EADDRINUSE:
-            sys.exit(L(f"port {args.port} jest zajęty — wybierz inny (--port) albo pomiń --port",
-                       f"port {args.port} is in use — pick another (--port) or leave --port out"))
+            sys.exit(L(f"port {args.port} jest zajęty przez inny program (to nie ten dashboard) — "
+                       f"wybierz inny (--port) albo pomiń --port",
+                       f"port {args.port} is used by another program (not this dashboard) — "
+                       f"pick another (--port) or leave --port out"))
         sys.exit(L(f"nie udało się uruchomić serwera: {e}", f"could not start the server: {e}"))
-    url = server.url
+    url = session_url(server.url, session_id)
     print(L(f"dashboard: {url}  (Ctrl+C kończy)", f"dashboard: {url}  (Ctrl+C stops)"), flush=True)
     if not args.no_browser:
         webbrowser.open(url)

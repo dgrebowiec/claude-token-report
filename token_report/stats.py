@@ -191,6 +191,7 @@ class Stats:
     overhead_tokens: float = 0.0  # median context of a conversation's first call: the fixed part
     overhead_weighted: float = 0.0  # weight of re-reading that fixed part in every call
     ttl_sessions: Counter[str] = field(default_factory=collections.Counter)  # "5m" / "1h" / "mixed"
+    span: Tuple[Optional[datetime.date], Optional[datetime.date]] = (None, None)  # requested days
 
     @property
     def raw(self) -> int:
@@ -203,6 +204,39 @@ class Stats:
 
     def long_context_weighted(self) -> float:
         return sum(self.by_context[k].weighted for k in LONG_CTX_BUCKETS)
+
+
+def day_range(stats: Stats) -> Optional[Tuple[datetime.date, datetime.date]]:
+    """first and last calendar day of the period: the requested span, where open ends (and a
+    period without any filter) are the first / last day with data; None when there is no data"""
+    days = [p.date for p in stats.by_day.values() if p.date]
+    if not days:
+        return None
+    first, last = stats.span[0] or min(days), stats.span[1] or max(days)
+    return (first, last) if first <= last else (min(days), max(days))
+
+
+def filled_periods(stats: Stats, kind: str) -> List[Tuple[str, Period]]:
+    """like Stats.periods, but with every day (or week) of the period: an empty Period for the
+    ones without calls, so gaps show in a chart instead of vanishing"""
+    rng = day_range(stats)
+    if rng is None:
+        return []
+    first, last = rng
+    groups = stats.by_week if kind == "week" else stats.by_day
+    have = {p.date: (label, p) for label, p in groups.items()}
+    step = 7 if kind == "week" else 1
+    d = first - datetime.timedelta(days=first.weekday()) if kind == "week" else first
+    out: List[Tuple[str, Period]] = []
+    while d <= last:
+        if d in have:
+            out.append(have[d])
+        else:
+            loc = datetime.datetime.combine(d, datetime.time())
+            label = week_key(loc) if kind == "week" else f"{d:%Y-%m-%d} {weekday(d)}"
+            out.append((label, Period(date=d)))
+        d += datetime.timedelta(days=step)
+    return out
 
 
 def timeline_kind(stats: Stats) -> str:
@@ -255,7 +289,7 @@ def aggregate(calls: List[Call], sessions: Mapping[SessionKey, SessionMeta],
               span: Tuple[Optional[datetime.date], Optional[datetime.date]] = (None, None)) -> Stats:
     """`span`: local days (both ends included) that count as the period for the user's requests,
     when `sessions` hold prompts from a wider window than `calls` (the dashboard loads everything)"""
-    stats = Stats(n_calls=len(calls))
+    stats = Stats(n_calls=len(calls), span=span)
     by_file: DefaultDict[FileKey, List[Call]] = collections.defaultdict(list)
     for call in calls:
         _add_call(stats, call, sessions, namer)

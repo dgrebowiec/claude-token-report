@@ -11,7 +11,20 @@ dopóki polecenie jest uruchomione.
 claude-token-report dashboard            # otwiera przeglądarkę
 python3 -m token_report dashboard -l pl  # to samo z kodu źródłowego, po polsku
 claude-token-report dashboard --no-browser --port 8765   # tylko wypisuje adres
+claude-token-dashboard --port 8765 --session current     # skrót: te same opcje; też `python3 -m token_report.dashboard`
 ```
+
+**Ponowne użycie.** Przy `--port N` (≠ 0) serwer najpierw odpytuje `GET http://127.0.0.1:N/api/ping`
+(timeout 1 s). Odpowiedź `{"app": "claude-token-report", "ok", "version", "private", "days"}` oznacza nasz
+dashboard: polecenie wypisuje „Dashboard already running at http://localhost:N/ — opening it”, otwiera
+przeglądarkę (bez `--no-browser`) i kończy z kodem 0; ustawienia (`--days`) działającego serwera zostają
+(gdy `--days` się różni, wypisuje o tym linię). Żądanie z `--private` do serwera bez `--private` jest
+odrzucane (kod ≠ 0), bo nazwy projektów nie mogą wyciec. Port zajęty przez coś innego → błąd z podpowiedzią `--port`.
+
+**Sesja.** `--session current` = najnowsza główna sesja projektu bieżącego katalogu
+(`~/.claude/projects/<cwd z każdym znakiem poza A-Za-z0-9 zamienionym na ->/*.jsonl`, bez subagentów);
+`--session ID` przyjmuje id lub jego początek. Przeglądarka otwiera `http://…/#/session/<id>` (adres jest
+wypisywany) — przy nowym i przy działającym serwerze. Brak sesji → komunikat i otwarcie przeglądu.
 
 Po starcie polecenie wypisuje adres `http://127.0.0.1:<port>/` i (bez `--no-browser`) otwiera go przez
 moduł `webbrowser`. Ctrl+C zatrzymuje serwer z komunikatem „zatrzymano” / „stopped”, bez stack trace.
@@ -20,15 +33,23 @@ moduł `webbrowser`. Ctrl+C zatrzymuje serwer z komunikatem „zatrzymano” / �
 `claude-token-report -l pl dashboard`). Ma własny parser opcji; opcje raportu (`--days` w znaczeniu okna
 raportu, `--html`, `--only` itd.) go nie dotyczą.
 
+## Oś czasu (przegląd)
+
+`timeline_json` i `Axis` (`api.py`) biorą dni (lub tygodnie) z `stats.filled_periods`: **każdy** dzień
+zakresu filtra (od `from` do `to`; otwarty koniec albo „all” = pierwszy / ostatni dzień z danymi), dni bez
+wywołań mają zera — sparkline i wykresy nie gubią przerw. Rodzaj osi (dzień / tydzień) zależy od długości
+zakresu (> 31 dni → tygodnie, od poniedziałku). Raporty tekstowe i HTML nadal pokazują tylko dni z danymi.
+
 ## Opcje
 
 | opcja | znaczenie |
 |---|---|
-| `--port N` | port serwera; domyślnie `0`, czyli dowolny wolny port. Zajęty port → czytelny błąd i kod wyjścia ≠ 0 |
+| `--port N` | port serwera; domyślnie `0`, czyli dowolny wolny port. Port zajęty przez inny program → czytelny błąd i kod wyjścia ≠ 0; nasz dashboard na nim jest używany ponownie |
 | `--no-browser` | nie otwieraj przeglądarki, tylko wypisz adres |
 | `--days N` | wczytaj tylko ostatnie N dni kalendarzowych, licząc dziś (domyślnie cała historia); `N ≤ 0` → błąd |
 | `--dir KATALOG` | katalog transkryptów (domyślnie `~/.claude/projects`); brak katalogu → ten sam komunikat co w raporcie |
 | `--private` | ukryj nazwy projektów i treść próśb |
+| `--session ID\|current` | od razu otwórz sesję (patrz wyżej) |
 | `-l pl\|en` | język interfejsu (domyślnie `en`) |
 
 ## Bezpieczeństwo

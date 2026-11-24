@@ -13,6 +13,7 @@ from unittest import mock
 from token_report import __version__, i18n
 from token_report.cli import main
 from token_report.dashboard import server as dash
+from token_report.transcripts import current_session, project_slug
 
 
 class ServerTest(unittest.TestCase):
@@ -53,7 +54,8 @@ class ServerTest(unittest.TestCase):
     def test_ping(self):
         resp, body = self.get("/api/ping")
         self.assertEqual(resp.status, 200)
-        self.assertEqual(json.loads(body), {"ok": True, "version": __version__})
+        self.assertEqual(json.loads(body), {"app": "claude-token-report", "ok": True,
+                                            "version": __version__, "private": False, "days": None})
         self.assertEqual(resp.getheader("Cache-Control"), "no-store")
 
     def test_assets_outside_whitelist_are_404(self):
@@ -136,6 +138,123 @@ class MainTest(unittest.TestCase):
             main(["dashboard", "--dir", root])
         browser.assert_called_once()
         self.assertTrue(browser.call_args[0][0].startswith("http://127.0.0.1:"))
+
+
+class ReuseTest(unittest.TestCase):
+    def serve(self, **kw):
+        tmp = tempfile.TemporaryDirectory()
+        srv = dash.DashboardServer(0, root=tmp.name, **kw)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(tmp.cleanup)
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        return srv, srv.server_address[1]
+
+    def run_main(self, *argv):
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as root, \
+                mock.patch.object(dash.webbrowser, "open") as browser, \
+                mock.patch.object(dash.DashboardServer, "serve_forever") as serve, \
+                contextlib.redirect_stdout(out):
+            main(["dashboard", "--dir", root, *argv])
+        return out.getvalue(), browser, serve
+
+    def test_probe_recognises_our_dashboard_only(self):
+        _, port = self.serve()
+        self.assertEqual(dash.probe(port)["app"], "claude-token-report")
+        with socket.socket() as foreign:  # accepts the connection, never answers
+            foreign.bind(("127.0.0.1", 0))
+            foreign.listen(1)
+            self.assertIsNone(dash.probe(foreign.getsockname()[1], timeout=0.2))
+        with socket.socket() as free:
+            free.bind(("127.0.0.1", 0))
+            closed = free.getsockname()[1]
+        self.assertIsNone(dash.probe(closed))
+
+    def test_running_dashboard_is_reused_and_opened(self):
+        _, port = self.serve()
+        out, browser, serve = self.run_main("--port", str(port))
+        self.assertIn(f"Dashboard already running at http://localhost:{port}/ — opening it", out)
+        browser.assert_called_once_with(f"http://localhost:{port}/")
+        serve.assert_not_called()
+
+    def test_reuse_with_no_browser_and_session(self):
+        _, port = self.serve()
+        out, browser, _ = self.run_main("--port", str(port), "--no-browser", "--session", "nope")
+        browser.assert_not_called()
+        self.assertIn("no session found", out)
+
+    def test_private_request_does_not_reuse_a_public_server(self):
+        _, port = self.serve()
+        with self.assertRaises(SystemExit) as cm:
+            self.run_main("--port", str(port), "--private")
+        self.assertIn("--private", str(cm.exception.code))
+
+    def test_private_server_is_reused_by_any_request(self):
+        _, port = self.serve(private=True)
+        out, _, serve = self.run_main("--port", str(port), "--private", "--no-browser")
+        self.assertIn("already running", out)
+        serve.assert_not_called()
+
+    def test_foreign_port_keeps_the_error_and_suggests_port(self):
+        with tempfile.TemporaryDirectory() as root, socket.socket() as busy:
+            busy.bind(("127.0.0.1", 0))
+            busy.listen(1)
+            port = busy.getsockname()[1]
+            with self.assertRaises(SystemExit) as cm:
+                main(["dashboard", "--dir", root, "--no-browser", "--port", str(port)])
+        self.assertIn("another program", str(cm.exception.code))
+        self.assertIn("--port", str(cm.exception.code))
+
+
+class SessionOptionTest(unittest.TestCase):
+    def make(self, root, slug, sid, mtime):
+        d = os.path.join(root, slug)
+        os.makedirs(d, exist_ok=True)
+        path = os.path.join(d, sid + ".jsonl")
+        with open(path, "w") as f:
+            f.write("{}\n")
+        os.utime(path, (mtime, mtime))
+        return d
+
+    def test_current_is_newest_main_transcript_of_the_cwd_project(self):
+        with tempfile.TemporaryDirectory() as root:
+            d = self.make(root, "-tmp-my-app", "old", 100)
+            self.make(root, "-tmp-my-app", "new", 200)
+            self.make(root, "-tmp-other", "newest", 300)
+            sub = os.path.join(d, "old", "subagents")
+            os.makedirs(sub)
+            with open(os.path.join(sub, "agent-x.jsonl"), "w") as f:
+                f.write("{}\n")
+            os.utime(os.path.join(sub, "agent-x.jsonl"), (400, 400))
+            self.assertEqual(current_session(root, "/tmp/my.app"), "new")
+            self.assertEqual(current_session(root, "/tmp/nothing"), None)
+
+    def test_slug_rule(self):
+        self.assertEqual(project_slug("/home/me/my.app_2"), "-home-me-my-app-2")
+
+    def test_session_url_and_browser(self):
+        with tempfile.TemporaryDirectory() as root:
+            self.make(root, project_slug(os.getcwd()), "abc-123", 100)
+            out = io.StringIO()
+            with mock.patch.object(dash.webbrowser, "open") as browser, \
+                    mock.patch.object(dash.DashboardServer, "serve_forever",
+                                      side_effect=KeyboardInterrupt), \
+                    contextlib.redirect_stdout(out):
+                main(["dashboard", "--dir", root, "--session", "current"])
+            self.assertTrue(browser.call_args[0][0].endswith("/#/session/abc-123"))
+            self.assertIn("#/session/abc-123", out.getvalue())
+
+    def test_no_session_opens_overview(self):
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as root, \
+                mock.patch.object(dash.webbrowser, "open") as browser, \
+                mock.patch.object(dash.DashboardServer, "serve_forever",
+                                  side_effect=KeyboardInterrupt), \
+                contextlib.redirect_stdout(out):
+            main(["dashboard", "--dir", root, "--session", "current"])
+        self.assertIn("no session found", out.getvalue())
+        self.assertTrue(browser.call_args[0][0].endswith("/"))
 
 
 if __name__ == "__main__":

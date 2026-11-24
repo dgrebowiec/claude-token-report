@@ -151,6 +151,19 @@ def find_session(root: str, ident: Optional[str]) -> Optional[Tuple[SessionKey, 
     return (main.proj_dir, main.session_id), files
 
 
+def project_slug(cwd: str) -> str:
+    """the folder name Claude Code gives a working directory under <root>: every character
+    other than a letter or digit becomes '-' (/home/me/my.app -> -home-me-my-app)"""
+    return re.sub(r"[^A-Za-z0-9]", "-", os.path.abspath(cwd))
+
+
+def current_session(root: str, cwd: str) -> Optional[str]:
+    """id of the newest main conversation of the project at `cwd` (subagent files excluded)"""
+    slug = project_slug(cwd)
+    found = [(m, tf) for m, tf in _main_transcripts(root) if tf.proj_dir == slug]
+    return max(found, key=lambda x: x[0])[1].session_id if found else None
+
+
 def recent_sessions(root: str, n: int) -> List[Tuple[float, TranscriptFile]]:
     """the n most recently used main transcripts, newest first"""
     return sorted(_main_transcripts(root), reverse=True)[:n]

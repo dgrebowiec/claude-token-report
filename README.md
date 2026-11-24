@@ -569,17 +569,24 @@ time and a habit card that tells you what to change to use fewer tokens.
 claude-token-report dashboard                 # starts the server and opens the browser
 python3 -m token_report dashboard -l pl       # from a clone, in Polish
 claude-token-report dashboard --no-browser --port 8765 --days 30 --private
+claude-token-dashboard --port 8765 --session current   # shortcut command, same options
 ```
 
-`dashboard` must be the **first** argument. Options:
+`claude-token-dashboard` is the same as `claude-token-report dashboard` (also `python3 -m token_report.dashboard`).
+With a fixed `--port`, a second start does not fail when the dashboard already runs there: it prints
+"Dashboard already running at ..." and just opens the browser (the running server keeps its own `--days`;
+`--private` is never served by a server started without it, so that is an error). `--session current` opens the
+newest session of the current directory's project right away (`--session ID` opens that one); it works with a
+new and with a running server. With `claude-token-report`, `dashboard` must be the **first** argument. Options:
 
 | option | meaning |
 |---|---|
-| `--port N` | server port (default `0`: any free port; a busy port is an error) |
+| `--port N` | server port (default `0`: any free port; a port used by another program is an error; our own dashboard there is reused) |
 | `--no-browser` | don't open the browser, only print the address |
 | `--days N` | load only the last N days (default: the whole history) |
 | `--dir DIR` | transcripts dir (default `~/.claude/projects`) |
 | `--private` | hide project names and prompt text |
+| `--session ID\|current` | open this session (or the newest of the current directory's project) |
 | `-l en\|pl` | interface language (default `en`) |
 
 The filters at the top (7 days, 30 days, all, a custom range, project, model) apply to every view, and

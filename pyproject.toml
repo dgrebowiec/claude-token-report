@@ -22,6 +22,7 @@ Homepage = "https://github.com/dgrebowiec/claude-token-report"
 
 [project.scripts]
 claude-token-report = "token_report.cli:run"
+claude-token-dashboard = "token_report.dashboard.server:run"
 
 [tool.setuptools]
 packages = ["token_report", "token_report.dashboard"]
