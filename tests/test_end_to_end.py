@@ -47,7 +47,7 @@ def _user(minutes, content, **extra):
 
 def _write_jsonl(path, records):
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         for r in records:
             f.write(json.dumps(r) + "\n")
 
@@ -90,7 +90,7 @@ def make_transcripts(root):
                    tools=[("Bash", {"command": "cat src/login.py"})]),
     ])
     _write_jsonl(os.path.join(run_dir, "journal.jsonl"), [{"type": "launched"}])
-    with open(os.path.join(run_dir, "agent-f00dcafe01.meta.json"), "w") as f:
+    with open(os.path.join(run_dir, "agent-f00dcafe01.meta.json"), "w", encoding="utf-8") as f:
         json.dump({"agentType": "workflow-subagent", "description": "review:login"}, f)
 
 

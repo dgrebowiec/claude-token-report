@@ -78,7 +78,7 @@ class NewsTest(unittest.TestCase):
 
     def test_marker_write_failure_does_not_crash(self):
         blocker = os.path.join(self.tmp.name, "file")
-        open(blocker, "w").close()
+        open(blocker, "w", encoding="utf-8").close()
         with mock.patch.dict(os.environ, {"CLAUDE_TOKEN_REPORT_NEWS": os.path.join(blocker, "x.json")}):
             self.assertIn("<p class=news>", self.html())
             news.mark_seen()  # no exception

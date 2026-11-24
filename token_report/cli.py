@@ -410,6 +410,8 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
 
 
 def run() -> None:
+    if os.name == "nt":
+        os.system("")  # switches the Windows console to ANSI escape handling (colours, links)
     # e.g. a Windows console or a redirected stdout that can't encode ▲ ▼ … — don't crash
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")

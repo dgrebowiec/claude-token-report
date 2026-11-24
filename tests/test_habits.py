@@ -376,10 +376,10 @@ class AreaTest(_Case):
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "CLAUDE.md")
             self.assertFalse(concise_rule_found([path]))
-            with open(path, "w") as f:
+            with open(path, "w", encoding="utf-8") as f:
                 f.write("- Concise replies: no preamble\n")
             self.assertTrue(concise_rule_found([path]))
-            with open(path, "w") as f:
+            with open(path, "w", encoding="utf-8") as f:
                 f.write("- Odpowiadaj zwięźle\n")
             self.assertTrue(concise_rule_found([path]))
 

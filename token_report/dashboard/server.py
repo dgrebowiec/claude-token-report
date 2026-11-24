@@ -249,6 +249,9 @@ class Handler(BaseHTTPRequestHandler):
 
 class DashboardServer(ThreadingHTTPServer):
     daemon_threads = True
+    # SO_REUSEADDR on Windows lets a second program bind a port that is in use, which would defeat
+    # the "port held by another program" detection; on POSIX it only skips TIME_WAIT
+    allow_reuse_address = os.name != "nt"
 
     def __init__(self, port: int, *, root: str, days: Optional[int] = None,
                  private: bool = False, lang: str = "en") -> None:

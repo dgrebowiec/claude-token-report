@@ -23,6 +23,8 @@ All notable changes to this project are documented here. The format follows
   file), the env variable `CLAUDE_TOKEN_REPORT_PORT` overrides it for one run. Order: `--port` > env >
   saved > 8765; env and saved values fall back to a free port like the default. Invalid values are
   ignored with one warning line.
+- GitHub Actions CI on Linux, macOS and Windows (Python 3.8 and 3.12); Windows project folder names
+  (`C:\Users\x\proj` -> `C--Users-x-proj`) are matched by `--session current`.
 - Starting the dashboard on a port where it already runs opens the running one instead of failing
   (a `--private` request is never served by a server without `--private`).
 - `--session ID|current` opens a session directly (`current` = newest session of this directory's project).

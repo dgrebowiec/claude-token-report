@@ -9,6 +9,8 @@ looking up in every new conversation, with a draft of what to add to `CLAUDE.md`
 - sends nothing and calls no API, so it uses **0 tokens**
 - Python 3.8+, standard library only, no dependencies
 - English by default, Polish with `-l pl`
+- Supported systems: Linux (tested by hand); macOS and Windows are covered by CI
+  ([![tests](https://github.com/dgrebowiec/claude-token-report/actions/workflows/tests.yml/badge.svg)](https://github.com/dgrebowiec/claude-token-report/actions/workflows/tests.yml))
 
 ## What's new
 

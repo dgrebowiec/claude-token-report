@@ -110,7 +110,7 @@ class LoaderTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             path = os.path.join(root, "proj", "s1.jsonl")
             os.makedirs(os.path.dirname(path))
-            with open(path, "w") as f:
+            with open(path, "w", encoding="utf-8") as f:
                 f.write("\n".join(json.dumps(r) for r in records))
             calls, sessions = load(root, None, None)
         self.assertEqual(calls[0].result_chars, {"tu1": 123})
@@ -131,7 +131,7 @@ class SlashCommandTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             path = os.path.join(root, "proj", "s1.jsonl")
             os.makedirs(os.path.dirname(path))
-            with open(path, "w") as f:
+            with open(path, "w", encoding="utf-8") as f:
                 f.write("\n".join(json.dumps(r) for r in records))
             _calls, sessions = load(root, None, None)
         prompts = sessions[("proj", "s1")].prompts
