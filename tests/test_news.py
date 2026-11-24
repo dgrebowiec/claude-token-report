@@ -51,7 +51,10 @@ class NewsTest(unittest.TestCase):
         self.assertIn("New: interactive dashboard", first.splitlines()[1])
         self.assertIn("claude-token-report dashboard", first.splitlines()[1])
         self.assertIn("claude-token-dashboard", first.splitlines()[2])
-        self.assertIn("--no-news", first.splitlines()[3])
+        self.assertIn("/token:dashboard", first.splitlines()[3])
+        self.assertIn("/plugin install token@claude-token-report", first)
+        self.assertIn("claude-token-report install-skills", first)
+        self.assertIn("--no-news", first.splitlines()[8])
         self.assertTrue(os.path.isfile(self.marker))
         self.assertIn("New: interactive dashboard", self.run_cli(tty=True))  # still within the week
         now = time.time()

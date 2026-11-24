@@ -16,9 +16,12 @@ from pathlib import Path
 from .i18n import L
 from .settings import settings_path
 
-NEWS_ID = "dashboard-1.4.0"  # change it to announce something new
+NEWS_ID = "skills-1.4.0"  # change it to announce something new
 COMMAND = "claude-token-report dashboard"
 SHORT_COMMAND = "claude-token-dashboard"  # the same, as its own command
+PLUGIN_CMDS = ("/plugin marketplace add dgrebowiec/claude-token-report",
+               "/plugin install token@claude-token-report")  # typed inside Claude Code
+SKILLS_CMD = "claude-token-report install-skills"
 TEXT_DAYS = 7
 HTML_DAYS = 1
 _WINDOW = {"text": TEXT_DAYS, "html": HTML_DAYS}
@@ -72,8 +75,14 @@ def text_line() -> str:
 
 
 def extra_lines() -> list:
-    """Lines under the headline: the shorter command (more announcements can be added here)."""
-    return [L(f"  krócej: {SHORT_COMMAND}", f"  shorter: {SHORT_COMMAND}")]
+    """Lines under the headline: the shorter command and the optional Claude Code skills."""
+    return [L(f"  krócej: {SHORT_COMMAND}", f"  shorter: {SHORT_COMMAND}"),
+            L("Opcjonalne skille: /token:dashboard /token:session /token:optimize",
+              "Optional skills: /token:dashboard /token:session /token:optimize"),
+            L("  nic nie instaluje się samo; jako plugin, w Claude Code:",
+              "  nothing installs itself; as a plugin, in Claude Code:"),
+            *(f"    {c}" for c in PLUGIN_CMDS),
+            L(f"  albo w terminalu: {SKILLS_CMD}", f"  or in a terminal: {SKILLS_CMD}")]
 
 
 def text_box(color: bool = False) -> str:
@@ -89,4 +98,7 @@ def text_box(color: bool = False) -> str:
 
 def html_banner() -> str:
     return (f"<p class=news>{L('Nowe: interaktywny dashboard w przeglądarce →', 'New: interactive dashboard in your browser →')} "
-            f"<code>{COMMAND}</code> {L('(krócej:', '(shorter:')} <code>{SHORT_COMMAND}</code>)</p>")
+            f"<code>{COMMAND}</code> {L('(krócej:', '(shorter:')} <code>{SHORT_COMMAND}</code>)<br>"
+            f"{L('Opcjonalnie skille /token:dashboard, /token:session, /token:optimize (nic nie instaluje się samo) — jako plugin w Claude Code:', 'Optional skills /token:dashboard, /token:session, /token:optimize (nothing installs itself) — as a plugin in Claude Code:')} "
+            f"<code>{PLUGIN_CMDS[0]}</code>, <code>{PLUGIN_CMDS[1]}</code> "
+            f"{L('albo w terminalu:', 'or in a terminal:')} <code>{SKILLS_CMD}</code></p>")

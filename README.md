@@ -634,6 +634,44 @@ On a session, dragging across its timeline narrows the rest of the session scree
 with a foreign `Host` header, loads nothing from outside and sends nothing anywhere. It uses no tokens.
 Use `--private` before sharing a screenshot. Details: [docs/references/dashboard.md](docs/references/dashboard.md).
 
+## Claude Code commands (optional)
+
+Three slash commands for use inside Claude Code. **Nothing installs them for you**: installing or updating this
+package (pip, pipx, uv) never writes to `~/.claude`. You add them yourself, in one of two ways.
+
+| command | what it does |
+|---|---|
+| `/token:dashboard [--days 30]` | starts the dashboard in the background and prints its URL |
+| `/token:session` | 3-4 sentences on this session: usage, the costliest habit with its %, one action |
+| `/token:optimize` | proposes concrete changes (CLAUDE.md lines, settings, skills to disable, Bash limits) with a diff and the expected saving; edits nothing until you OK each change |
+
+**Plugin** (primary; type these in Claude Code):
+
+```text
+/plugin marketplace add dgrebowiec/claude-token-report
+/plugin install token@claude-token-report
+```
+
+(or in one step: `/plugin install token --marketplace dgrebowiec/claude-token-report`). Plugin skills are
+namespaced, so you type `/token:dashboard`, `/token:session`, `/token:optimize`. Update with
+`/plugin marketplace update claude-token-report` (or turn on auto-update for it in `/plugin`); remove with
+`/plugin uninstall token@claude-token-report`.
+
+**Without the plugin**: `claude-token-report install-skills` copies the same three skills to
+`~/.claude/skills/<name>/SKILL.md`, so you type `/token-dashboard`, `/token-session`, `/token-optimize`.
+It lists the files, asks `[y/N]` (without a terminal it refuses unless `--yes`), never overwrites a skill it
+did not write, and `--dry-run` only shows the list. Remove with `claude-token-report install-skills --uninstall`
+(only files it wrote). After a package update, run `install-skills` again to refresh the files.
+
+The commands need this package installed (`claude-token-dashboard` and `claude-token-report` on your `PATH`).
+
+**Token cost.** All three are `disable-model-invocation: true`: their descriptions are not in the model's context,
+so they cost nothing until you type one. When run, the text is short and the data comes from a small summary
+(`claude-token-report skill-data session|optimize`), not the dashboard's large JSON.
+
+**Privacy.** Local only: they read your `~/.claude/projects` transcripts like every report, send nothing anywhere,
+and `/token:optimize` changes nothing without your explicit OK for each change. Details: `docs/references/skills.md`.
+
 ## Bash noise and skills
 
 Two sections look for avoidable cost:

@@ -31,4 +31,4 @@ packages = ["token_report", "token_report.dashboard"]
 version = { attr = "token_report.__version__" }
 
 [tool.setuptools.package-data]
-token_report = ["assets/*", "assets/dashboard/*"]
+token_report = ["assets/*", "assets/dashboard/*", "assets/skills/*/SKILL.md"]
