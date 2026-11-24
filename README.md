@@ -583,7 +583,8 @@ claude-token-report dashboard --no-browser --port 8765 --days 30 --private
 | `-l en\|pl` | interface language (default `en`) |
 
 The filters at the top (7 days, 30 days, all, a custom range, project, model) apply to every view, and
-the view and filters live in the address, so a link or a refresh keeps them. Views:
+the view and filters live in the address, so a link or a refresh keeps them. It opens on the last 7 days
+(an address without `p` means 7 days; 30 days is `p=30d`); the Trend view without `p` covers the whole loaded history. Views:
 
 - **Overview**: weighted tokens, cache hit, calls, sessions, usage over time and the top signals from the habit card.
 - **Habits**: the habit card: for each area good / needs work / bad, what it costs, what to do first and the data behind it, plus an overall score.

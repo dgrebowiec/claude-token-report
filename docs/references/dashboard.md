@@ -498,8 +498,13 @@ i przełącznik motywu. Poniżej 900 px pasek boczny chowa się pod przyciskiem 
 zajmują całą szerokość; strona działa od 360 px.
 
 **Routing.** Widok i filtry są w hashu: `#/<widok>[/<argument>]?p=7d|30d|all|custom&from=…&to=…&project=…&model=…`
-(wartości domyślne — `p=30d`, brak projektu i modelu — są pomijane), więc link i odświeżenie strony zachowują
-stan. Okresy 7 i 30 dni liczone są wstecz od dzisiaj (`from` = dziś − 6 / − 29), „wszystko” nie ma filtra dat,
+(wartości domyślne — `p=7d`, brak projektu i modelu — są pomijane), więc link i odświeżenie strony zachowują
+stan. Dashboard otwiera się na ostatnich 7 dniach (serwer i tak wczytuje całą historię, chyba że `--days N`); stare zakładki
+`#/…` bez `p`, które znaczyły 30 dni, od teraz znaczą 7 dni (30 dni to `p=30d`). Wyjątek: widok Trend bez `p` w hashu
+obejmuje całą wczytaną historię (tygodnie potrzebują historii), a przycisk „Wszystko” jest wtedy zaznaczony i nad widokiem
+jest szara linijka z zakresem; jawny `p` (także `p=7d`) działa jak wszędzie. Przejście z Przeglądu na Trend z domyślnym
+okresem otwiera więc Trend bez `p`, a z `p=30d` zostawia 30 dni. „Wynik nawyków w czasie” w Nawykach przy okresie 7 dni
+rysuje całą historię (inaczej byłyby ≤ 2 tygodnie). Okresy 7 i 30 dni liczone są wstecz od dzisiaj (`from` = dziś − 6 / − 29), „wszystko” nie ma filtra dat,
 „zakres” przekazuje `from`/`to`. Nieznany widok, projekt lub model z linku jest pomijany (adres poprawiany przez
 `history.replaceState`). Inne parametry trafiają do `ctx.extra` widoku (np. sortowanie w kroku 8).
 

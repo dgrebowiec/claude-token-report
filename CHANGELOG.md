@@ -12,6 +12,7 @@ All notable changes to this project are documented here. The format follows
 - Habit card: habits rated good / minor / needs work / bad by their share of your cost, with a
   do-first list and a one-sentence conclusion per card.
 - Sessions view with a session timeline you can zoom, and a weighted/raw ratio chart.
+- The dashboard opens on the last 7 days; Trend covers the whole history until you pick a period.
 - Trend by week and recent-vs-earlier comparison, with your own before/after split date.
 - Efficiency view: work done for the tokens spent.
 - Pricing for Fable 5.2 and Mythos 5.2; Sonnet 5.5 as a reference model.

@@ -269,7 +269,7 @@
     ot_tools_w: 'Tokeny ważone według narzędzia', ot_res: 'Tokeny wyników narzędzi', ot_res_s: 'tokeny wyników',
     ot_models: 'Modele i projekty w czasie', ot_models_hint: 'Tokeny ważone według modelu i {n} największych projektów (reszta jako „inne”). Widać, kiedy praca przeszła na tańszy model albo który projekt pochłania zużycie.',
     ot_by_model: 'Według modelu', ot_by_project: 'Według projektu',
-    ot_score: 'Wynik nawyków w czasie', ot_score_hint: 'Wynik ogólny karty nawyków policzony osobno dla każdego tygodnia (pon.–niedz.) — zawsze tygodniowo, niezależnie od długości okresu. Rosnąca linia to poprawa nawyków; szczegóły w widoku Trend.',
+    ot_score: 'Wynik nawyków w czasie', ot_score_hint: 'Wynik ogólny karty nawyków policzony osobno dla każdego tygodnia (pon.–niedz.) — zawsze tygodniowo, niezależnie od długości okresu. Rosnąca linia to poprawa nawyków; przy okresie 7 dni pokazuje całą historię; szczegóły w widoku Trend.',
     ot_score_s: 'wynik', ot_more: 'Trend obszarów →',
     ot_sess: 'Sesje w czasie', ot_sess_hint: 'Ile sesji zaczęło się w danym dniu (albo tygodniu) i ile tokenów zużywa typowa (mediana) sesja. Rosnąca mediana to coraz dłuższe sesje — warto częściej zaczynać od nowa.',
     ot_sess_n: 'Liczba sesji', ot_sess_s: 'sesje', ot_med: 'Mediana tokenów ważonych na sesję', ot_med_s: 'mediana',
@@ -296,7 +296,7 @@
     ot_tools_w: 'Weighted tokens by tool', ot_res: 'Tool result tokens', ot_res_s: 'result tokens',
     ot_models: 'Models and projects over time', ot_models_hint: 'Weighted tokens by model and for the {n} largest projects (the rest as “other”). It shows when work moved to a cheaper model or which project takes the usage.',
     ot_by_model: 'By model', ot_by_project: 'By project',
-    ot_score: 'Habit score over time', ot_score_hint: 'The overall score of the habit card computed separately for every week (Mon–Sun) — always weekly, whatever the length of the period. A rising line means better habits; details in the Trend view.',
+    ot_score: 'Habit score over time', ot_score_hint: 'The overall score of the habit card computed separately for every week (Mon–Sun) — always weekly, whatever the length of the period. A rising line means better habits; on the 7 day period it shows the whole history; details in the Trend view.',
     ot_score_s: 'score', ot_more: 'Areas over time →',
     ot_sess: 'Sessions over time', ot_sess_hint: 'How many sessions started on the day (or week) and how many tokens a typical (median) session uses. A growing median means longer and longer sessions — start afresh more often.',
     ot_sess_n: 'Number of sessions', ot_sess_s: 'sessions', ot_med: 'Median weighted tokens per session', ot_med_s: 'median',
@@ -876,6 +876,14 @@
     el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
   }
 
+  /* the weekly score needs weeks: on the 7 day period (and without a chart selection) it uses the whole history */
+  function weeklyFilters(ctx) {
+    if (ctx.route.p !== '7d' || ctx.zoom) return ctx.filters;
+    var f = Object.assign({}, ctx.filters);
+    delete f.from; delete f.to;
+    return f;
+  }
+
   /* the weekly overall score of /api/trends, loaded after the card: a cold trend takes seconds */
   function scoreOverTime(filters) {
     var p = D.panel(t('ot_score'), { hint: t('ot_score_hint') });
@@ -953,7 +961,7 @@
           h('span.h-gval', metricText(x.metric.value, x.metric.unit)), h('p', x.verdict)])]);
       })));
 
-      var stack = h('div.stack', [scoreOverTime(ctx.filters), good]);
+      var stack = h('div.stack', [scoreOverTime(weeklyFilters(ctx)), good]);
       GROUPS.forEach(function (st) {
         var items = list.filter(function (x) { return x.status === st; })
           .sort(function (a, b) { return b.cost_weighted - a.cost_weighted; });
@@ -1487,6 +1495,7 @@
     tr_skipped: 'Pominięte w trendzie (wymagają pełnej analizy całego okresu): {v}. Zobacz je w widoku Nawyki.',
     tr_split: 'Data zmiany', tr_split_default: 'Domyślnie', tr_split_hint: 'Własna data podziału porównania „przed / po”: tygodnie w całości przed nią kontra tygodnie od niej (tydzień z tą datą i niepełne tygodnie się nie liczą). Zapisana w adresie strony.',
     tr_cmp_split: 'Przed {s} ({a} tyg.) a od {s} ({b} tyg.)',
+    tr_scope: 'Trend obejmuje całą wczytaną historię ({r}). Wybierz okres u góry, żeby go zawęzić.',
     tr_few: 'Za mało historii', tr_one: 'Na razie jest jeden tydzień danych. Trend pojawi się, gdy będą co najmniej dwa — wróć za tydzień albo wybierz dłuższy okres.'
   });
   Object.assign(D.i18n.en, {
@@ -1502,6 +1511,7 @@
     tr_skipped: 'Left out of the trend (they need the full analysis of the whole period): {v}. See them in the Habits view.',
     tr_split: 'Change date', tr_split_default: 'Default', tr_split_hint: 'Your own split date for the before / after comparison: full weeks entirely before it against full weeks from it on (the week containing the date and partial weeks do not count). Kept in the page address.',
     tr_cmp_split: 'Before {s} ({a} wk) vs from {s} ({b} wk)',
+    tr_scope: 'The trend covers the whole loaded history ({r}). Pick a period above to narrow it.',
     tr_few: 'Too little history', tr_one: 'There is one week of data so far. The trend appears with at least two — come back next week or pick a longer period.'
   });
 
@@ -1532,6 +1542,9 @@
           ' · ' + fmt.int(w.calls) + ' ' + t('tr_calls') + (w.partial ? ' · ' + t('ot_partial', { n: w.days }) : '') + (w.uncertain ? ' · ' + t('tr_uncertain') : '');
       });
       var stack = h('div.stack.flat');
+      if (!ctx.route.pset && weeks.length) {
+        root.appendChild(h('p.muted', t('tr_scope', { r: fmt.date(weeks[0].start) + ' – ' + fmt.date(weeks[weeks.length - 1].end) })));
+      }
 
       // own split date of the before / after comparison (kept in the URL hash)
       var sp = trendSplit(ctx);

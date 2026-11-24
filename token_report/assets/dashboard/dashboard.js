@@ -162,7 +162,9 @@
 
   var NAV = ['overview', 'habits', 'work', 'cache', 'context', 'tools', 'models', 'sessions', 'trend'];
   var PERIODS = ['7d', '30d', 'all', 'custom'];
-  var DEFAULT_PERIOD = '30d';
+  var DEFAULT_PERIOD = '7d';
+  /* Trend needs weeks of history: without an explicit `p` in the hash it covers the whole loaded history
+     (route.p = 'all', route.pset = false); an explicit period in the hash applies as everywhere else */
   var VIEWS = {};
   var S = { meta: null, route: null, seq: 0, ctrl: null, view: null, lastKey: null };
 
@@ -171,7 +173,7 @@
     var path = qi < 0 ? raw : raw.slice(0, qi), q = new URLSearchParams(qi < 0 ? '' : raw.slice(qi + 1));
     var parts = path.split('/').filter(Boolean);
     var r = { view: parts[0] || 'overview', arg: parts.slice(1).map(decodeURIComponent).join('/') || null,
-      p: q.get('p') || DEFAULT_PERIOD, from: q.get('from'), to: q.get('to'),
+      p: q.get('p') || (parts[0] === 'trend' ? 'all' : DEFAULT_PERIOD), pset: q.has('p'), from: q.get('from'), to: q.get('to'),
       project: q.get('project'), model: q.get('model'), z: q.get('z'), extra: {} };
     q.forEach(function (v, k) { if (['p', 'from', 'to', 'project', 'model', 'z'].indexOf(k) < 0) r.extra[k] = v; });
     return r;
@@ -180,7 +182,7 @@
   /* drop values the data does not know, so a stale link still opens */
   function cleanRoute(r) {
     if (!VIEWS[r.view]) { r.view = 'overview'; r.arg = null; }
-    if (PERIODS.indexOf(r.p) < 0) r.p = DEFAULT_PERIOD;
+    if (PERIODS.indexOf(r.p) < 0) { r.pset = false; r.p = r.view === 'trend' ? 'all' : DEFAULT_PERIOD; }
     if (r.from && !DAY_RE.test(r.from)) r.from = null;
     if (r.to && !DAY_RE.test(r.to)) r.to = null;
     if (r.from && r.to && r.from > r.to) { var x = r.from; r.from = r.to; r.to = x; }
@@ -210,7 +212,7 @@
 
   function buildHash(r) {
     var q = new URLSearchParams();
-    if (r.p && r.p !== DEFAULT_PERIOD) q.set('p', r.p);
+    if (r.p && (r.view === 'trend' ? r.pset : r.p !== DEFAULT_PERIOD)) q.set('p', r.p);
     if (r.p === 'custom') { if (r.from) q.set('from', r.from); if (r.to) q.set('to', r.to); }
     if (r.project) q.set('project', r.project);
     if (r.model) q.set('model', r.model);
@@ -220,16 +222,27 @@
     return '#/' + r.view + (r.arg ? '/' + encodeURIComponent(r.arg) : '') + (s ? '?' + s : '');
   }
 
+  /* the period when the view changes: Trend without an explicit period shows everything, the others 7 days */
+  function switchView(r, from) {
+    if (r.view === from.view) return r;
+    if (from.view === 'trend' && !from.pset && r.p === from.p) r.p = DEFAULT_PERIOD;
+    if (r.view === 'trend') { r.pset = r.p !== DEFAULT_PERIOD; if (!r.pset) r.p = 'all'; }
+    return r;
+  }
+
   /* a link to a view that keeps the current filters; changes overrides them */
   function link(view, changes) {
     var cur = S.route || parseHash();
     // the temporary narrowing stays on links that only change a filter of the same view
     var r = Object.assign({}, cur, { view: view, arg: null, extra: {}, z: view === cur.view ? cur.z : null }, changes || {});
-    return buildHash(r);
+    if (changes && 'p' in changes) r.pset = true;
+    return buildHash(changes && 'p' in changes ? r : switchView(r, cur));
   }
 
   function go(changes) {
     var r = Object.assign({}, S.route, changes || {});
+    if (changes && 'p' in changes) r.pset = true;
+    else if (changes && changes.view) switchView(r, S.route);
     if (changes && !('extra' in changes) && changes.view && changes.view !== S.route.view) r.extra = {};
     // another view or another period: the selection made on a chart no longer applies
     if (changes && !('z' in changes) && (changes.view || 'p' in changes || 'from' in changes || 'to' in changes)) r.z = null;
