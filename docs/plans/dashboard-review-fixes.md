@@ -7,7 +7,7 @@
 | 1 | Liczby z całej rozmowy: poprzednie wywołanie, późniejsze odczyty i czas życia cache zapisane przy wczytaniu | DONE |
 | 2 | Uczciwa wycena wyniku narzędzia (zapis 1 h, pierwszy odczyt, długi prompt) | DONE |
 | 3 | Niepełne tygodnie i okna Pracy liczone od zakresu okresu | DONE |
-| 4 | Trend: „teraz” z ostatniego pełnego tygodnia i podpis wyniku tygodniowego | TODO |
+| 4 | Trend: „teraz” z ostatniego pełnego tygodnia i podpis wyniku tygodniowego | DONE |
 | 5 | Drobne błędy liczenia: wzrost kontekstu, `skill-data -l`, commity | TODO |
 | 6 | Przegląd i Modele: prompty przy filtrze modelu, waga modelu powyżej progu | TODO |
 | 7 | Liczby na granicy jednostek i przecinek dziesiętny po polsku | TODO |

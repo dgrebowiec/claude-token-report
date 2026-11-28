@@ -413,7 +413,14 @@ okresu).
   `aggregate(..., hotspots=False)` i `habits(..., hotspots=False)` na wywołaniach tego tygodnia; przebudowa
   na początku tygodnia jest widoczna, bo poprzednie wywołanie bierze się z całej rozmowy (`Call.prev`). Obszary wymagające pełnej
   analizy (`NEEDS_HOTSPOTS`: szum Bash, skille, mapa projektu) są pominięte (`skipped`), więc wynik tygodnia
-  może się różnić od wyniku z `/api/habits`.
+  może się różnić od wyniku z `/api/habits`. Druga, mniejsza różnica (±2 pkt przy tych samych obszarach): bez
+  analizy skilli „Stały narzut rozmowy” nie odejmuje kosztu opisów nieużywanych skilli (`_skills_cost()` w
+  `habits.py` wymaga pełnego `aggregate()`), więc ma wyższy koszt i bywa oceniany gorzej. Wynik tygodnia służy do
+  porównań między tygodniami, nie z kartą Nawyków — tak mówią podpowiedzi wykresów wyniku (Trend i Przegląd,
+  `sc_skip` z listą `skipped`).
+- „Teraz” obszaru (`areas[].now: {week, value, status}`): ostatni tydzień, który nie jest niepełny i ma wartość —
+  liczba, status i stopka karty biorą ten sam tydzień. `areas[].current`: ostatni tydzień, gdy jest niepełny
+  (bieżący, w toku), inaczej `null`.
 - Tygodnie niepełne (zakres okresu zaczyna się albo kończy w ich środku — nie dane po filtrze; `partial_weeks(weeks, start, end)`, zakres z `DataStore.period_span()`) są oznaczone `partial`/`days` i nie wchodzą do okien porównania.
 - Tydzień z mniej niż `FEW_CALLS` (30) wywołaniami ma `uncertain: true` (karta jest oceniona, ale jedno zdarzenie waży w niej dużo).
 - Porównanie: ostatnie `k = min(4, n // 2)` tygodni z `k` tygodniami przed nimi (`compare_windows()`); karta
@@ -433,6 +440,7 @@ Odpowiedź:
             "calls", "weighted", "uncertain", "score": 0-100|null, "counts": {"bad", "warn", "minor", "good", "na"}}],
  "areas": [{"key", "title", "unit", "thresholds", "values": [na tydzień, null przy na], "statuses": [...],
             "costs": [tokeny ważone], "earlier": {"value", "status"}, "recent": {...},
+            "now": {"week": "2026-W47", "value", "status"} | null, "current": {...} | null,
             "change": "better"|"worse"|"same"|null}],
  "compare": {"earlier": {"from", "to", "weeks"}, "recent": {...},
              "score": {"earlier", "recent", "change"}} | null,
@@ -452,9 +460,10 @@ Przy jednym tygodniu stan „Za mało historii”; wykres liniowy wyniku
 ogólnego (pasma: źle < 40, do poprawy < 75, dobrze; przerywana zielona kreska „dobrze od 75”) z podpowiedzią tygodnia (zakres, wywołania, „niepewne”);
 panel „Ostatnie k tyg. a k wcześniejsze” (przy k = 1 „Ostatni tydzień a poprzedni”) z wierszami „Obszar: z X do Y,
 poprawa / pogorszenie / bez zmian” — najpierw pogorszenia, potem poprawy; karty obszarów z dwiema osobnymi
-ocenami: przy wartości ostatniego tygodnia „teraz: źle / do poprawy / drobne / dobrze” (progi karty nawyków), w rogu
-„trend: poprawa / pogorszenie / bez zmian” (ostatnie k tygodni wobec k wcześniejszych, liczby „trend: X → Y”
-w stopce); sparkline w kolorze trendu (zielony / czerwony / niebieski) z przerywaną zieloną kreską progu „dobrze” obszaru (`thresholds.good` z `/api/trends`, podpis „próg: ≤ 10%”, „≥” dla obszarów, gdzie więcej = lepiej, np. subagenci; bez kreski, gdy obszar nie ma progu; skala sparkline obejmuje próg), link „Karta →”
+ocenami: przy wartości z `now` (ostatni pełny tydzień) „teraz: źle / do poprawy / drobne / dobrze” (progi karty
+nawyków), w rogu „trend: poprawa / pogorszenie / bez zmian” (ostatnie k tygodni wobec k wcześniejszych); stopka
+„tydzień 16.11 – 22.11 · trend: X → Y” mówi, z którego tygodnia jest „teraz”; pod wartością, gdy jest `current`,
+osobny wiersz „bieżący tydzień (w toku): X · status”; sparkline w kolorze trendu (zielony / czerwony / niebieski) z przerywaną zieloną kreską progu „dobrze” obszaru (`thresholds.good` z `/api/trends`, podpis „próg: ≤ 10%”, „≥” dla obszarów, gdzie więcej = lepiej, np. subagenci; bez kreski, gdy obszar nie ma progu; skala sparkline obejmuje próg), link „Karta →”
 do widoku Nawyki; notka o pominiętych obszarach. Style w `dashboard.css` (sekcja „trend view”).
 
 ## Efektywność

@@ -45,3 +45,19 @@ Plan: [dashboard-review-fixes.md](dashboard-review-fixes.md)
 - Testy: `tests.test_trends` (a–c, zakres), `tests.test_work` (d, e); istniejący test partial zmieniony (drugi tydzień pełny);
   pełne → 297 OK. (c) przechodziło też przed zmianą (strażnik).
 - **Dalej:** krok 4.
+
+## 2026-11-28 — Krok 4: Trend: „teraz” z ostatniego pełnego tygodnia — DONE
+
+- `trends_json`: każdy obszar ma `now: {week, value, status}` (ostatni niepełny-nie tydzień z wartością) i `current`
+  (ostatni tydzień, gdy niepełny, inaczej `null`); widok: liczba, status i stopka z `now` (stopka podaje tydzień),
+  bieżący tydzień osobnym wierszem „w toku”. `tr_last` usunięty, nowe `tr_of_week`, `tr_current`, `sc_skip`.
+- Podpowiedzi wyniku (Trend i Przegląd): `sc_skip` z listą `skipped` dopisywana po wczytaniu `/api/trends`.
+- Przyczyna różnicy ±2 pkt (pomiar na 4 pełnych tygodniach właściciela, te same obszary: 36/35, 32/31, 24/26, 31/33):
+  jedyny obszar z różnicą to „Stały narzut rozmowy” — w `habits._overhead` koszt pomniejszany o `_skills_cost()`,
+  które bez `hotspots` (brak `stats.waste.skills`) daje `None`; w trendzie narzut wychodzi 1,3–2× droższy, raz `warn`
+  zamiast `minor`. Przyczyna w `habits.py`/fast path, nie w `trends.py` — opisana w podpowiedzi i w dashboard.md.
+  Możliwa poprawka (nie zrobiona): liczyć w `card_of` samo `_skill_usage` (tanie) i pozwolić `_skills_cost` działać bez
+  `hotspots`. Bez analizy pominiętych obszarów wynik Nawyków jest wyższy o 5–9 pkt.
+- Test: `test_now_is_the_last_full_week` (przed zmianą KeyError `now`); `tests.test_trends` 19 OK; `/api/trends` na
+  porcie 8791: W48 niepełny → `now.week` = W47, `current.week` = W48.
+- **Dalej:** krok 5.

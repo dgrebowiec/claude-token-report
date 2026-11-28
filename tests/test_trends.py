@@ -135,6 +135,23 @@ class TrendsStoreTest(unittest.TestCase):
                                lambda weeks, *a: {m: (7, False) for m in weeks}):
             self._two_weeks(api.DataStore(self.root).trends({}))
 
+    def test_now_is_the_last_full_week(self):
+        # the last week is in progress: "now" is the week before, its value and status together
+        with mock.patch.object(trends, "partial_weeks", lambda weeks, *a: {
+                m: (7, m == max(weeks)) for m in weeks}):
+            data = api.DataStore(self.root).trends({})
+        cache = self.area(data, "cache")
+        self.assertEqual(cache["now"], {"week": "2026-W36", "value": cache["values"][0],
+                                        "status": "good"})
+        self.assertEqual(cache["current"], {"week": "2026-W37", "value": cache["values"][1],
+                                            "status": "bad"})
+        with mock.patch.object(trends, "partial_weeks",
+                               lambda weeks, *a: {m: (7, False) for m in weeks}):
+            data = api.DataStore(self.root).trends({})
+        cache = self.area(data, "cache")
+        self.assertEqual(cache["now"]["week"], "2026-W37")
+        self.assertIsNone(cache["current"])
+
     def _two_weeks(self, data):
         self.assertEqual([w["key"] for w in data["weeks"]], ["2026-W36", "2026-W37"])
         self.assertEqual([w["start"] for w in data["weeks"]], ["2026-08-31", "2026-09-07"])

@@ -107,6 +107,21 @@ def _side(card: Optional[WeekCard], key: str) -> Dict[str, Any]:
     return {"value": _value(h), "status": h.status if h else NA}
 
 
+def _point(key: str, h: Optional[Habit]) -> Dict[str, Any]:
+    return {"week": key, "value": _value(h), "status": h.status if h else NA}
+
+
+def _now(keys: Sequence[str], partial: Sequence[bool], by_week: Sequence[Optional[Habit]]
+         ) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
+    """(now, current) of an area: `now` is the last week that is not partial and has a value
+    (the number, the status and the footer all come from it), `current` the last week when it
+    is partial (the week in progress, shown apart), else None"""
+    now = next((_point(k, h) for k, p, h in reversed(list(zip(keys, partial, by_week)))
+                if not p and _value(h) is not None), None)
+    current = _point(keys[-1], by_week[-1]) if keys and partial[-1] else None
+    return now, current
+
+
 def _range(mondays: Sequence[datetime.date]) -> Dict[str, str]:
     return {"from": mondays[0].isoformat(),
             "to": (mondays[-1] + datetime.timedelta(days=6)).isoformat(), "weeks": len(mondays)}
@@ -172,6 +187,8 @@ def trends_json(weeks: Sequence[Tuple[datetime.date, WeekCard]],
     # titles, units and limits from any week that has the areas (they are the same every week)
     template = next((w.areas for _, w in reversed(weeks) if w.areas), [])
     skipped = next((w.skipped for _, w in reversed(weeks) if w.skipped), [])
+    keys = [r["key"] for r in week_rows]
+    partial = [r["partial"] for r in week_rows]
     areas = []
     for t in template:
         by_week = [next((x for x in w.areas if x.key == t.key), None) for _, w in weeks]
@@ -179,12 +196,13 @@ def trends_json(weeks: Sequence[Tuple[datetime.date, WeekCard]],
         unit = t.metric.get("unit", "")
         e = _side(earlier, t.key) if windows else {"value": None, "status": NA}
         r = _side(recent, t.key) if windows else {"value": None, "status": NA}
+        now, current = _now(keys, partial, by_week)
         areas.append({
             "key": t.key, "title": t.title, "unit": unit, "thresholds": t.thresholds,
             "values": [_value(h) for h in by_week],
             "statuses": [h.status if h else NA for h in by_week],
             "costs": [round(h.cost_weighted, 1) if h else 0.0 for h in by_week],
-            "earlier": e, "recent": r,
+            "earlier": e, "recent": r, "now": now, "current": current,
             "change": change(e["value"], r["value"], unit, up),
         })
     score = None
