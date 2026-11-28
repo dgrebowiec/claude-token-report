@@ -59,6 +59,14 @@ class ToolRow:
     def sessions(self) -> int:
         return len(self.session_keys)
 
+    def top_activities(self, n: int = 3) -> List[Tuple[str, float]]:
+        """the n most common activities of the tool's uses with their share of all its uses, in
+        percent (only Bash is told apart into sub-activities; the shares sum to at most 100)"""
+        if not self.uses:
+            return []
+        top = sorted(self.activities.items(), key=lambda kv: (-kv[1], kv[0]))[:n]
+        return [(k, 100.0 * c / self.uses) for k, c in top]
+
     @property
     def results(self) -> int:
         """uses with a known result size"""

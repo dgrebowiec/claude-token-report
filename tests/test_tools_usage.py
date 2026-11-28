@@ -96,6 +96,17 @@ class ToolUsageTest(unittest.TestCase):
         row = next(r for r in tool_usage(calls) if r.key == "Bash")
         self.assertEqual(row.activity, "bash_search")  # not "bash_git" of the first use
 
+    def test_bash_activities_have_shares(self):
+        from tests.test_habits import make_call
+        cmds = ["git status", "grep -n x a.py", "grep -n y b.py", "rg z"]
+        calls = [make_call(i, tools=[("Bash", {"command": c})]) for i, c in enumerate(cmds)]
+        row = next(r for r in tool_usage(calls) if r.key == "Bash")
+        top = row.top_activities()
+        self.assertEqual(top[0], ("bash_search", 75.0))
+        self.assertEqual(top[1], ("bash_git", 25.0))
+        self.assertLessEqual(sum(v for _, v in top), 100.0)
+        self.assertEqual(len(row.top_activities(1)), 1)
+
     def test_result_of_unknown_size(self):
         grep = self.rows["Grep"]
         self.assertEqual((grep.uses, grep.results, grep.tokens, grep.median, grep.max),

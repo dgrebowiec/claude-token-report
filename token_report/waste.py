@@ -127,6 +127,12 @@ class Skills:
             return 0
         return round(sum(self.unused_tokens_of(k) for k in self.listings) / len(self.listings))
 
+    def mean_listing_tokens(self) -> int:
+        """tokens of the whole skill listing in a conversation, averaged over those that have one"""
+        if not self.listings:
+            return 0
+        return round(sum(sum(v.values()) for v in self.listings.values()) / len(self.listings))
+
     def unused(self) -> List[SkillRow]:
         rows = [SkillRow(n, t, 0, self.named.get(n, 0)) for n, t in self.available.items()
                 if not self.used.get(n)]

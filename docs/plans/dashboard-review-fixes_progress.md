@@ -161,3 +161,8 @@ Plan: [dashboard-review-fixes.md](dashboard-review-fixes.md)
 - C10a: `chosenSplit(ctx)` w views.js — wspólne dla Trendu i Efektywności: `split` z hasha ma pierwszeństwo, potem `localStorage['ctr-work-split']`, ale tylko gdy `początek < data ≤ koniec` okresu (`periodBounds`); poza okresem porównanie domyślne i ostrzeżenie `split_stored_out`. Zmiana daty w Trendzie też zapisuje ją w przeglądarce, „Domyślnie” kasuje. Zaktualizowane `w_cmp_hint`, `tr_split_hint` (pl/en).
 - Weryfikacja: testy 330 OK (bez zmian w Pythonie); agent-browser na porcie 8792: niepełne tygodnie rysowane inaczej, data z Pracy działa w Trendzie bez `split` (sprawdzone dla 09.11 — 15.10 leżało przed początkiem danych, więc słusznie dało ostrzeżenie), data spoza okresu → porównanie domyślne + komunikat, `split` w adresie wygrywa.
 - Do zrobienia później (Python): `week_coverage` oznacza jako `partial` także puste tygodnie przed początkiem danych, gdy okres zaczyna się wcześniej (nic nie rysują, ale flaga nadmiarowa); `Axis` w innych widokach nadal liczy niepełny tydzień od dni z danymi, a nie od `period_span`.
+
+## 2026-11-28 — krok 25 DONE
+- C9: `ToolRow.top_activities(n=3)` (udział w użyciach narzędzia, suma ≤ 100%); `_tool_row_json` zwraca `activities: [{key, name, share}]`; tabela Narzędzi dla Bash pokazuje „szukanie 40% · git 30% · …” (nazwy bez prefiksu „Bash:” i nawiasu), inne narzędzia bez zmian.
+- H9: `Skills.mean_listing_tokens()`; `skills_json` ma `mean_listing_tokens` i `mean_unused_tokens` (z kroku 23); `n_sk_sum` (pl/en) mówi „średnio ~{t} tokenów opisów na rozmowę”.
+- Weryfikacja: testy tools_usage + dashboard_api oraz całość 331 OK; widoku nie sprawdzano w przeglądarce.

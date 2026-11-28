@@ -991,6 +991,8 @@ def _long_sessions_json(stats: Stats, store: Optional[DataStore]) -> List[Dict[s
 def _tool_row_json(row: ToolRow, total: float) -> Dict[str, Any]:
     return {"key": row.key, "name": row.name, "activity": row.activity,
             "activity_name": activity_name(row.activity), "server": row.server,
+            "activities": [{"key": k, "name": activity_name(k), "share": _r(v, 1)}
+                           for k, v in row.top_activities()],
             "uses": row.uses, "sessions": row.sessions, "results": row.results,
             "tokens": row.tokens, "median": _r(row.median), "max": row.max,
             "weighted": _r(row.weighted), "share": _r(pct(row.weighted, total), 2),
@@ -1046,6 +1048,8 @@ def skills_json(stats: Stats, store: DataStore) -> Dict[str, Any]:
     return {"conversations": sk.conversations, "available": len(sk.available),
             "listing_tokens": sk.listing_tokens(), "unused_count": len(unused),
             "unused_tokens": sk.unused_tokens(),
+            "mean_listing_tokens": sk.mean_listing_tokens(),
+            "mean_unused_tokens": sk.mean_unused_tokens(),
             "used": [{"name": name(r.name), "uses": r.uses, "tokens": r.tokens}
                      for r in sk.used_rows()],
             "unused": [{"name": name(r.name), "named_in": r.named_in, "tokens": r.tokens}

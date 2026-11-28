@@ -214,7 +214,13 @@ class ApiTest(_ServerCase):
         self.assertEqual(data["skills"]["available"], len(waste.skills.available))
         self.assertEqual(set(data["skills"]), {"conversations", "available", "listing_tokens",
                                                "unused_count", "unused_tokens", "used", "unused",
-                                               "note"})
+                                               "note", "mean_listing_tokens",
+                                               "mean_unused_tokens"})
+        sk = waste.skills
+        self.assertEqual(data["skills"]["mean_listing_tokens"], sk.mean_listing_tokens())
+        self.assertEqual(data["skills"]["mean_unused_tokens"], sk.mean_unused_tokens())
+        for r in data["tools"]:
+            self.assertLessEqual(sum(a["share"] for a in r["activities"]), 100.01)
 
     def test_habits(self):
         data = self.get_json("/api/habits")

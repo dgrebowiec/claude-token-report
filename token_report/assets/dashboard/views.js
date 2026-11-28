@@ -72,7 +72,7 @@
     n_bash: 'Szum z poleceń Bash', n_bash_sum: '{r} wyników Bash · ~{t} tokenów w długich wynikach bez ograniczenia · {p} zużycia ({w}) po uwzględnieniu ponownych odczytów',
     n_bash_none: 'Brak wyników poleceń Bash w tym okresie.', n_bash_fam_none: 'Żaden rodzaj polecenia nie powtarza się z długim wynikiem.',
     col_cmd: 'polecenie', col_long_n: 'długich', col_of: 'z', col_instead: 'zamiast tego', largest: 'największe',
-    n_sk: 'Skille', n_sk_sum: '{n} skilli na liście · ~{t} tokenów opisów w każdej rozmowie · {u} nieużywanych (~{ut} tokenów)',
+    n_sk: 'Skille', n_sk_sum: '{n} skilli na liście · średnio ~{t} tokenów opisów na rozmowę · {u} nieużywanych (średnio ~{ut} tokenów na rozmowę)',
     n_sk_none: 'Brak danych o skillach w tym okresie.', n_used: 'Używane', n_unused: 'Nieużywane',
     col_skill: 'skill', col_convs: 'rozmowy', col_desc: 'opis (tok.)', col_named: 'wspomniany',
     // models & projects
@@ -143,7 +143,7 @@
     n_bash: 'Bash noise', n_bash_sum: '{r} Bash results · ~{t} tokens in long unlimited results · {p} of usage ({w}) counting the re-reads',
     n_bash_none: 'No Bash results in this period.', n_bash_fam_none: 'No kind of command repeats with a long result.',
     col_cmd: 'command', col_long_n: 'long', col_of: 'of', col_instead: 'instead', largest: 'largest',
-    n_sk: 'Skills', n_sk_sum: '{n} skills listed · ~{t} description tokens in every conversation · {u} unused (~{ut} tokens)',
+    n_sk: 'Skills', n_sk_sum: '{n} skills listed · on average ~{t} description tokens per conversation · {u} unused (on average ~{ut} tokens per conversation)',
     n_sk_none: 'No skill data in this period.', n_used: 'Used', n_unused: 'Unused',
     col_skill: 'skill', col_convs: 'convs', col_desc: 'descr. tok.', col_named: 'named',
     m_hint: 'Click a row or a bar to set the filter for the whole dashboard.',
@@ -560,8 +560,8 @@
   function skillsSection(sk) {
     if (!sk.conversations && !sk.used.length) return sect(t('n_sk'), { help: 'skills' }, [muted(t('n_sk_none'))]);
     var kids = [];
-    if (sk.conversations) kids.push(h('p.sum', t('n_sk_sum', { n: fmt.int(sk.available), t: tok(sk.listing_tokens),
-      u: fmt.int(sk.unused_count), ut: tok(sk.unused_tokens) })));
+    if (sk.conversations) kids.push(h('p.sum', t('n_sk_sum', { n: fmt.int(sk.available), t: tok(sk.mean_listing_tokens),
+      u: fmt.int(sk.unused_count), ut: tok(sk.mean_unused_tokens) })));
     var used = sk.used.length ? h('div', [h('h3', t('n_used')), shortTable([
       { key: 'name', label: t('col_skill'), cls: 'm t' },
       { key: 'uses', label: t('col_convs'), num: true, fmt: fmt.int },
@@ -599,7 +599,13 @@
           sect(t('n_costs'), { hint: t('n_costs_hint') }, [costs])),
         sect(t('n_table'), { hint: t('n_table_hint') }, [shortTable([
           { key: 'name', label: t('col_tool'), cls: 'm' },
-          { key: 'activity_name', label: t('col_activity') },
+          { key: 'activity_name', label: t('col_activity'), fmt: function (v, row) {
+            var a = row.activities || [];
+            if (row.key !== 'Bash' || a.length < 2) return v;
+            return a.map(function (x) {
+              return x.name.replace(/^Bash: /, '').replace(/ \(.*\)$/, '') + ' ' + Math.round(x.share) + '%';
+            }).join(' · ');
+          } },
           { key: 'uses', label: t('col_uses'), num: true, fmt: fmt.int, help: 'uses' },
           { key: 'sessions', label: t('col_sessions'), num: true, fmt: fmt.int },
           { key: 'results', label: t('col_results'), num: true, fmt: fmt.int },
