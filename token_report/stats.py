@@ -111,9 +111,10 @@ class RebuildEvent(NamedTuple):
 # why an expired cache was rewritten (keys of Rebuilds.by_cause)
 CAUSE_MODEL = "model"  # the model changed since the previous call
 CAUSE_COMPACT = "compact"  # the conversation was compacted in between
+CAUSE_SUB_EXPIRED = "expired_sub"  # a subagent paused longer than the cache lifetime (long tool)
 CAUSE_EXPIRED = "expired"  # the pause was longer than the cache lifetime
 CAUSE_OTHER = "other"  # none of the above: the transcript does not say
-CAUSES = (CAUSE_MODEL, CAUSE_COMPACT, CAUSE_EXPIRED, CAUSE_OTHER)
+CAUSES = (CAUSE_MODEL, CAUSE_COMPACT, CAUSE_SUB_EXPIRED, CAUSE_EXPIRED, CAUSE_OTHER)
 
 
 def gap_bucket(minutes: float) -> str:
@@ -389,7 +390,8 @@ def _add_call(stats: Stats, call: Call, sessions: Mapping[SessionKey, SessionMet
 def iter_rebuilds(calls: Iterable[Call]) -> Iterator[Tuple[Call, Call, float, float, float]]:
     """(call, previous call of the same file, minutes between them, extra weight, lifetime of
     the cache in minutes) for every call where an expired cache made most of the context be
-    written again. Only calls of `calls` are reported, but a loaded call takes its previous call
+    written again. The extra weight counts only what had been in the cache before: the growth
+    of the context since the previous call (new content) would have been written anyway. Only calls of `calls` are reported, but a loaded call takes its previous call
     and the lifetime from the whole loaded window (`Call.prev`, `Call.ttl_before`): the previous
     call may be left out by a filter. A call built by hand (no `prev`) uses the call before it
     in `calls`."""
@@ -412,8 +414,9 @@ def iter_rebuilds(calls: Iterable[Call]) -> Iterator[Tuple[Call, Call, float, fl
             if call.context < MIN_REBUILD_CTX or written < 0.5 * call.context:
                 continue
             gap = (call.time - prev.time).total_seconds() / 60
-            yield call, prev, gap, cache_rewrite_waste(call.tokens, call.model), \
-                ttl if life is None else life
+            rewritten = max(0, written - max(0, call.context - prev.context))
+            waste = cache_rewrite_waste(call.tokens, call.model) * rewritten / written
+            yield call, prev, gap, waste, ttl if life is None else life
 
 
 def rebuild_cause(prev: Call, call: Call, compactions: List[datetime.datetime],
@@ -425,7 +428,7 @@ def rebuild_cause(prev: Call, call: Call, compactions: List[datetime.datetime],
     if any(prev.time < t <= call.time for t in compactions):
         return CAUSE_COMPACT
     if (call.time - prev.time).total_seconds() / 60 > ttl:
-        return CAUSE_EXPIRED
+        return CAUSE_SUB_EXPIRED if call.is_subagent else CAUSE_EXPIRED
     return CAUSE_OTHER
 
 

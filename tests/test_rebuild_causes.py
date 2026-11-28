@@ -3,7 +3,9 @@ import datetime
 import unittest
 
 from token_report.naming import Namer
-from token_report.stats import CAUSE_COMPACT, CAUSE_EXPIRED, CAUSE_MODEL, CAUSE_OTHER, aggregate
+from token_report.pricing import cache_rewrite_waste
+from token_report.stats import (CAUSE_COMPACT, CAUSE_EXPIRED, CAUSE_MODEL, CAUSE_OTHER,
+                                CAUSE_SUB_EXPIRED, aggregate, iter_rebuilds)
 from token_report.transcripts import Call, Prompt, SessionMeta
 
 T0 = datetime.datetime(2026, 9, 1, 10, 0, tzinfo=datetime.timezone.utc)
@@ -11,13 +13,15 @@ KEY = ("proj", "s1")
 BIG = 200_000
 
 
-def _call(minutes, cache_read=0, cache_write=0, one_hour=False, model="claude-opus-5"):
+def _call(minutes, cache_read=0, cache_write=0, one_hour=False, model="claude-opus-5",
+          agent=None):
     usage = {"input_tokens": 10, "output_tokens": 5, "cache_read_input_tokens": cache_read,
              "cache_creation_input_tokens": cache_write,
              "cache_creation": {"ephemeral_1h_input_tokens": cache_write if one_hour else 0,
                                 "ephemeral_5m_input_tokens": 0 if one_hour else cache_write}}
     call = Call(time=T0 + datetime.timedelta(minutes=minutes), model=model, session_key=KEY,
-                file_key=KEY + (None,), agent_id=None, is_subagent=False, usage=usage)
+                file_key=KEY + (agent,), agent_id=agent, is_subagent=agent is not None,
+                usage=usage)
     call._finish()
     return call
 
@@ -61,6 +65,21 @@ class RebuildCausesTest(unittest.TestCase):
                  _call(30, cache_write=BIG, one_hour=True)]
         _stats, causes = self._causes(calls)
         self.assertEqual(causes[CAUSE_OTHER], 1)
+
+    def test_pause_inside_a_subagent_is_its_own_cause(self):
+        calls = [_call(0, cache_write=BIG, agent="a1"),
+                 _call(7, cache_write=BIG, agent="a1")]
+        _stats, causes = self._causes(calls)
+        self.assertEqual(causes[CAUSE_SUB_EXPIRED], 1)
+        self.assertEqual(causes[CAUSE_EXPIRED], 0)
+
+    def test_new_content_is_not_counted_as_waste(self):
+        prev = _call(0, cache_read=100_000 - 10)
+        call = _call(10, cache_read=10_000 - 10, cache_write=110_000)
+        self.assertEqual((prev.context, call.context), (100_000, 120_000))
+        (_c, _p, _gap, waste, _ttl), = iter_rebuilds([prev, call])
+        full = cache_rewrite_waste(call.tokens, call.model)
+        self.assertAlmostEqual(waste, full * 90_000 / 110_000)
 
 
 class TurnsAndOverheadTest(unittest.TestCase):

@@ -109,3 +109,8 @@ Plan: [dashboard-review-fixes.md](dashboard-review-fixes.md)
 - `SessionStats.sub_writes_5m/1h` (część zapisów od subagentów); `Stats.ttl_main` / `ttl_sub` (liczniki 5m/1h/mixed); `ttl_kind_main()` / `ttl_kind_sub()` obok `_ttl_kind()` (wspólne `_ttl_of`, próg 90%). `Stats.ttl_sessions` bez zmian (CLI).
 - `cache_json.ttl_sessions` = `{main: {...}, sub: {...}}`; `session_rows.ttl` = główna rozmowa, nowe `ttl_sub`. Widok Cache: donut zastąpiony dwiema grupami słupków (`k_ttl_main`/`k_ttl_sub`, `k_ttl_n` z odmianą). `habits.py` rada o 5 min nadal na `ttl_sessions` — przepina krok 17 na `ttl_main`.
 - Testy kroku: 48 OK.
+
+## 2026-11-28 — krok 15 DONE
+- `iter_rebuilds`: nadmiar skalowany `cache_rewrite_waste × max(0, zapis − max(0, ctx − prev.ctx)) / zapis` (bez zmian w `pricing.py`); wszystkie odbiorcy (`_find_rebuilds`, `api._timeline_calls`) dostają już mniejszą kwotę.
+- Nowa przyczyna `CAUSE_SUB_EXPIRED = "expired_sub"` (po `model`/`compact`, przed `expired`, gdy `call.is_subagent`); w `CAUSES` przed `expired`. `cause_name` w `report_text.py`; `habits.py`/`api.py` bez `KeyError` (sprawdzone grepem). `k_cause_hint` pl/en uzupełnione.
+- Testy kroku: 43 OK; pełne 315 OK.

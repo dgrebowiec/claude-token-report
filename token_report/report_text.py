@@ -16,8 +16,8 @@ from .naming import Namer
 from .options import describe_plan, no_comparison_note
 from .pricing import TOKEN_TYPES, TYPE_WEIGHTS, model_weight, type_name, unknown_models
 from .session_detail import SessionDetail, effort_name, fmt_duration, ultracode_text
-from .stats import (CAUSE_COMPACT, CAUSE_EXPIRED, CAUSE_MODEL, CAUSE_OTHER, CAUSES, CTX_BUCKETS,
-                    FEW_CALLS, GAP_BUCKETS, LONG_CONTEXT, TOP_REBUILDS, Bucket, Stats,
+from .stats import (CAUSE_COMPACT, CAUSE_EXPIRED, CAUSE_MODEL, CAUSE_OTHER, CAUSE_SUB_EXPIRED,
+                    CAUSES, CTX_BUCKETS, FEW_CALLS, GAP_BUCKETS, LONG_CONTEXT, TOP_REBUILDS, Bucket, Stats,
                     cache_hit, cache_write_share, ctx_growth, timeline_kind)
 from .tips import tips
 from .transcripts import TranscriptFile, load
@@ -535,6 +535,8 @@ def _session_phases(out: _Lines, ctx: ReportContext) -> None:
 def cause_name(cause: str) -> str:
     return {CAUSE_MODEL: L("zmiana modelu", "model changed"),
             CAUSE_COMPACT: L("po kompakcji", "after compaction"),
+            CAUSE_SUB_EXPIRED: L("przerwa w subagencie (długie narzędzie)",
+                                 "pause inside a subagent (long tool)"),
             CAUSE_EXPIRED: L("przerwa dłuższa niż cache", "pause longer than the cache"),
             CAUSE_OTHER: L("inne", "other")}[cause]
 
