@@ -261,7 +261,7 @@
   }
 
   Object.assign(D.i18n.pl, {
-    ot_empty: 'Brak danych w tym okresie.', ot_week: 'tydzień od {v}', ot_partial: 'tydzień niepełny: dni z danymi {n}/7', ot_loading: 'Liczenie wyniku tydzień po tygodniu…',
+    ot_empty: 'Brak danych w tym okresie.', ot_week: 'tydzień od {v}', ot_partial: 'tydzień niepełny: dni z danymi {n}/7', ot_partial_bars: 'Jaśniejsze słupki, linia przerywana i puste punkty: tydzień, który okres obejmuje tylko w części (zaczyna się lub kończy w jego trakcie) — niższa wartość nie oznacza spadku.', ot_loading: 'Liczenie wyniku tydzień po tygodniu…',
     ot_by_day: 'Oś: kolejne dni wybranego okresu (jak na wykresie w Przeglądzie); filtry projektu i modelu działają też tutaj. Przeciągnij po wykresie, żeby zawęzić cały widok do zaznaczonych dni.',
     ot_by_week: 'Oś: kolejne tygodnie (okres jest dłuższy niż 31 dni, jak na wykresie w Przeglądzie); filtry projektu i modelu działają też tutaj. Przeciągnij po wykresie, żeby zawęzić cały widok do zaznaczonych tygodni.',
     ot_cache: 'Cache w czasie', ot_cache_hint: 'Czy cache działa coraz lepiej? Trafienie powinno trzymać się powyżej ~90%. Skoki nadmiaru przez przebudowy to dni z długimi przerwami albo zmianą modelu w środku rozmowy.',
@@ -288,7 +288,7 @@
     sc_per: 'ważone na prośbę', sc_prompts: 'prośby', sc_aria: 'Wykres rozrzutu sesji: stosunek ważone/surowe i tokeny na prośbę', sc_none: 'Brak sesji z prośbami w tym okresie.'
   });
   Object.assign(D.i18n.en, {
-    ot_empty: 'No data in this period.', ot_week: 'week of {v}', ot_partial: 'partial week: days with data {n}/7', ot_loading: 'Computing the score week by week…',
+    ot_empty: 'No data in this period.', ot_week: 'week of {v}', ot_partial: 'partial week: days with data {n}/7', ot_partial_bars: 'Lighter bars, a dashed line and hollow points: a week the period covers only in part (it starts or ends inside it) — a lower value is not a drop.', ot_loading: 'Computing the score week by week…',
     ot_by_day: 'Axis: the days of the chosen period (as on the Overview chart); the project and model filters apply here too. Drag across a chart to narrow the whole view to the selected days.',
     ot_by_week: 'Axis: the weeks (the period is longer than 31 days, as on the Overview chart); the project and model filters apply here too. Drag across a chart to narrow the whole view to the selected weeks.',
     ot_cache: 'Cache over time', ot_cache_hint: 'Is the cache working better? The hit rate should stay above ~90%. Spikes of rewrite extra are days with long pauses or a model switch mid-conversation.',
@@ -363,7 +363,8 @@
       cards.appendChild(D.card({ label: t('c_days'), value: fmt.int(s.active_days),
         sub: s.first_day ? t('range_sub', { a: fmt.date(s.first_day), b: fmt.date(s.last_day) }) : null }));
       root.appendChild(cards);
-      Charts.spark(spark, per.map(function (p) { return p.weighted; }), { labels: labels, height: 46 });
+      var perPartial = per.map(function (p) { return !!p.partial; });
+      Charts.spark(spark, per.map(function (p) { return p.weighted; }), { labels: labels, height: 46, partial: perPartial });
       if (s.cache_hit != null) {
         Charts.donut(ring, [{ label: t('hit_good'), value: s.cache_hit, color: 'var(--s3)' }],
           { total: 100, size: 50, thickness: 7, legend: false, center: { value: '' },
@@ -375,7 +376,8 @@
       var act = box(), sides = box();
       root.appendChild(h('div.stack', [
         data.habits ? signals(data.habits) : null,
-        sect(t('o_time'), { help: 'time', hint: t('o_time_hint') }, [time]),
+        sect(t('o_time'), { help: 'time', hint: t('o_time_hint') }, [time,
+          perPartial.some(Boolean) ? note(t('ot_partial_bars')) : null]),
         grid(sect(t('o_act'), { help: 'activity', hint: t('o_act_hint') }, [act]),
           sect(t('o_side'), { help: 'side', hint: t('o_side_hint') }, [sides,
             note(o.sides.map(function (x) { return x.name + ': ' + t('o_avgctx', { v: tok(x.avg_context) }); }).join(' · '))]))
@@ -384,7 +386,7 @@
         return { name: t('t_' + x.key), color: TYPE_COLORS[x.key],
           values: per.map(function (p) { return p.weighted_by_type[x.key] || 0; }) };
       }) }, Object.assign({ title: function (i) { return per[i].label + (per[i].partial ? ' · ' + t('ot_partial', { n: per[i].days }) : ''); }, aria: t('o_time'), totalLabel: t('total') },
-        rangeOpts(per.map(function (p) { return p.key; }), o.timeline.kind)));
+        { partial: perPartial }, rangeOpts(per.map(function (p) { return p.key; }), o.timeline.kind)));
       Charts.bars(act, o.activities.map(function (a) {
         return { label: a.name, value: a.weighted, sub: fmt.pct(a.share) };
       }), { limit: 10 });
@@ -1527,7 +1529,7 @@
     tr_good_from: 'dobrze od {v}', tr_good_thr: 'próg: {v}', tr_of_week: 'tydzień {v}', tr_current: 'bieżący tydzień (w toku): {v}', tr_card: 'Karta →',
     sc_skip: 'Wynik tygodnia pomija obszary: {v} (wymagają pełnej analizy), a „Stały narzut rozmowy” liczy w nim także opisy nieużywanych skilli (karta Nawyków odejmuje je osobno) — dlatego różni się od wyniku karty Nawyków. Nadaje się do porównań między tygodniami, nie z kartą Nawyków.',
     tr_skipped: 'Pominięte w trendzie (wymagają pełnej analizy całego okresu): {v}. Zobacz je w widoku Nawyki.',
-    tr_split: 'Data zmiany', tr_split_default: 'Domyślnie', tr_split_hint: 'Własna data podziału porównania „przed / po”: tygodnie w całości przed nią kontra tygodnie od niej (tydzień z tą datą i niepełne tygodnie się nie liczą). Zapisana w adresie strony.',
+    tr_split: 'Data zmiany', tr_split_default: 'Domyślnie', tr_split_hint: 'Własna data podziału porównania „przed / po”: tygodnie w całości przed nią kontra tygodnie od niej (tydzień z tą datą i niepełne tygodnie się nie liczą). Zapamiętana w tej przeglądarce, wspólna z widokiem Efektywność; data w adresie strony ma pierwszeństwo, a zapamiętana data spoza okresu nie jest stosowana (porównanie domyślne).',
     tr_cmp_split: 'Przed {s} ({a} tyg.) a od {s} ({b} tyg.)',
     tr_scope: 'Trend obejmuje całą wczytaną historię ({r}). Wybierz okres u góry, żeby go zawęzić.',
     tr_few: 'Za mało historii', tr_one: 'Na razie jest jeden tydzień danych. Trend pojawi się, gdy będą co najmniej dwa — wróć za tydzień albo wybierz dłuższy okres.'
@@ -1544,7 +1546,7 @@
     tr_good_from: 'good from {v}', tr_good_thr: 'good: {v}', tr_of_week: 'week {v}', tr_current: 'this week (in progress): {v}', tr_card: 'Card →',
     sc_skip: 'The weekly score leaves out the areas {v} (they need the full analysis), and in it “Fixed conversation overhead” also counts the unused skills\' descriptions (the Habits card subtracts them apart) — so it differs from the Habits card score. Use it to compare weeks with each other, not with the Habits card.',
     tr_skipped: 'Left out of the trend (they need the full analysis of the whole period): {v}. See them in the Habits view.',
-    tr_split: 'Change date', tr_split_default: 'Default', tr_split_hint: 'Your own split date for the before / after comparison: full weeks entirely before it against full weeks from it on (the week containing the date and partial weeks do not count). Kept in the page address.',
+    tr_split: 'Change date', tr_split_default: 'Default', tr_split_hint: 'Your own split date for the before / after comparison: full weeks entirely before it against full weeks from it on (the week containing the date and partial weeks do not count). This browser remembers it, shared with the Efficiency view; a date in the page address wins, and a remembered date outside the period is not applied (default comparison).',
     tr_cmp_split: 'Before {s} ({a} wk) vs from {s} ({b} wk)',
     tr_scope: 'The trend covers the whole loaded history ({r}). Pick a period above to narrow it.',
     tr_few: 'Too little history', tr_one: 'There is one week of data so far. The trend appears with at least two — come back next week or pick a longer period.'
@@ -1564,7 +1566,32 @@
     ]);
   }
 
-  function trendSplit(ctx) { return /^\d{4}-\d{2}-\d{2}$/.test(ctx.extra.split || '') ? ctx.extra.split : null; }
+  /* the before / after split date, one rule for Trend and Efficiency: the date in the page address
+     wins; otherwise the date this browser remembers (ctr-work-split), but only when it lies inside
+     the period (a date outside it would leave one part empty: the view keeps its default
+     comparison and says so). -> {value, stored (remembered date, not applied)} */
+  var SPLIT_KEY = 'ctr-work-split';
+  function isDay(v) { return /^\d{4}-\d{2}-\d{2}$/.test(v || ''); }
+  function storedSplit() { try { var v = localStorage.getItem(SPLIT_KEY); return isDay(v) ? v : null; } catch (e) { return null; } }
+  function saveSplit(v) {
+    try { if (v) localStorage.setItem(SPLIT_KEY, v); else localStorage.removeItem(SPLIT_KEY); } catch (e) { /* private browsing */ }
+  }
+  /* the chosen period's first and last day (from: where the data starts, at the earliest; to: today at the latest) */
+  function periodBounds(ctx) {
+    var f = ctx.filters || {}, data = ctx.meta.range && ctx.meta.range.from, today = fmtIso(new Date());
+    var from = f.from && (!data || f.from > data) ? f.from : data;
+    return { from: from || null, to: f.to && f.to < today ? f.to : today };
+  }
+  function chosenSplit(ctx) {
+    if (ctx.extra.split != null) return { value: isDay(ctx.extra.split) ? ctx.extra.split : null, stored: null };
+    var v = storedSplit();
+    if (!v) return { value: null, stored: null };
+    var b = periodBounds(ctx);
+    var inside = (!b.from || b.from < v) && v <= b.to; // something before the date and something from it on
+    return inside ? { value: v, stored: null } : { value: null, stored: v };
+  }
+  function splitOutsideNote(sp) { return sp.stored ? h('p.w-warn', t('split_stored_out', { d: fmt.date(sp.stored) })) : null; }
+  function trendSplit(ctx) { return chosenSplit(ctx).value; }
 
   D.view('trend', {
     endpoints: ['trends'],
@@ -1576,22 +1603,28 @@
         return t('tr_week', { v: w.key }) + ' · ' + fmt.date(w.start) + ' – ' + fmt.date(w.end) +
           ' · ' + fmt.int(w.calls) + ' ' + t('tr_calls') + (w.partial ? ' · ' + t('ot_partial', { n: w.days }) : '') + (w.uncertain ? ' · ' + t('tr_uncertain') : '');
       });
+      var weekPartial = weeks.map(function (w) { return !!w.partial; });
       var stack = h('div.stack.flat');
       if (!ctx.route.pset && weeks.length) {
         root.appendChild(h('p.muted', t('tr_scope', { r: fmt.date(weeks[0].start) + ' – ' + fmt.date(weeks[weeks.length - 1].end) })));
       }
 
-      // own split date of the before / after comparison (kept in the URL hash)
-      var sp = trendSplit(ctx);
+      // own split date of the before / after comparison (address, else the one Efficiency remembers)
+      var chosen = chosenSplit(ctx), sp = chosen.value;
       var sdate = h('input.ctl', { type: 'date', 'aria-label': t('tr_split'), value: sp || '',
         min: ctx.meta.range && ctx.meta.range.from, max: fmtIso(new Date()) });
       sdate.addEventListener('change', function () {
-        if (/^\d{4}-\d{2}-\d{2}$/.test(sdate.value)) D.go({ extra: Object.assign({}, ctx.extra, { split: sdate.value }) });
+        if (!isDay(sdate.value)) return;
+        saveSplit(sdate.value);
+        D.go({ extra: Object.assign({}, ctx.extra, { split: sdate.value }) });
       });
       root.appendChild(h('div.w-ctl', [h('label.muted', [t('tr_split') + ' ', sdate]),
-        h('button.btn', { type: 'button', disabled: !sp, onclick: function () {
+        h('button.btn', { type: 'button', disabled: !sp && !chosen.stored, onclick: function () {
+          saveSplit(null);
           D.go({ extra: Object.assign({}, ctx.extra, { split: null }) });
         } }, t('tr_split_default')), qTip(t('tr_split_hint'))]));
+      var outNote = splitOutsideNote(chosen);
+      if (outNote) root.appendChild(outNote);
 
       if (!tr.enough_history) {
         stack.appendChild(sp ? D.stateBox('soon', t('tr_few'), tr.message) : D.stateBox('soon', t('tr_few'), t('tr_one')));
@@ -1599,10 +1632,11 @@
 
       // overall score
       var chart = box();
-      stack.appendChild(sect(t('tr_score'), { hint: t('tr_score_hint', { n: tr.few_calls }) + skipHint(tr) }, [chart]));
+      stack.appendChild(sect(t('tr_score'), { hint: t('tr_score_hint', { n: tr.few_calls }) + skipHint(tr) }, [chart,
+        weekPartial.some(Boolean) ? note(t('ot_partial_bars')) : null]));
       Charts.line(chart, { labels: labels, series: [{ name: t('tr_series'), values: weeks.map(function (w) { return w.score; }) }] },
         Object.assign({ yMax: 100, height: 220, area: true, fmt: function (v) { return Math.round(v) + ''; },
-          title: function (i) { return titles[i]; }, aria: t('tr_score'),
+          title: function (i) { return titles[i]; }, aria: t('tr_score'), partial: weekPartial,
           refLine: { value: 75, label: t('tr_good_from', { v: 75 }) },
           bands: [{ from: 0, to: 40, color: 'var(--bad)' }, { from: 40, to: 75, color: 'var(--warn)' },
             { from: 75, to: 100, color: 'var(--good)' }] }, rangeOpts(weeks.map(function (w) { return w.start; }), 'week')));
@@ -1644,7 +1678,7 @@
         var gd = a.thresholds && a.thresholds.good, up = a.thresholds && a.thresholds.higher_is_better;
         var ref = gd == null ? null : { value: gd, label: t('tr_good_thr', { v: (up ? '≥ ' : '≤ ') + metricText(gd, a.unit) }) };
         if (n >= 2) Charts.spark(spk, a.values, { refLine: ref, color: CHANGE_COLOR[a.change] || 'var(--acc)', height: 44,
-          labels: titles, fmt: function (v) { return metricText(v, a.unit); }, aria: a.title });
+          labels: titles, fmt: function (v) { return metricText(v, a.unit); }, aria: a.title, partial: weekPartial });
       });
       stack.appendChild(sect(t('tr_areas'), { hint: t('tr_areas_hint') }, [pctNote(tr.areas, 'pn_scope_week'), cards,
         tr.skipped.length ? note(t('tr_skipped', { v: tr.skipped.map(function (x) { return x.title; }).join(', ') })) : null]));
@@ -1660,7 +1694,7 @@
     w_tok: 'Tokeny ważone', w_tok_sub: 'całe zużycie okresu, także bez efektu',
     w_time: 'Praca i tokeny w czasie', w_time_hint: 'Słupki: wykonana praca ({name}), linia: tokeny ważone (prawa oś). Gdy słupki rosną szybciej niż linia, za te same tokeny robisz więcej.',
     w_tokens: 'tokeny ważone', w_cost: 'Tokeny na {u} w czasie', w_cost_hint: 'Ile tokenów ważonych przypadło na jedną jednostkę pracy w danym dniu (tygodniu). Niżej = lepiej. Dni bez pracy nie mają punktu.',
-    w_split: 'podział', w_cmp: 'Przed / po', w_cmp_hint: 'Porównanie dziennych średnich przed wybraną datą i od niej. Ustaw datę zmiany (np. optymalizacji CLAUDE.md, nowego nawyku) — zostanie zapamiętana w tej przeglądarce.',
+    w_split: 'podział', w_cmp: 'Przed / po', w_cmp_hint: 'Porównanie dziennych średnich przed wybraną datą i od niej. Ustaw datę zmiany (np. optymalizacji CLAUDE.md, nowego nawyku) — zostanie zapamiętana w tej przeglądarce i użyta też w Trendzie. Data w adresie strony ma pierwszeństwo; zapamiętana data spoza wybranego okresu nie jest stosowana (porównanie połów okresu).', split_stored_out: 'Zapamiętana data {d} jest poza okresem — porównanie domyślne.',
     w_cmp_auto: 'Bez wybranej daty porównuję pierwszą i drugą połowę okresu.', w_date: 'Data zmiany', w_half: 'Połowa okresu',
     w_before: 'Przed', w_after: 'Po', w_range: '{a} – {b} · {d} {d|dzień|dni|dni}', w_days_active: '{n} aktywnych',
     w_per_day: '{v} dziennie', w_tok_day: 'tokeny: {v} dziennie',
@@ -1679,7 +1713,7 @@
     w_tok: 'Weighted tokens', w_tok_sub: 'all usage of the period, with no effect too',
     w_time: 'Work and tokens over time', w_time_hint: 'Bars: work done ({name}), line: weighted tokens (right axis). When the bars grow faster than the line, you get more done for the same tokens.',
     w_tokens: 'weighted tokens', w_cost: 'Tokens per {u} over time', w_cost_hint: 'Weighted tokens per unit of work on the day (week). Lower = better. Days without work have no point.',
-    w_split: 'split', w_cmp: 'Before / after', w_cmp_hint: 'Daily averages before the chosen date and from it on. Set the date of a change (e.g. a CLAUDE.md optimisation, a new habit) — this browser remembers it.',
+    w_split: 'split', w_cmp: 'Before / after', w_cmp_hint: 'Daily averages before the chosen date and from it on. Set the date of a change (e.g. a CLAUDE.md optimisation, a new habit) — this browser remembers it and Trend uses it too. A date in the page address wins; a remembered date outside the chosen period is not applied (the halves of the period are compared).', split_stored_out: 'The remembered date {d} is outside the period — default comparison.',
     w_cmp_auto: 'With no date chosen, the first and second half of the period are compared.', w_date: 'Date of the change', w_half: 'Half of the period',
     w_before: 'Before', w_after: 'After', w_range: '{a} – {b} · {d} {d|day|days}', w_days_active: '{n} active',
     w_per_day: '{v} a day', w_tok_day: 'tokens: {v} a day',
@@ -1693,18 +1727,10 @@
     w_limits: 'Limitations', o_work: 'Tokens per task', o_work_sub: '{n} tasks · Efficiency →'
   });
 
-  var WORK_SPLIT_KEY = 'ctr-work-split';
   var WORK_MEASURES = ['tasks', 'commits', 'lines', 'files', 'sessions'];
   var SAME_PCT = 5; // a change of tokens per unit within ±5% is "no change"
 
-  function storedSplit() { try { return localStorage.getItem(WORK_SPLIT_KEY); } catch (e) { return null; } }
-  function saveSplit(v) {
-    try { if (v) localStorage.setItem(WORK_SPLIT_KEY, v); else localStorage.removeItem(WORK_SPLIT_KEY); } catch (e) { /* private browsing */ }
-  }
-  function workSplit(ctx) {
-    var v = ctx.extra.split != null ? ctx.extra.split : storedSplit();
-    return /^\d{4}-\d{2}-\d{2}$/.test(v || '') ? v : null;
-  }
+  function workSplit(ctx) { return chosenSplit(ctx).value; }
   function workMeasure(ctx) { return WORK_MEASURES.indexOf(ctx.extra.m) >= 0 ? ctx.extra.m : 'tasks'; }
   function chgText(v) { return v == null ? '—' : (v > 0 ? '+' : v < 0 ? '−' : '±') + fmt.num(Math.abs(v), Math.abs(v) < 10 ? 1 : 0) + '%'; }
   function perDay(v) { return v == null ? '—' : fmt.num(v, v < 10 ? 1 : 0); }
@@ -1780,8 +1806,8 @@
 
       // before / after first: the comparison is what the view is for
       var cmp = D.panel(t('w_cmp'), { hint: t('w_cmp_hint') });
-      var stored = workSplit(ctx);
-      var date = h('input.ctl', { type: 'date', 'aria-label': t('w_date'), value: c ? c.split : (stored || ''),
+      var chosen = chosenSplit(ctx), stored = chosen.value || chosen.stored;
+      var date = h('input.ctl', { type: 'date', 'aria-label': t('w_date'), value: c ? c.split : (chosen.value || ''),
         min: ctx.meta.range && ctx.meta.range.from, max: addDays(fmtIso(new Date()), 0) });
       date.addEventListener('change', function () {
         if (!/^\d{4}-\d{2}-\d{2}$/.test(date.value)) return;
@@ -1794,6 +1820,8 @@
       } }, t('w_half'));
       cmp.appendChild(h('div.w-ctl', [h('label.muted', [t('w_date') + ' ', date]), half,
         c && c.auto ? h('span.muted-s', t('w_cmp_auto')) : null]));
+      var outNote = splitOutsideNote(chosen);
+      if (outNote) cmp.appendChild(outNote);
       if (c) {
         var ch = c.change[m];
         if (c.outside) cmp.appendChild(h('p.w-warn', t('w_outside')));

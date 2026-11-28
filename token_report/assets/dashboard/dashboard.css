@@ -377,6 +377,10 @@ display:flex;justify-content:space-between;gap:12px;font-weight:600}
 .chart .col{transition:opacity .12s}
 .chart.hovering .col{opacity:.45}
 .chart.hovering .col.hot{opacity:1}
+/* a week the period only partly covers: lighter bars, dashed line, hollow points (Charts opts.partial) */
+.chart .col.partial rect,.chart .col.partial path{fill-opacity:.4}
+.chart .partial-ln{stroke-dasharray:4 3;stroke-linecap:butt}
+.chart .partial-pt{fill:var(--card);stroke-width:1.6}
 .chart .hit{fill:transparent;cursor:crosshair}
 .chart .guide{stroke:var(--faint);stroke-dasharray:3 3}
 .chart .mark{stroke:var(--fg);stroke-width:1.4;stroke-dasharray:5 4;opacity:.55}

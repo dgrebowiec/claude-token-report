@@ -344,6 +344,31 @@
 
   // ------------------------------------------------------------------ stacked bars over time
 
+  /* opts.partial [bool] (whole series, before zooming): periods the chosen period only partly
+     covers (a first / last partial week), drawn lighter or dashed so a short week does not read
+     as a drop */
+  function partialOf(opts, off) {
+    var p = opts.partial;
+    return function (i) { return !!(p && p[i + off]); };
+  }
+  /* the line through the points, in two paths: `solid`, and `dashed` for the segments that touch
+     a partial period */
+  function linePaths(values, px, py, isPartial) {
+    var solid = '', dashed = '', prev = -1, solidEnd = -1;
+    values.forEach(function (v, i) {
+      if (v == null) { prev = -1; return; }
+      var pt = px(i).toFixed(1) + ',' + py(v).toFixed(1);
+      if (prev >= 0 && (isPartial(i) || isPartial(prev))) {
+        dashed += 'M' + px(prev).toFixed(1) + ',' + py(values[prev]).toFixed(1) + 'L' + pt;
+      } else {
+        solid += (prev >= 0 && solidEnd === prev ? 'L' : 'M') + pt;
+        solidEnd = i;
+      }
+      prev = i;
+    });
+    return { solid: solid, dashed: dashed };
+  }
+
   function stacked(el, data, opts) {
     opts = opts || {};
     var fmt = opts.fmt || fmtTok, labels = data.labels || [], series = data.series || [];
@@ -393,9 +418,9 @@
           tx.textContent = lfmt(v);
         });
       }
-      var cols = [];
+      var cols = [], isPartial = partialOf(opts, off);
       for (var i = 0; i < n; i++) {
-        var col = svg('g', { 'class': 'col' }, g), acc = 0, lastK = -1;
+        var col = svg('g', { 'class': isPartial(i) ? 'col partial' : 'col' }, g), acc = 0, lastK = -1;
         series.forEach(function (s, k) { if (!hidden[k] && +vals[k][i] > 0) lastK = k; });
         series.forEach(function (s, k) {
           var v = hidden[k] ? 0 : (+vals[k][i] || 0);
@@ -416,15 +441,12 @@
       }
       var lcolor = (opts.line && opts.line.color) || 'var(--fg)';
       if (ln) {
-        var d = '', on = false;
-        ln.values.forEach(function (v, i) {
-          if (v == null) { on = false; return; }
-          d += (on ? 'L' : 'M') + (x(i) + band / 2).toFixed(1) + ',' + ly(v).toFixed(1);
-          on = true;
-        });
-        svg('path', { d: d, style: 'fill:none;stroke:' + lcolor + ';stroke-width:2.2;stroke-linejoin:round;stroke-linecap:round' }, g);
+        var lp = linePaths(ln.values, function (i) { return x(i) + band / 2; }, ly, isPartial);
+        svg('path', { d: lp.solid, style: 'fill:none;stroke:' + lcolor + ';stroke-width:2.2;stroke-linejoin:round;stroke-linecap:round' }, g);
+        if (lp.dashed) svg('path', { d: lp.dashed, 'class': 'partial-ln', style: 'fill:none;stroke:' + lcolor + ';stroke-width:2.2' }, g);
         if (n <= 40) ln.values.forEach(function (v, i) {
-          if (v != null) svg('circle', { cx: x(i) + band / 2, cy: ly(v), r: 2.6, style: 'fill:' + lcolor }, g);
+          if (v != null) svg('circle', { cx: x(i) + band / 2, cy: ly(v), r: 2.6, 'class': isPartial(i) ? 'partial-pt' : null,
+            style: (isPartial(i) ? 'stroke:' : 'fill:') + lcolor }, g);
         });
       }
       var mk = shiftMarker(opts.marker, off, n);
@@ -502,9 +524,10 @@
         svg('rect', { x: x0, width: x1 - x0, y: y(Math.min(b.to, top)), height: Math.max(0, y(b.from) - y(Math.min(b.to, top))),
           style: 'fill:' + b.color + ';opacity:' + (b.opacity || 0.08) }, g);
       });
+      var isPartial = partialOf(opts, off);
       series.forEach(function (s, k) {
         if (hidden[k]) return;
-        var d = '', area = '', start = null;
+        var area = '', start = null;
         s.values.forEach(function (v, i) {
           if (v == null) {
             if (start != null && opts.area && k === 0) area += 'L' + cx(i - 1) + ',' + yb + 'L' + cx(start) + ',' + yb + 'Z';
@@ -512,14 +535,16 @@
           }
           var cmd = start == null ? 'M' : 'L';
           if (start == null) start = i;
-          d += cmd + cx(i).toFixed(1) + ',' + y(v).toFixed(1);
           area += cmd + cx(i).toFixed(1) + ',' + y(v).toFixed(1);
         });
         if (start != null && opts.area && k === 0) area += 'L' + cx(n - 1) + ',' + yb + 'L' + cx(start) + ',' + yb + 'Z';
         if (opts.area && k === 0) svg('path', { d: area, style: 'fill:' + colors[k] + ';opacity:.12' }, g);
-        svg('path', { d: d, style: 'fill:none;stroke:' + colors[k] + ';stroke-width:2.2;stroke-linejoin:round;stroke-linecap:round' }, g);
+        var lp = linePaths(s.values, cx, y, isPartial);
+        svg('path', { d: lp.solid, style: 'fill:none;stroke:' + colors[k] + ';stroke-width:2.2;stroke-linejoin:round;stroke-linecap:round' }, g);
+        if (lp.dashed) svg('path', { d: lp.dashed, 'class': 'partial-ln', style: 'fill:none;stroke:' + colors[k] + ';stroke-width:2.2' }, g);
         if (n <= 40) s.values.forEach(function (v, i) {
-          if (v != null) svg('circle', { cx: cx(i), cy: y(v), r: 2.6, style: 'fill:' + colors[k] }, g);
+          if (v != null) svg('circle', { cx: cx(i), cy: y(v), r: 2.6, 'class': isPartial(i) ? 'partial-pt' : null,
+            style: (isPartial(i) ? 'stroke:' : 'fill:') + colors[k] }, g);
         });
       });
       var mk = shiftMarker(opts.marker, off, n);
@@ -663,7 +688,7 @@
       var y = function (v) { return H - pad - (v - min) / (max - min) * (H - 2 * pad); };
       var root = svg('svg', { viewBox: '0 0 ' + W + ' ' + H, preserveAspectRatio: 'none', role: 'img',
         'aria-label': opts.aria || '' }, el);
-      var d = '', last = -1;
+      var last = -1, isPartial = partialOf(opts, 0);
       if (ref) {
         svg('line', { x1: 0, x2: W, y1: y(ref.value), y2: y(ref.value), 'class': 'ref', 'vector-effect': 'non-scaling-stroke' }, root);
         if (ref.label) { // HTML, not SVG text: the svg is stretched (preserveAspectRatio none)
@@ -675,6 +700,7 @@
           el.appendChild(rl);
         }
       }
+      var d = '';
       values.forEach(function (v, i) {
         if (v == null) return;
         d += (last < 0 || values[i - 1] == null ? 'M' : 'L') + x(i).toFixed(1) + ',' + y(v).toFixed(1);
@@ -683,9 +709,21 @@
       var first = values.findIndex(function (v) { return v != null; });
       svg('path', { d: d + 'L' + x(last) + ',' + (H - pad) + 'L' + x(first) + ',' + (H - pad) + 'Z',
         style: 'fill:' + c + ';opacity:.13;stroke:none' }, root);
-      svg('path', { d: d, style: 'fill:none;stroke:' + c + ';stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round',
+      var lp = linePaths(values, x, y, isPartial);
+      svg('path', { d: lp.solid, style: 'fill:none;stroke:' + c + ';stroke-width:1.8;stroke-linejoin:round;stroke-linecap:round',
         'vector-effect': 'non-scaling-stroke' }, root);
-      var dot = svg('circle', { cx: x(last), cy: y(values[last]), r: 2.8, style: 'fill:' + c }, root);
+      if (lp.dashed) svg('path', { d: lp.dashed, 'class': 'partial-ln', style: 'fill:none;stroke:' + c + ';stroke-width:1.8',
+        'vector-effect': 'non-scaling-stroke' }, root);
+      values.forEach(function (v, i) { // partial periods: hollow points (the last one is the dot below)
+        if (v != null && i !== last && isPartial(i)) svg('circle', { cx: x(i), cy: y(v), r: 2.4, 'class': 'partial-pt', style: 'stroke:' + c }, root);
+      });
+      var dot = svg('circle', { cx: x(last), cy: y(values[last]), r: 2.8, 'class': isPartial(last) ? 'partial-pt' : null,
+        style: (isPartial(last) ? 'stroke:' : 'fill:') + c }, root);
+      var moveDot = function (i) {
+        dot.setAttribute('cx', x(i)); dot.setAttribute('cy', y(values[i]));
+        if (isPartial(i)) { dot.setAttribute('class', 'partial-pt'); dot.setAttribute('style', 'stroke:' + c); }
+        else { dot.removeAttribute('class'); dot.setAttribute('style', 'fill:' + c); }
+      };
       if (opts.labels) {
         var hit = svg('rect', { x: 0, y: 0, width: W, height: H, 'class': 'hit' }, root);
         hit.addEventListener('pointermove', function (ev) {
@@ -693,11 +731,11 @@
           var i = Math.round((ev.clientX - rect.left) / rect.width * (values.length - 1));
           i = Math.max(0, Math.min(values.length - 1, i));
           if (values[i] == null) return;
-          dot.setAttribute('cx', x(i)); dot.setAttribute('cy', y(values[i]));
+          moveDot(i);
           tip.show(ev.clientX, rect.top, { rows: [{ color: c, label: opts.labels[i], value: fmt(values[i]) }] });
         });
         hit.addEventListener('pointerleave', function () {
-          dot.setAttribute('cx', x(last)); dot.setAttribute('cy', y(values[last])); tip.hide();
+          moveDot(last); tip.hide();
         });
       }
     }

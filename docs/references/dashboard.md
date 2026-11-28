@@ -46,6 +46,12 @@ pierwszego wywołania magazynu), koniec = `min(to albo dziś, dziś)`. Projekt u
 od poniedziałku, nie daje więc tygodnia niepełnego. `timeline_json` / `week_coverage` dostają ten zakres z
 `overview_json`; bez zakresu (inne widoki osi) liczy się od pierwszego i ostatniego dnia z danymi.
 
+Rysowanie: `Charts.stacked`, `Charts.line` i `Charts.spark` przyjmują `opts.partial` (tablica bool na całą oś,
+przed powiększeniem) — słupki niepełnych tygodni są jaśniejsze (`.col.partial`, `fill-opacity`), odcinki linii
+dochodzące do nich przerywane (`.partial-ln`), a ich punkty puste (`.partial-pt`). Przegląd przekazuje flagi
+`timeline.periods[].partial` do sparkline'a karty i wykresu „w czasie” i dopisuje pod nim notkę
+(`ot_partial_bars`), gdy jakiś tydzień jest niepełny.
+
 ## Opcje
 
 **Kolejność wyboru portu:** `--port N` (ścisły) > zmienna `CLAUDE_TOKEN_REPORT_PORT` > zapisane `dashboard_port` > `8765`. Port ze zmiennej lub z ustawień zachowuje się jak domyślny (nasz działający dashboard jest używany ponownie, a port zajęty przez inny program → wolny port + jedna linia). Gdy źródło ≠ domyślne, jedna linia je podaje; wartość spoza 1–65535 lub nie-liczba → jedno ostrzeżenie i pominięcie. Konfigurator raportu nie ma pola na port (zapis tylko przez `--save-port`), ale zachowuje zapisaną wartość.
@@ -446,6 +452,13 @@ zawierający datę i tygodnie niepełne nie liczą się; gdy po którejś stroni
 `split` (też w `compare`). Zła data to 400. Obsługiwane osobno w `server.py` (nie liczy pełnego `aggregate()`
 okresu).
 
+Data podziału w widoku (wspólna z Efektywnością, `chosenSplit()` w `views.js`): `split` z hasha ma pierwszeństwo;
+bez niego widok bierze datę zapamiętaną w `localStorage` (`ctr-work-split`), ale tylko gdy leży w okresie
+(`początek < data ≤ koniec`; początek = `from` albo początek danych, koniec = `to` albo dziś). Zapamiętana data
+spoza okresu nie jest wysyłana — porównanie domyślne i ostrzeżenie „zapamiętana data {d} jest poza okresem”.
+Zmiana pola daty zapisuje ją w `localStorage` i w hashu; „Domyślnie” kasuje oba. Wykres wyniku i sparkline'y
+obszarów dostają `opts.partial` z `weeks[].partial` (rysowanie — „Oś czasu (przegląd)”).
+
 - Wybrane wywołania dzielone są na lokalne tygodnie kalendarzowe pon.–niedz. (`split_weeks()`; tygodnie bez wywołań
   między pierwszym a ostatnim też są, z `calls: 0`). Dla każdego tygodnia `card_of()` liczy
   `aggregate(..., hotspots=False)` i `habits(..., hotspots=False)` na wywołaniach tego tygodnia; przebudowa
@@ -555,7 +568,8 @@ W Cache: donut „Skład kontekstu (surowe tokeny)”, podpowiedź czasu życia 
 **Widok Efektywność** (`#/work`, w menu po Nawykach): przełącznik miary (`?m=commits|lines|files|sessions`,
 domyślnie zadania) z „?” definicji; karty: tokeny na jednostkę, wykonana praca, praca na 1M tokenów, tokeny
 ważone; panel **Przed / po** — pole daty zmiany (zapisane w `localStorage` pod `ctr-work-split` i w hashu jako
-`split`), przycisk „Połowa okresu” (kasuje datę), dwie karty „Przed” / „Po” (zakres, dni, praca i praca dziennie,
+`split`; ta sama data i ta sama zasada co w Trendzie: hash ma pierwszeństwo, zapamiętana data spoza okresu nie jest
+stosowana — połowy okresu i ostrzeżenie `split_stored_out`), przycisk „Połowa okresu” (kasuje datę), dwie karty „Przed” / „Po” (zakres, dni, praca i praca dziennie,
 tokeny na jednostkę, tokeny dziennie; po stronie „Po” plakietki zmiany: praca dziennie — wzrost zielony,
 tokeny na jednostkę — spadek zielony, ±5% szare) i werdykt jednym zdaniem; wykres **Praca i tokeny w czasie**
 (słupki pracy + linia tokenów na prawej osi, `Charts.stacked` z `opts.line`); wykres **Tokeny na jednostkę

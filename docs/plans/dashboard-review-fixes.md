@@ -27,7 +27,7 @@
 | 21 | Teksty kart: założenie subagentów, „ok. 2×” dla modelu, dwie liczby szumu Bash | DONE |
 | 22 | Ponowne odczyty: koszt z rzeczywistych powtórzonych wyników | DONE |
 | 23 | Nieużywane skille: koszt z listy skilli każdej rozmowy | DONE |
-| 24 | Niepełne tygodnie na wykresach i jedna zasada zapamiętania daty podziału | TODO |
+| 24 | Niepełne tygodnie na wykresach i jedna zasada zapamiętania daty podziału | DONE |
 | 25 | Narzędzia: aktywność Bash z udziałami, skille „średnio na rozmowę” | TODO |
 | 26 | Ceny: ostrzeżenie o modelach rozpoznanych tylko po rodzinie, także na Cache i Kontekście | TODO |
 | 27 | Wyszukiwanie sesji po id bez przypadkowych dopasowań | TODO |
