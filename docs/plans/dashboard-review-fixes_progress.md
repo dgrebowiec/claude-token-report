@@ -146,3 +146,7 @@ Plan: [dashboard-review-fixes.md](dashboard-review-fixes.md)
 - `cost_rule("subagents")`: założenie „szukanie w subagencie kosztuje ok. połowę”. Werdykt `bash_noise`: „z czego ponad próg 2k: X%”.
 - `_collect(calls, sessions, namer)` → `tool_key(res.name, namer)`: `big_results` przy `--private` pokazuje `mcp-N`. Przegląd habits.py: inne przecieki nazwy serwera MCP nie znalezione.
 - Testy: `tests.test_habits tests.test_dashboard_api` 87 OK.
+
+## 2026-11-28 — krok 22 DONE
+- `Rereads.repeat_ids` (id narzędzi powtórzonych Read) wypełnia `_find_rereads`; `_collect(..., repeat_ids)` sumuje `result_weight` tych wyników w `facts.reread_cost` (zastąpiło `read_cost`); `_rereads` bierze tę sumę jako koszt, `cost_rule("rereads")`: „rzeczywisty koszt powtórzonych odczytów”.
+- Testy: `tests.test_rereads tests.test_habits` + pełny zestaw 328 OK; nowy test: jeden duży powtórzony Read wśród małych → koszt = `result_weight` tego wyniku.

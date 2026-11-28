@@ -23,6 +23,7 @@ class RereadsTest(unittest.TestCase):
         rr = rereads(call(0, "Read", file_path="/p/a.kt"), call(1, "Read", file_path="/p/a.kt"))
         self.assertEqual((rr.reads, rr.repeats), (2, 1))
         self.assertEqual(rr.files["a.kt"], 1)
+        self.assertEqual(rr.repeat_ids, {1})  # the tool id of the second Read
 
     def test_edit_in_between_is_not(self):
         rr = rereads(call(0, "Read", file_path="/p/a.kt"), call(1, "Edit", file_path="/p/a.kt"),

@@ -362,6 +362,7 @@ class AreaTest(_Case):
     def test_rereads(self):
         s = stats_of()
         s.rereads.reads, s.rereads.repeats = 30, 10
+        s.rereads.repeat_ids = {"t0-0"}
         calls = [make_call(0, tools=[READ], result_tokens=1000)] + calls_of()[1:]
         h = area("rereads", s, calls)
         self.assertStatus(h, BAD)
@@ -370,6 +371,19 @@ class AreaTest(_Case):
         self.assertStatus(area("rereads", s), GOOD)
         s.rereads.reads = 5
         self.assertStatus(area("rereads", s), NA)
+
+    def test_rereads_cost_is_the_weight_of_the_repeated_results(self):
+        # one big repeated Read among many small first reads: not average * share of repeats
+        calls = [make_call(i, tools=[READ], result_tokens=100) for i in range(1, FEW_CALLS)]
+        big = make_call(0, tools=[READ], result_tokens=20000)
+        calls.insert(0, big)
+        s = stats_of(weighted=10 ** 9)
+        s.rereads.reads, s.rereads.repeats = 30, 10
+        s.rereads.repeat_ids = {"t0-0"}
+        res = next(r for r in iter_tool_results(calls) if r.tool_id == "t0-0")
+        expected = result_weight(res.tokens, res)
+        self.assertGreater(expected, 0)
+        self.assertAlmostEqual(area("rereads", s, calls).cost_weighted, expected)
 
     def test_explore(self):
         calls = calls_of(tools=[READ])

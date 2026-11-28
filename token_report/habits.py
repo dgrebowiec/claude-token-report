@@ -20,7 +20,7 @@ import collections
 import os
 import re
 from dataclasses import dataclass, field
-from typing import (TYPE_CHECKING, Any, Counter, DefaultDict, Dict, Iterable, List, Mapping,
+from typing import (TYPE_CHECKING, Any, Collection, Counter, DefaultDict, Dict, Iterable, List, Mapping,
                     Optional, Sequence)
 
 from .classify import EXPLORE_KEYS, activity_name, call_activities
@@ -189,7 +189,7 @@ class _Facts:
     model_saving: float = 0.0  # what those would weigh less on CHEAP_MODEL
     simple_agents: int = 0  # how many such agents (a conversation or a subagent run)
     known_results: int = 0  # tool results of a known size
-    read_cost: float = 0.0  # result cost of all Read results
+    reread_cost: float = 0.0  # result cost of the repeated Read results (Rereads.repeat_ids)
     out_main: float = 0.0  # weighted output tokens: main conversation
     out_sub: float = 0.0  # ... subagents
     out_parts: Dict[str, float] = field(default_factory=dict)  # weighted output by OUTPUT_PARTS
@@ -248,7 +248,8 @@ def output_parts(call: "Call") -> Dict[str, float]:
 
 def _collect(calls: Sequence["Call"],
              sessions: Optional[Mapping["SessionKey", "SessionMeta"]],
-             namer: Optional["Namer"] = None) -> _Facts:
+             namer: Optional["Namer"] = None,
+             repeat_ids: Collection[Any] = ()) -> _Facts:
     facts = _Facts()
     # per agent (the conversation or one subagent run): its weighted tokens, those of simple
     # activities and the saving a cheaper model would give on them. The model is chosen per
@@ -298,8 +299,8 @@ def _collect(calls: Sequence["Call"],
             continue
         facts.known_results += 1
         call = res.call
-        if res.name == "Read":
-            facts.read_cost += result_weight(res.tokens, res)
+        if res.name == "Read" and res.tool_id in repeat_ids:
+            facts.reread_cost += result_weight(res.tokens, res)
         if res.name == "Bash" or res.tokens < BIG_RESULT_TOKENS:
             continue
         cost = result_weight(res.tokens - BIG_RESULT_TOKENS, res)
@@ -691,7 +692,7 @@ def _rereads(c: _Ctx) -> Habit:
                  "conversation and has not changed\"."),
                L("Przy dużym pliku proś o konkretny fragment (Read z offset/limit).",
                  "For a large file ask for a specific part (Read with offset/limit).")]
-    cost = c.facts.read_cost * rr.repeats / rr.reads
+    cost = c.facts.reread_cost
     return _rated(c, key, title, _cost_status(cost, c.total), cost,
                   _detail(value, "%", L("odczytów plików, które powtarzały już przeczytany fragment",
                                         "of file reads that repeated a part already read")),
@@ -998,10 +999,10 @@ def cost_rule(key: str) -> str:
         "project_map": L("bez kosztu: ocena z liczby powtarzanych szukań i długości CLAUDE.md",
                          "no cost: rated from the number of repeated searches and the length of "
                          "CLAUDE.md"),
-        "rereads": L("koszt odczytów Read (z ponownym czytaniem do /compact) razy udział "
-                     "powtórzonych odczytów",
-                     "the cost of Read results (with the re-reading until /compact) times the "
-                     "share of repeated reads"),
+        "rereads": L("rzeczywisty koszt powtórzonych odczytów (z ponownym czytaniem do "
+                     "/compact)",
+                     "the actual cost of the repeated reads (with the re-reading until "
+                     "/compact)"),
         "explore": L(f"nadwyżka ponad {EXPLORE_GOOD_PCT}% zużycia",
                      f"the excess above {EXPLORE_GOOD_PCT}% of usage"),
         "output": L(f"nadwyżka wyjścia ponad {fmt_tok(OUTPUT_GOOD_TOKENS)} tokenów ważonych na prośbę",
@@ -1037,7 +1038,7 @@ def habits(stats: Stats, calls: Sequence["Call"],
     calls; `hotspots` says whether it ran with the project map and the waste analysis."""
     cwds = sorted({sessions[k].cwd for k in {c.session_key for c in calls} if sessions and k in sessions
                    and sessions[k].cwd})
-    ctx = _Ctx(stats, _collect(calls, sessions, namer), namer, hotspots, cwds)
+    ctx = _Ctx(stats, _collect(calls, sessions, namer, stats.rereads.repeat_ids), namer, hotspots, cwds)
     out = [area(ctx) for area in AREAS]
     for h in out:
         h.cost_rule = cost_rule(h.key)

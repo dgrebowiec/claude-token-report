@@ -5,8 +5,8 @@ import collections
 import datetime
 import os
 from dataclasses import dataclass, field
-from typing import (Counter, DefaultDict, Dict, Iterable, Iterator, List, Mapping, NamedTuple,
-                    Optional, Tuple)
+from typing import (Any, Counter, DefaultDict, Dict, Iterable, Iterator, List, Mapping, NamedTuple,
+                    Optional, Set, Tuple)
 
 from .classify import call_activities
 from .formatting import pct
@@ -159,6 +159,7 @@ class Rereads:
     reads: int = 0
     repeats: int = 0
     files: Counter[str] = field(default_factory=collections.Counter)
+    repeat_ids: Set[Any] = field(default_factory=set)  # tool ids of the repeated Read calls
 
 
 def _bucket_map() -> DefaultDict[str, Bucket]:
@@ -538,29 +539,30 @@ def _find_rereads(by_file: Mapping[FileKey, List[Call]],
     events: DefaultDict[FileKey, list] = collections.defaultdict(list)
     for file_key, calls in by_file.items():
         for call in calls:
-            for name, tool_input in call.tools.values():
+            for tool_id, (name, tool_input) in call.tools.items():
                 if name == "Bash":
                     # a command naming a file (a screenshot, a build, sed -i) may have changed it
                     events[file_key].append((call.time, "bash", str(tool_input.get("command") or ""),
-                                             None))
+                                             None, None))
                     continue
                 path = str(tool_input.get("file_path") or "")
                 if not path:
                     continue
                 if name in _EDIT_TOOLS:
-                    events[file_key].append((call.time, "edit", path, None))
+                    events[file_key].append((call.time, "edit", path, None, None))
                 elif name == "Read":
-                    events[file_key].append((call.time, "read", path, _read_range(tool_input)))
+                    events[file_key].append((call.time, "read", path, _read_range(tool_input),
+                                             tool_id))
     for meta in sessions.values():
         for t, file_key in meta.compactions:
             if file_key in events:
-                events[file_key].append((t, "compact", None, None))
+                events[file_key].append((t, "compact", None, None, None))
 
     out = Rereads()
     for evs in events.values():
         evs.sort(key=lambda e: e[0])
         in_context: DefaultDict[str, list] = collections.defaultdict(list)
-        for _t, kind, path, rng in evs:
+        for _t, kind, path, rng, tool_id in evs:
             if kind == "compact":
                 in_context.clear()
             elif kind == "edit":
@@ -575,5 +577,6 @@ def _find_rereads(by_file: Mapping[FileKey, List[Call]],
                 if any(max(rng[0], r[0]) <= min(rng[1], r[1]) for r in in_context[path]):
                     out.repeats += 1
                     out.files[namer.file(path)] += 1
+                    out.repeat_ids.add(tool_id)
                 in_context[path].append(rng)
     return out
