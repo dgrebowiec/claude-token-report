@@ -202,7 +202,7 @@ Przykład — `--short --diff` (en):
 
 - katalog (`--dir` albo `~/.claude/projects`) nie jest sprawdzany — `--dir /nieistniejący --dry-run` działa,
   wynik mówi „(nie sprawdzano)”;
-- `--session ID` nie jest szukana („szukana dopiero przy raporcie”); bez okresu — „cała sesja”;
+- `--session ID`: pełne id albo prefiks min. 6 znaków (bez dopasowania w środku id), `latest`/`last` bez zmian; nie jest szukana („szukana dopiero przy raporcie”); bez okresu — „cała sesja”;
 - plik z `--html` / `--md` nie powstaje („(nie zapisano)”).
 
 Treść (`options.describe_dry_run`, dwujęzyczna): okres (`periods.period_label`, ten sam co w nagłówku raportu),

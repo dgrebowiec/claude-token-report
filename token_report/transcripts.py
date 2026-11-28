@@ -129,7 +129,7 @@ def _main_transcripts(root: str) -> Iterator[Tuple[float, TranscriptFile]]:
 
 
 def find_session(root: str, ident: Optional[str]) -> Optional[Tuple[SessionKey, List[TranscriptFile]]]:
-    """most recent main transcript whose id starts with / contains ident ('latest' = newest),
+    """most recent main transcript whose id equals ident or starts with it (>= 6 chars) ('latest' = newest),
     together with the transcripts of its subagents"""
     ident = (ident or "latest").lower()
     best = None
@@ -139,10 +139,8 @@ def find_session(root: str, ident: Optional[str]) -> Optional[Tuple[SessionKey, 
             score = 1
         elif sid == ident:
             score = 3
-        elif sid.startswith(ident):
+        elif len(ident) >= 6 and sid.startswith(ident):
             score = 2
-        elif ident in sid:
-            score = 1
         else:
             continue
         if best is None or (score, mtime) > best[0]:

@@ -403,8 +403,11 @@ class ApiTest(_ServerCase):
         same = self.get_json("/api/session/" + SESSION + "?from=2030-01-01")
         self.assertEqual(same["detail"]["calls"], d.calls)
         self.get_json("/api/session/" + SESSION + "?model=gpt", status=400)
-        self.assertEqual(self.get_json("/api/session/2222")["detail"]["id"], OTHER_SESSION)
+        self.assertEqual(self.get_json("/api/session/22222222")["detail"]["id"], OTHER_SESSION)
         self.assertIn("error", self.get_json("/api/session/ffff9999", status=404))
+        self.assertIn("error", self.get_json("/api/session/ab", status=404))  # no mid-id match
+        self.assertIn("error", self.get_json("/api/session/aaaa-bbbb", status=404))
+        self.assertIn("error", self.get_json("/api/session/22222", status=404))  # prefix < 6
 
     def test_series_follow_the_timeline(self):
         calls, sessions = load(self.root, None, None)

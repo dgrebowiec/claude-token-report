@@ -320,7 +320,7 @@ class DataStore:
                 "filters": _filters_json(f), "empty": stats.n_calls == 0}
 
     def find_session(self, ident: str) -> Optional[SessionKey]:
-        """the session whose id equals / starts with / contains ident, like find_session() of
+        """the session whose id equals ident or starts with it (prefix of >= 6 chars), like find_session() of
         transcripts.py; among equally good matches the one with the latest call"""
         ident = ident.lower().strip()
         if not ident:
@@ -334,10 +334,8 @@ class DataStore:
                 score = 1
             elif sid == ident:
                 score = 3
-            elif sid.startswith(ident):
+            elif len(ident) >= 6 and sid.startswith(ident):
                 score = 2
-            elif ident in sid:
-                score = 1
             else:
                 continue
             rank = (score, calls[-1].time)

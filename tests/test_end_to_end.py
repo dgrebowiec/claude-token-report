@@ -268,8 +268,17 @@ class EndToEndTest(unittest.TestCase):
         with open(path, encoding="utf-8") as f:
             self.assertIn("Cache and repeats", f.read())
 
+    def test_find_session_matches_id_or_long_prefix_only(self):
+        from token_report.transcripts import find_session
+        self.assertEqual(find_session(self.root, SESSION)[0][1], SESSION)
+        self.assertEqual(find_session(self.root, SESSION[:8])[0][1], SESSION)
+        self.assertEqual(find_session(self.root, SESSION[:6])[0][1], SESSION)
+        self.assertIsNotNone(find_session(self.root, "latest"))
+        for bad in ("1111", "ab", "aaaa-bbbb", "bbbb"):  # short prefix / inside the id
+            self.assertIsNone(find_session(self.root, bad), bad)
+
     def test_session_and_list(self):
-        out = self.run_cli("--session", "1111")
+        out = self.run_cli("--session", "11111111")
         self.assertIn("SESSION PHASES", out)
         self.assertIn("now add a test", out)
         self.assertIn("SESSION DETAILS", out)
@@ -278,7 +287,7 @@ class EndToEndTest(unittest.TestCase):
         self.assertIn("xhigh", out)
         self.assertIn("review:login", out)
         self.assertIn("src/login.py", out)
-        short = self.run_cli("--session", "1111", "--short")
+        short = self.run_cli("--session", "11111111", "--short")
         self.assertIn("SESSION DETAILS", short)
         self.assertIn("SESSION PHASES", short)
         self.assertNotIn("TOKEN TYPES", short)
@@ -307,14 +316,14 @@ class EndToEndTest(unittest.TestCase):
             page = f.read()
         self.assertIn("Heaviest conversations", page)
         self.assertNotIn("Project map", page)
-        self.run_cli("--session", "1111", "--html", path)
+        self.run_cli("--session", "11111111", "--html", path)
         with open(path, encoding="utf-8") as f:
             page = f.read()
         self.assertIn("Session details", page)
         self.assertNotIn("<tr class=sess>", page)
 
     def test_private_session_detail(self):
-        out = self.run_cli("--session", "1111", "--private")
+        out = self.run_cli("--session", "11111111", "--private")
         self.assertNotIn("app.py", out)
         self.assertNotIn("review:login", out)
         self.assertNotIn("branch main", out)

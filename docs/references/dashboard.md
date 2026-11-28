@@ -23,7 +23,7 @@ odrzucane (kod ≠ 0), bo nazwy projektów nie mogą wyciec. Port zajęty przez 
 
 **Sesja.** `--session current` = najnowsza główna sesja projektu bieżącego katalogu
 (`~/.claude/projects/<cwd z każdym znakiem poza A-Za-z0-9 zamienionym na ->/*.jsonl`, bez subagentów);
-`--session ID` przyjmuje id lub jego początek. Przeglądarka otwiera `http://…/#/session/<id>` (adres jest
+`--session ID` przyjmuje pełne id lub jego początek (min. 6 znaków; fragment ze środka id nie pasuje; `/api/session/<id>` tak samo). Przeglądarka otwiera `http://…/#/session/<id>` (adres jest
 wypisywany) — przy nowym i przy działającym serwerze. Brak sesji → komunikat i otwarcie przeglądu.
 
 Po starcie polecenie wypisuje adres `http://127.0.0.1:<port>/` i (bez `--no-browser`) otwiera go przez
