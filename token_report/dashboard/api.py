@@ -707,7 +707,8 @@ def context_series(stats: Stats, calls: List[Call]) -> Dict[str, Any]:
         avg_weighted=_rounded([p.weighted / p.calls if p.calls else None for p in axis.periods]))
 
 
-def tools_series(stats: Stats, calls: List[Call], rows: Sequence[ToolRow]) -> Dict[str, Any]:
+def tools_series(stats: Stats, calls: List[Call], rows: Sequence[ToolRow],
+                 namer: Optional[Namer] = None) -> Dict[str, Any]:
     """weighted tokens of the largest tools (by weighted tokens) and the result tokens"""
     axis = Axis(stats)
     sums: Dict[str, List[float]] = {}
@@ -715,7 +716,7 @@ def tools_series(stats: Stats, calls: List[Call], rows: Sequence[ToolRow]) -> Di
     results = [0] * len(axis)
     for res, weighted in iter_tool_weights(calls):
         i = axis.index(res.call.time)
-        key = tool_key(res.name)[0]
+        key = tool_key(res.name, namer)[0]
         sums.setdefault(key, axis.zeros())[i] += weighted
         if res.tokens is not None:
             results[i] += res.tokens
@@ -997,7 +998,7 @@ def tools_json(stats: Stats, store: DataStore, f: Optional[Filters] = None) -> D
     totals = tool_totals(rows)
     return {
         "series": store.series("tools", f or Filters(),
-                               lambda st, calls: tools_series(st, calls, rows)),
+                               lambda st, calls: tools_series(st, calls, rows, store.namer)),
         "total_weighted": _r(total),
         "sub_share": _r(pct(stats.by_side["sub"].weighted if "sub" in stats.by_side else 0, total), 2),
         "tools": [_tool_row_json(r, total) for r in rows],
@@ -1099,7 +1100,7 @@ def _timeline_calls(calls: List[Call], meta: Optional[SessionMeta], namer: Namer
                              "waste": _r(waste), "ttl": int(ttl)}
     tools: Dict[int, List[Dict[str, Any]]] = collections.defaultdict(list)
     for res in iter_tool_results(calls):
-        key, name, _ = tool_key(res.name)
+        key, name, _ = tool_key(res.name, namer)
         text, hidden = describe_input(str(res.name), res.input, namer)
         tools[id(res.call)].append({"key": key, "name": name, "tokens": res.tokens,
                                     "input": text, "hidden": hidden})

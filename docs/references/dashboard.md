@@ -57,7 +57,7 @@ od poniedziałku, nie daje więc tygodnia niepełnego. `timeline_json` / `week_c
 | `--no-browser` | nie otwieraj przeglądarki, tylko wypisz adres |
 | `--days N` | wczytaj tylko ostatnie N dni kalendarzowych, licząc dziś (domyślnie cała historia); `N ≤ 0` → błąd |
 | `--dir KATALOG` | katalog transkryptów (domyślnie `~/.claude/projects`); brak katalogu → ten sam komunikat co w raporcie |
-| `--private` | ukryj nazwy projektów i treść próśb |
+| `--private` | ukryj nazwy projektów, serwerów MCP (`mcp-N`) i treść próśb |
 | `--session ID\|current` | od razu otwórz sesję (patrz wyżej) |
 | `-l pl\|en` | język interfejsu (domyślnie `en`) |
 
@@ -68,6 +68,10 @@ na innym adresie. Każda odpowiedź ma nagłówki `Cache-Control: no-store` i `X
 Pliki strony są serwowane tylko z białej listy nazw (`ASSET_TYPES` w `server.py`), więc żadna ścieżka
 (np. `/assets/../cli.py`) nie wyjdzie poza katalog strony — wszystko spoza listy to 404. Narzędzie niczego
 nie wysyła i nie zużywa tokenów; strona nie ładuje nic z zewnętrznych domen.
+
+Tryb `--private` ukrywa nazwy projektów, plików, skilli i agentów, treść próśb oraz nazwy serwerów MCP
+(`/api/tools` i oś czasu sesji pokazują `MCP mcp-1: <narzędzie>`, klucz `mcp__mcp-1__<narzędzie>`; numeracja
+w kolejności pojawiania się). Typy wbudowanych subagentów zostają jawne.
 
 Serwer odpowiada tylko na żądania z nagłówkiem `Host` równym `127.0.0.1:<port>` albo `localhost:<port>`;
 inny `Host` dostaje 403. Chroni to przed DNS rebinding (obca strona, której domena wskazuje na 127.0.0.1,

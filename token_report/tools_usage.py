@@ -26,13 +26,17 @@ INPUT_CHARS = 120  # a command or pattern in top_results is cut to this length
 _PATH_KEYS = ("file_path", "notebook_path", "path")
 
 
-def tool_key(name: Any) -> Tuple[str, str, Optional[str]]:
-    """(key, display name, MCP server) of a tool; MCP tools are told apart by server and tool"""
+def tool_key(name: Any, namer: Optional["Namer"] = None) -> Tuple[str, str, Optional[str]]:
+    """(key, display name, MCP server) of a tool; MCP tools are told apart by server and tool.
+    With a private namer the server is anonymised (`mcp-N`) in all three."""
     name = str(name or "?")
     if name.startswith("mcp__"):
         parts = name.split("__", 2)
         server = parts[1] if len(parts) > 1 else name
         tool = parts[2] if len(parts) > 2 else ""
+        if namer and namer.private:
+            server = namer.mcp(server)
+            name = f"mcp__{server}__{tool}" if len(parts) > 2 else f"mcp__{server}"
         return name, f"MCP {server}: {tool}" if tool else f"MCP {server}", server
     return name, name, None
 
@@ -101,10 +105,13 @@ def tool_usage(calls: Iterable["Call"], namer: Optional["Namer"] = None,
     rows: Dict[str, ToolRow] = {}
     for res, weighted in iter_tool_weights(calls, sessions):
         call = res.call
-        key, name, server = tool_key(res.name)
+        key, name, server = tool_key(res.name, namer)
         row = rows.get(key)
         if row is None:
-            row = rows[key] = ToolRow(key, name, classify_tool(res.name, res.input), server)
+            activity = classify_tool(res.name, res.input)
+            if server and activity.startswith("mcp:") and namer and namer.private:
+                activity = "mcp:" + server
+            row = rows[key] = ToolRow(key, name, activity, server)
         row.uses += 1
         if res.name == "Bash":
             act = classify_tool(res.name, res.input)
@@ -182,7 +189,7 @@ def top_results(calls: Iterable["Call"], n: int, namer: Optional["Namer"] = None
                           key=lambda r: (r.tokens, r.call.time))
     out = []
     for res in best:
-        key, name, _ = tool_key(res.name)
+        key, name, _ = tool_key(res.name, namer)
         text, hidden = describe_input(str(res.name), res.input, namer)
         out.append(TopResult(key, name, res.call, res.tokens or 0,
                              result_weight(res.tokens or 0, res),

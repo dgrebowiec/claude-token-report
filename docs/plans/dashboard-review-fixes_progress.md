@@ -97,3 +97,6 @@ Plan: [dashboard-review-fixes.md](dashboard-review-fixes.md)
 ## 2026-11-28 — krok 11 DONE
 - `/api/overview` `work.definition` (definicja zadania + uwaga o wszystkich tokenach okresu; test w `test_overview_matches_aggregate`); karta „Tokeny na zadanie” ma „?”. Znacznik `work_per_day` neutralny (`neutralBadge`).
 - Teksty pl+en: `weighted` (x2 dla 1 h, „przybliżenie”), `hit` (~90% heurystyka), `k_mix` „(surowe tokeny)” + x0,05, `k_ttl_hint` (Claude Code wybiera TTL, ustawienia), „Stały narzut” z „≈”. `tests.test_dashboard_api` + `test_dashboard_server` 68 OK. UI sprawdzi krok 28.
+
+## 2026-11-28 — krok 12 DONE
+- `Namer.mcp(server)` -> `mcp-N`; `tool_key(name, namer)` anonimizuje klucz/nazwę/serwer, przepięte w `tool_usage`, `top_results`, `tools_series`, `_timeline_calls`. Przy `--private` także `activity` wiersza (`mcp:<serwer>` wyciekało przez `classify_tool`) -> `mcp:mcp-N`. Testy `McpNamesTest`/`PrivateMcpNamesTest` (id wiadomości w fixtures muszą być unikalne między sesjami). `habits.py:303` przepina krok 21.

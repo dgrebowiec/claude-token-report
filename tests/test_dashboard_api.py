@@ -495,6 +495,50 @@ class PrivateApiTest(_ServerCase):
         self.assertEqual(data["summary"]["calls"], 2)
 
 
+MCP_SESSION = "77777777-aaaa-bbbb-cccc-000000000000"
+
+
+class _McpServerCase(_ServerCase):
+    """the two projects plus a session calling a tool of the MCP server `secret-server`"""
+
+    @classmethod
+    def setUpClass(cls):
+        i18n.set_lang("en")
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.root = os.path.join(cls.tmp.name, "projects")
+        make_two_projects(cls.root)
+        _write_jsonl(os.path.join(cls.root, PROJECT, MCP_SESSION + ".jsonl"), [
+            _user(0, "call the server"),
+            _assistant(1, "mcp1", _usage(write=20_000), tools=[("mcp__secret-server__do", {})]),
+            _result(1.5, "tu-mcp1-0", 4_000),
+            _assistant(2, "mcp2", _usage(cache_read=20_000)),
+        ])
+        cls.srv = dash.DashboardServer(0, root=cls.root, private=cls.private)
+        cls.thread = threading.Thread(target=cls.srv.serve_forever, daemon=True)
+        cls.thread.start()
+
+    def bodies(self):
+        return (self.request("/api/tools")[1], self.request("/api/session/" + MCP_SESSION)[1])
+
+
+class McpNamesTest(_McpServerCase):
+    def test_server_name_visible(self):
+        tools, session = self.bodies()
+        self.assertIn("secret-server", tools)
+        self.assertIn("secret-server", session)
+
+
+class PrivateMcpNamesTest(_McpServerCase):
+    private = True
+
+    def test_server_name_hidden(self):
+        for body in self.bodies():
+            self.assertNotIn("secret-server", body)
+        row = next(t for t in self.get_json("/api/tools")["tools"] if t["server"])
+        self.assertEqual((row["name"], row["key"], row["server"]),
+                         ("MCP mcp-1: do", "mcp__mcp-1__do", "mcp-1"))
+
+
 COMPACT_SESSION = "33333333-aaaa-bbbb-cccc-000000000000"
 SLICE_SESSION = "44444444-aaaa-bbbb-cccc-000000000000"
 MODEL_SESSION = "55555555-aaaa-bbbb-cccc-000000000000"
