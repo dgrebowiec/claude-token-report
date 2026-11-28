@@ -14,7 +14,7 @@ from .hotspots import ProjectHotspots, find_hotspots
 from .i18n import L, weekday
 from .naming import Namer
 from .periods import local_day
-from .pricing import cache_rewrite_waste, context_size
+from .pricing import TTL_MINUTES, cache_rewrite_waste, context_size, ttl_after
 from .transcripts import Call, FileKey, SessionKey, SessionMeta
 from .waste import Waste, find_waste
 
@@ -111,7 +111,6 @@ CAUSE_COMPACT = "compact"  # the conversation was compacted in between
 CAUSE_EXPIRED = "expired"  # the pause was longer than the cache lifetime
 CAUSE_OTHER = "other"  # none of the above: the transcript does not say
 CAUSES = (CAUSE_MODEL, CAUSE_COMPACT, CAUSE_EXPIRED, CAUSE_OTHER)
-TTL_MINUTES = {"5m": 5, "1h": 60}
 
 
 def gap_bucket(minutes: float) -> str:
@@ -374,22 +373,31 @@ def _add_call(stats: Stats, call: Call, sessions: Mapping[SessionKey, SessionMet
 def iter_rebuilds(calls: Iterable[Call]) -> Iterator[Tuple[Call, Call, float, float, float]]:
     """(call, previous call of the same file, minutes between them, extra weight, lifetime of
     the cache in minutes) for every call where an expired cache made most of the context be
-    written again"""
+    written again. Only calls of `calls` are reported, but a loaded call takes its previous call
+    and the lifetime from the whole loaded window (`Call.prev`, `Call.ttl_before`): the previous
+    call may be left out by a filter. A call built by hand (no `prev`) uses the call before it
+    in `calls`."""
     by_file: DefaultDict[FileKey, List[Call]] = collections.defaultdict(list)
     for call in calls:
         by_file[call.file_key].append(call)
     for file_calls in by_file.values():
-        ttl = TTL_MINUTES["5m"]  # of the last cache write; reads renew it but do not change it
-        for prev, call in zip(file_calls, file_calls[1:]):
-            if prev.tokens["cache_write_1h"]:
-                ttl = TTL_MINUTES["1h"]
-            elif prev.tokens["cache_write_5m"]:
-                ttl = TTL_MINUTES["5m"]
+        ttl: float = TTL_MINUTES["5m"]  # of the last cache write before `call` in `calls`
+        before: Optional[Call] = None
+        for call in file_calls:
+            if before is not None:
+                ttl = ttl_after(before.tokens, ttl)
+            prev, life = call.prev, call.ttl_before
+            if prev is None:
+                prev, life = before, ttl
+            before = call
+            if prev is None:
+                continue
             written = call.tokens["cache_write_5m"] + call.tokens["cache_write_1h"]
             if call.context < MIN_REBUILD_CTX or written < 0.5 * call.context:
                 continue
             gap = (call.time - prev.time).total_seconds() / 60
-            yield call, prev, gap, cache_rewrite_waste(call.tokens, call.model), ttl
+            yield call, prev, gap, cache_rewrite_waste(call.tokens, call.model), \
+                ttl if life is None else life
 
 
 def rebuild_cause(prev: Call, call: Call, compactions: List[datetime.datetime],

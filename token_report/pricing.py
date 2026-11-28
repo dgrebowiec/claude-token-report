@@ -105,6 +105,19 @@ def context_size(tokens: Mapping[str, float]) -> float:
             + tokens["cache_write_5m"] + tokens["cache_write_1h"])
 
 
+TTL_MINUTES = {"5m": 5, "1h": 60}  # lifetime of a cache write
+
+
+def ttl_after(tokens: Mapping[str, int], ttl: float) -> float:
+    """the cache lifetime once a call with these tokens is done: its write sets it, a call that
+    only reads renews the cache but keeps the lifetime of the last write"""
+    if tokens["cache_write_1h"]:
+        return TTL_MINUTES["1h"]
+    if tokens["cache_write_5m"]:
+        return TTL_MINUTES["5m"]
+    return ttl
+
+
 def weighted_by_type(tokens: Mapping[str, int], model: str) -> Dict[str, float]:
     """weighted tokens per token type: token type weight × model weight"""
     p_in, p_out, p_cache_read = price_for(model, context_size(tokens))

@@ -4,7 +4,7 @@
 
 | # | Krok | Status |
 |---|------|--------|
-| 1 | Liczby z całej rozmowy: poprzednie wywołanie, późniejsze odczyty i czas życia cache zapisane przy wczytaniu | TODO |
+| 1 | Liczby z całej rozmowy: poprzednie wywołanie, późniejsze odczyty i czas życia cache zapisane przy wczytaniu | DONE |
 | 2 | Uczciwa wycena wyniku narzędzia (zapis 1 h, pierwszy odczyt, długi prompt) | TODO |
 | 3 | Niepełne tygodnie i okna Pracy liczone od zakresu okresu | TODO |
 | 4 | Trend: „teraz” z ostatniego pełnego tygodnia i podpis wyniku tygodniowego | TODO |

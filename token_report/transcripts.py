@@ -1,6 +1,7 @@
 """Reading Claude Code transcripts (~/.claude/projects/**/*.jsonl) into model calls and sessions."""
 from __future__ import annotations
 
+import bisect
 import datetime
 import glob
 import json
@@ -9,7 +10,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, Iterator, List, NamedTuple, Optional, Set, Tuple
 
-from .pricing import context_size, split_usage, weighted_by_type
+from .pricing import TTL_MINUTES, context_size, split_usage, ttl_after, weighted_by_type
 
 SessionKey = Tuple[str, str]                  # (project dir, main session id)
 FileKey = Tuple[str, str, Optional[str]]      # SessionKey + agent id / "sidechain" / None
@@ -68,6 +69,15 @@ class Call:
     weighted_by_type: Dict[str, float] = field(default_factory=dict)
     weighted: float = 0.0
     context: int = 0
+    # filled in by load() from the whole loaded window, so a part of it (a filter, a slice of a
+    # session) still sees the calls around it; None for a call built by hand (tests).
+    # prev / next: the previous / next call of the same conversation file (None at its ends);
+    # later: calls of the file after this one up to its next /compact (they re-read its results);
+    # ttl_before: cache lifetime in minutes set by the last cache write before this call
+    prev: Optional["Call"] = field(default=None, repr=False, compare=False)
+    next: Optional["Call"] = field(default=None, repr=False, compare=False)
+    later: Optional[int] = field(default=None, repr=False, compare=False)
+    ttl_before: Optional[float] = field(default=None, repr=False, compare=False)
 
     def _finish(self) -> None:
         self.tokens = split_usage(self.usage or {})
@@ -402,7 +412,33 @@ class _Loader:
             call._finish()
             out.append(call)
         out.sort(key=lambda c: c.time)
+        _link_calls(out, self.sessions)
         return out, self.sessions
+
+
+def _link_calls(calls: List[Call], sessions: Dict[SessionKey, SessionMeta]) -> None:
+    """fills prev, next, later and ttl_before of the calls (sorted by time), file by file"""
+    compactions: Dict[FileKey, List[datetime.datetime]] = {}
+    for meta in sessions.values():
+        for t, file_key in meta.compactions:
+            compactions.setdefault(file_key, []).append(t)
+    by_file: Dict[FileKey, List[Call]] = {}
+    for call in calls:
+        by_file.setdefault(call.file_key, []).append(call)
+    for file_key, file_calls in by_file.items():
+        comp = sorted(compactions.get(file_key, []))
+        times = [c.time for c in file_calls]
+        ttl: float = TTL_MINUTES["5m"]
+        for index, call in enumerate(file_calls):
+            call.prev = file_calls[index - 1] if index else None
+            call.next = file_calls[index + 1] if index + 1 < len(file_calls) else None
+            later = len(file_calls) - index - 1
+            i = bisect.bisect_right(comp, call.time)  # the first /compact after the call
+            if i < len(comp):
+                later = min(later, max(0, bisect.bisect_left(times, comp[i]) - index - 1))
+            call.later = later
+            call.ttl_before = ttl
+            ttl = ttl_after(call.tokens, ttl)
 
 
 def load(root: str, start: Optional[datetime.datetime], end: Optional[datetime.datetime],

@@ -91,6 +91,14 @@ nie odczyta danych z API).
 Kod: `token_report/dashboard/api.py`. Liczby pochodzą z `aggregate()` (`stats.py`) — tej samej funkcji co
 w raportach; API niczego nie liczy po swojemu, tylko zamienia `Stats` na typy JSON (`*_json(stats)`).
 
+**Fragment a cała rozmowa.** Liczby fragmentu (filtr dat, modelu lub projektu, `calls=a-b` sesji) liczą
+odbudowy cache i późniejsze odczyty wyników z kontekstu całej rozmowy: `load()` zapisuje w każdym wywołaniu
+poprzednie i następne wywołanie tego samego pliku (`Call.prev`, `Call.next`), liczbę późniejszych wywołań do
+najbliższego `/compact` (`Call.later`) i czas życia cache z ostatniego zapisu przed nim (`Call.ttl_before`).
+`stats.iter_rebuilds()` i `waste.iter_tool_results()` biorą je stamtąd, więc odbudowa w pierwszym wywołaniu
+fragmentu (np. po zmianie modelu przy filtrze `model=`) jest widoczna, a wynik czytany po końcu filtra `to=`
+kosztuje tyle samo co bez filtra. Pierwsze wywołanie wczytanego okna (`--days`) nie ma poprzednika.
+
 **Wczytanie i cache.** `DataStore(root, days, private)` przy starcie serwera wczytuje transkrypty raz
 (`load()`; przy `--days N` od północy N−1 dni temu) i trzyma w pamięci wywołania, metadane sesji, jeden
 `Namer` i czas wczytania. Nazwę projektu każdej sesji ustala raz, w kolejności czasu, więc przy `--private`
@@ -193,8 +201,8 @@ ponownie przy każdym kolejnym wywołaniu tego samego pliku rozmowy (do `/compac
 Szacunek w tokenach ważonych: `tokeny × waga modelu × (W_WRITE_5M + W_CACHE_READ × liczba późniejszych
 wywołań w pliku)`. To ta sama funkcja (`waste.result_weight()`, iteracja `waste.iter_tool_results()`), której
 używa analiza szumu poleceń Bash (`--bash`); dla Bash różnica jest tylko taka, że `--bash` liczy koszt wyłącznie
-długich wyników bez ograniczenia wyjścia, a `/api/tools` — wszystkich. Kompaktowanie nie jest uwzględnione,
-więc przy długich rozmowach z `/compact` to górne oszacowanie.
+długich wyników bez ograniczenia wyjścia, a `/api/tools` — wszystkich. Liczba późniejszych wywołań
+(`Call.later`) kończy się na najbliższym `/compact` tego pliku i liczy też wywołania spoza filtra.
 
 Dalej `total_weighted` (tokeny ważone filtra, mianownik udziałów na stronie), `bash` i `skills` — te same dane
 co sekcje `--bash` i `--skills` raportu (`stats.waste`):
@@ -392,8 +400,8 @@ okresu).
 
 - Wybrane wywołania dzielone są na lokalne tygodnie kalendarzowe pon.–niedz. (`split_weeks()`; tygodnie bez wywołań
   między pierwszym a ostatnim też są, z `calls: 0`). Dla każdego tygodnia `card_of()` liczy
-  `aggregate(..., hotspots=False)` i `habits(..., hotspots=False)` tylko na wywołaniach tego tygodnia, więc
-  przebudowa, której poprzednie wywołanie było w tygodniu wcześniej, nie jest widoczna. Obszary wymagające pełnej
+  `aggregate(..., hotspots=False)` i `habits(..., hotspots=False)` na wywołaniach tego tygodnia; przebudowa
+  na początku tygodnia jest widoczna, bo poprzednie wywołanie bierze się z całej rozmowy (`Call.prev`). Obszary wymagające pełnej
   analizy (`NEEDS_HOTSPOTS`: szum Bash, skille, mapa projektu) są pominięte (`skipped`), więc wynik tygodnia
   może się różnić od wyniku z `/api/habits`.
 - Tygodnie niepełne (dane zaczynają się albo kończą w ich środku) są oznaczone `partial`/`days` i nie wchodzą do okien porównania.

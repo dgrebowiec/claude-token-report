@@ -174,8 +174,10 @@ def compaction_times(sessions: Optional[Mapping["SessionKey", "SessionMeta"]]
 def iter_tool_results(calls: Iterable["Call"],
                       sessions: Optional[Mapping["SessionKey", "SessionMeta"]] = None
                       ) -> Iterator[ToolResult]:
-    """every tool use, conversation file by file in time order. With `sessions` the re-reads
-    (`later`) stop at the next /compact of the conversation, which drops the result."""
+    """every tool use, conversation file by file in time order. The re-reads (`later`) of a
+    loaded call come from the whole loaded window (`Call.later`: up to the next /compact, which
+    drops the result), so a filter does not cut them; for a call built by hand they are counted
+    in `calls`, and with `sessions` stop at the next /compact of the conversation."""
     compactions = compaction_times(sessions)
     by_file: DefaultDict[Tuple, List["Call"]] = collections.defaultdict(list)
     for call in calls:
@@ -190,6 +192,8 @@ def iter_tool_results(calls: Iterable["Call"],
                 i = bisect.bisect_right(comp, call.time)
                 if i < len(comp):
                     later = min(later, max(0, bisect.bisect_left(times, comp[i]) - index - 1))
+            if call.later is not None:
+                later = call.later
             for tool_id, (name, tool_input) in call.tools.items():
                 chars = call.result_chars.get(tool_id)
                 yield ToolResult(call, tool_id, name, tool_input or {},

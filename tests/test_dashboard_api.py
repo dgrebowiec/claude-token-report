@@ -7,8 +7,8 @@ import threading
 import unittest
 from urllib.parse import quote
 
-from tests.test_end_to_end import (PROJECT, SESSION, _assistant, _usage, _user, _write_jsonl,
-                                   make_transcripts)
+from tests.test_end_to_end import (PROJECT, SESSION, _assistant, _ts, _usage, _user,
+                                   _write_jsonl, make_transcripts)
 from token_report import i18n
 from token_report.dashboard import api
 from token_report.dashboard import server as dash
@@ -16,8 +16,10 @@ from token_report.habits import AREA_KEYS
 from token_report.naming import Namer
 from token_report.session_detail import session_detail
 from token_report.stats import FEW_CALLS, SessionStats, Stats, aggregate
+from token_report.tools_usage import tool_usage
 from token_report.tooltips import HELP
 from token_report.transcripts import load
+from token_report.waste import CHARS_PER_TOKEN, result_weight
 
 OTHER_PROJECT = "-home-user-secretapp"
 OTHER_SESSION = "22222222-aaaa-bbbb-cccc-000000000000"
@@ -475,6 +477,128 @@ class PrivateApiTest(_ServerCase):
     def test_private_project_filter(self):
         data = self.get_json("/api/overview?project=project-2")
         self.assertEqual(data["summary"]["calls"], 2)
+
+
+COMPACT_SESSION = "33333333-aaaa-bbbb-cccc-000000000000"
+SLICE_SESSION = "44444444-aaaa-bbbb-cccc-000000000000"
+MODEL_SESSION = "55555555-aaaa-bbbb-cccc-000000000000"
+DAYS_SESSION = "66666666-aaaa-bbbb-cccc-000000000000"
+SONNET = "claude-sonnet-5"
+
+
+def _result(minutes, tool_use_id, chars):
+    return _user(minutes, [{"type": "tool_result", "tool_use_id": tool_use_id,
+                            "content": [{"type": "text", "text": "x" * chars}]}])
+
+
+def make_whole_conversation_sessions(root):
+    """sessions whose parts need the calls around them: a /compact, a rebuild, a model switch
+    and a result read again on the next day"""
+    _write_jsonl(os.path.join(root, PROJECT, COMPACT_SESSION + ".jsonl"), [
+        _user(0, "read the config"),
+        _assistant(1, "c1", _usage(write=30_000), tools=[("Read", {"file_path": "/tmp/a.py"})]),
+        _result(1.5, "tu-c1-0", 40_000),
+        _assistant(2, "c2", _usage(cache_read=30_000, write=10_000)),
+        {"type": "system", "subtype": "compact_boundary", "timestamp": _ts(3)},
+        _assistant(4, "c3", _usage(write=5_000)),
+        _assistant(5, "c4", _usage(cache_read=5_000)),
+    ])
+    _write_jsonl(os.path.join(root, PROJECT, SLICE_SESSION + ".jsonl"), [
+        _user(0, "find the leak"),
+        _assistant(1, "r0", _usage(write=30_000)),
+        _assistant(2, "r1", _usage(cache_read=30_000)),
+        # 70 minutes later the 5-minute cache is gone: call 2 writes the conversation again
+        _assistant(72, "r2", _usage(write=31_000), tools=[("Bash", {"command": "make"})]),
+        _result(72.5, "tu-r2-0", 8_000),
+        _assistant(73, "r3", _usage(cache_read=31_000)),
+        _assistant(74, "r4", _usage(cache_read=31_000)),
+        _assistant(75, "r5", _usage(cache_read=31_000)),
+    ])
+    _write_jsonl(os.path.join(root, PROJECT, MODEL_SESSION + ".jsonl"), [
+        _user(0, "switch the model"),
+        _assistant(1, "x0", _usage(write=30_000)),
+        _assistant(2, "x1", _usage(cache_read=30_000)),
+        _assistant(3, "x2", _usage(write=30_000), model=SONNET),
+        _assistant(4, "x3", _usage(cache_read=30_000), model=SONNET),
+    ])
+    _write_jsonl(os.path.join(root, PROJECT, DAYS_SESSION + ".jsonl"), [
+        _user(0, "search the logs"),
+        _assistant(1, "d0", _usage(write=30_000), tools=[("Grep", {"pattern": "error"})]),
+        _result(1.5, "tu-d0-0", 20_000),
+        _assistant(24 * 60, "d1", _usage(cache_read=30_000)),  # the next day
+        _assistant(24 * 60 + 1, "d2", _usage(cache_read=30_000)),
+    ])
+
+
+class WholeConversationTest(unittest.TestCase):
+    """a part of the calls (a filter, calls=a-b) counts rebuilds and re-reads of results with
+    the calls around it in the same conversation"""
+
+    @classmethod
+    def setUpClass(cls):
+        i18n.set_lang("en")
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.root = os.path.join(cls.tmp.name, "projects")
+        make_whole_conversation_sessions(cls.root)
+        cls.store = api.DataStore(cls.root)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def _key(self, session):
+        return (PROJECT, session)
+
+    def test_session_tools_stop_reading_a_result_at_compact(self):  # B1
+        data = self.store.session(COMPACT_SESSION, {})
+        calls = self.store.by_session[self._key(COMPACT_SESSION)]
+        expected = {r.key: r.result_cost for r in tool_usage(calls, sessions=self.store.sessions)}
+        got = {r["key"]: r["result_cost"] for r in data["tools"]}
+        self.assertEqual(got["Read"], round(expected["Read"], 1))
+        # read once again (by c2) before /compact dropped it
+        tokens = int(40_000 / CHARS_PER_TOKEN)
+        self.assertAlmostEqual(expected["Read"], result_weight(tokens, "claude-opus-5", 1))
+
+    def test_part_of_a_session_sees_the_call_before_it(self):  # B2
+        data = self.store.session(SLICE_SESSION, {"calls": ["2-3"]})
+        self.assertEqual(data["range"], {"from": 2, "to": 3, "n": 6})
+        self.assertIsNotNone(data["timeline"][0]["rebuild"])
+        self.assertEqual(data["timeline"][0]["rebuild"]["cause"], "expired")
+        self.assertIsNone(data["timeline"][1]["rebuild"])
+        self.assertEqual(data["detail"]["rebuilds"]["count"], 1)
+        card = {h["key"]: h for h in data["habits"]["habits"]}
+        self.assertEqual(card["cache"]["detail"]["value"], 1)
+        # the result of call 2 is read again by calls 3, 4 and 5, also those after the part
+        tokens = int(8_000 / CHARS_PER_TOKEN)
+        cost = {r["key"]: r["result_cost"] for r in data["tools"]}
+        self.assertEqual(cost["Bash"], round(result_weight(tokens, "claude-opus-5", 3), 1))
+
+    def test_model_filter_sees_the_switch(self):  # B3
+        data = self.store.endpoint("cache", {"model": [SONNET]})
+        causes = {c["key"]: c["count"] for c in data["rebuilds"]["by_cause"]}
+        self.assertEqual(causes["model"], 1)
+        self.assertEqual(data["rebuilds"]["count"], 1)
+        self.assertEqual(sum(data["series"]["rebuilds"]), 1)  # cache_series
+        card = {h["key"]: h for h in self.store.endpoint("habits", {"model": [SONNET]})["habits"]}
+        self.assertEqual(card["cache"]["detail"]["value"], 1)
+
+    def test_date_filter_keeps_later_reads(self):
+        whole = {r["key"]: r["result_cost"] for r in self.store.endpoint("tools", {})["tools"]}
+        day = {r["key"]: r["result_cost"]
+               for r in self.store.endpoint("tools", {"to": ["2026-09-01"]})["tools"]}
+        self.assertGreater(whole["Grep"], 0)
+        self.assertEqual(day["Grep"], whole["Grep"])
+
+    def test_calls_know_their_neighbours_and_repr_works(self):
+        calls = self.store.by_session[self._key(SLICE_SESSION)]
+        self.assertIsNone(calls[0].prev)
+        self.assertIs(calls[2].prev, calls[1])
+        self.assertIs(calls[1].next, calls[2])
+        self.assertIsNone(calls[-1].next)
+        self.assertEqual([c.later for c in calls], [5, 4, 3, 2, 1, 0])
+        self.assertEqual(calls[2].ttl_before, 5)
+        self.assertNotIn("prev=", repr(calls[2]))
+        self.assertEqual(calls[2], calls[2])
 
 
 if __name__ == "__main__":
