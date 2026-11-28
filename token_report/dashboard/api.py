@@ -26,8 +26,8 @@ from ..pricing import TOKEN_TYPES, long_prompt_weight, model_weight, type_name, 
 from ..report_text import cause_name
 from ..session_detail import SessionDetail, effort_name, session_detail, ultracode_text
 from ..stats import (CAUSES, CTX_BUCKETS, FEW_CALLS, GAP_BUCKETS, LONG_CONTEXT, Bucket, Period, Stats,
-                     _in_span, _ttl_kind, aggregate, cache_hit, cache_write_share, ctx_growth, day_range, filled_periods, iter_rebuilds,
-                     rebuild_cause, MAX_TIMELINE_DAYS)
+                     _in_span, aggregate, cache_hit, cache_write_share, ctx_growth, day_range, filled_periods, iter_rebuilds,
+                     rebuild_cause, ttl_kind_main, ttl_kind_sub, MAX_TIMELINE_DAYS)
 from ..tooltips import HELP
 from ..tools_usage import (ToolRow, TopResult, describe_input, iter_tool_weights, tool_key,
                            tool_totals, tool_usage, top_results)
@@ -284,7 +284,7 @@ class DataStore:
                                    and _in_span(p.time, (f.from_, f.to))) if meta else 0,
                     "rebuilds": rb.count if rb else 0,
                     "rebuild_waste": _r(rb.waste) if rb else 0.0,
-                    "ttl": _ttl_kind(s)})
+                    "ttl": ttl_kind_main(s), "ttl_sub": ttl_kind_sub(s)})
             self._session_rows[f] = rows
             return rows
 
@@ -930,7 +930,8 @@ def cache_json(stats: Stats, store: Optional[DataStore] = None,
             "top": top,
             "sessions": len(rb.by_session),
         },
-        "ttl_sessions": {k: stats.ttl_sessions[k] for k in ("5m", "1h", "mixed")},
+        "ttl_sessions": {side: {k: counter[k] for k in ("5m", "1h", "mixed")}
+                         for side, counter in (("main", stats.ttl_main), ("sub", stats.ttl_sub))},
         "rereads": {"reads": rr.reads, "repeats": rr.repeats,
                     "pct": _r(pct(rr.repeats, rr.reads)) if rr.reads else 0.0,
                     "files": [{"name": n, "count": k} for n, k in rr.files.most_common(TOP_FILES)]},

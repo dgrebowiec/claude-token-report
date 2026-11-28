@@ -29,8 +29,9 @@
     k_mix: 'Skład kontekstu (surowe tokeny)', k_mix_hint: 'Odczyt z cache waży x0,1 zwykłego wejścia (x0,05 w Opus 5.5 i Sonnet 5.5), zapis x1,25 (5 min) albo x2 (1 h). Im większa część z odczytu, tym taniej — powyżej ~90% to orientacyjnie dobry wynik (heurystyka). Niski udział oznacza częste zapisy od nowa: przerwy, zmiany modelu, nowe rozmowy.',
     k_cause: 'Przebudowy według przyczyny', k_cause_hint: 'Przebudowa = cała rozmowa zapisana do cache od nowa. Wywołuje ją przerwa dłuższa niż czas życia cache, zmiana modelu w środku rozmowy albo /compact. Zmiany modelu unikaj w długiej rozmowie.',
     k_gap: 'Przebudowy według przerwy', k_gap_hint: 'Przerwa przed przebudową. Krótsza niż czas życia cache („< 5 min”, przy cache 1 h także „5-60 min”) to przebudowa bez wygaśnięcia (np. zmiana modelu). Przed dłuższą przerwą dokończ wątek, a po powrocie rozważ /compact albo /clear.',
-    k_ttl: 'Czas życia cache w sesjach', k_ttl_hint: 'Czas życia wybiera Claude Code, nie ty: na subskrypcji główna rozmowa domyślnie dostaje 1 h (zapis x2), a subagenci i compaction 5 min (zapis x1,25). Zmienisz to ustawieniami promptCacheTtl i subagentPromptCacheTtl.',
+    k_ttl: 'Czas życia cache w sesjach', k_ttl_hint: 'Liczba sesji według czasu życia, osobno dla zapisów głównej rozmowy i subagentów („mieszany”: żaden nie ma 90%). Czas życia wybiera Claude Code, nie ty: na subskrypcji główna rozmowa domyślnie dostaje 1 h (zapis x2), a subagenci i compaction 5 min (zapis x1,25). Zmienisz to ustawieniami promptCacheTtl i subagentPromptCacheTtl.',
     k_ttl_5m: '5 min', k_ttl_1h: '1 h', k_ttl_mixed: 'mieszany', k_sessions: 'sesje',
+    k_ttl_main: 'Główna rozmowa', k_ttl_sub: 'Subagenci', k_ttl_none: 'Brak zapisów do cache.', k_ttl_n: '{n} {n|sesja|sesje|sesji}',
     k_top: 'Najdroższe przebudowy', k_top_hint: 'Pojedyncze zapisy rozmowy od nowa z największym nadmiarem. Kliknij sesję, żeby ją otworzyć.',
     k_files: 'Najczęściej czytane ponownie', k_files_hint: 'Pliki, które Claude czytał drugi raz, choć ten sam fragment był już w rozmowie i się nie zmienił. Co możesz zrobić: wskazuj dokładne miejsce (plik:linie), długie plany i notatki, do których Claude wraca, skracaj albo dziel. Poniżej ok. 5% odczytów to nie problem.',
     k_files_none: 'Brak ponownych odczytów w tym okresie.', k_rb_none: 'Brak przebudów cache w tym okresie.',
@@ -101,8 +102,9 @@
     k_mix: 'Context make-up (raw tokens)', k_mix_hint: 'A cache read weighs x0.1 of plain input (x0.05 in Opus 5.5 and Sonnet 5.5), a write x1.25 (5 min) or x2 (1 h). The bigger the read part, the cheaper — above ~90% is roughly a good result (a rule of thumb). A low share means frequent rewrites: pauses, model switches, new conversations.',
     k_cause: 'Rewrites by cause', k_cause_hint: 'A rewrite = the whole conversation written to the cache again. A pause longer than the cache lifetime, a model switch mid-conversation or /compact causes it. Avoid switching models in a long conversation.',
     k_gap: 'Rewrites by pause', k_gap_hint: 'The pause before the rewrite. Shorter than the cache lifetime (“< 5”, and with the 1-hour cache also “5-60”) is a rewrite that time did not cause (e.g. a model switch). Finish the thread before a long break, and consider /compact or /clear when you return.',
-    k_ttl: 'Cache lifetime of the sessions', k_ttl_hint: 'Claude Code picks the lifetime, not you: on a subscription the main conversation gets 1 h by default (write x2), subagents and compaction 5 min (write x1.25). Change it with the promptCacheTtl and subagentPromptCacheTtl settings.',
+    k_ttl: 'Cache lifetime of the sessions', k_ttl_hint: 'Sessions by lifetime, counted separately for main-conversation and subagent writes ("mixed": neither reaches 90%). Claude Code picks the lifetime, not you: on a subscription the main conversation gets 1 h by default (write x2), subagents and compaction 5 min (write x1.25). Change it with the promptCacheTtl and subagentPromptCacheTtl settings.',
     k_ttl_5m: '5 min', k_ttl_1h: '1 h', k_ttl_mixed: 'mixed', k_sessions: 'sessions',
+    k_ttl_main: 'Main conversation', k_ttl_sub: 'Subagents', k_ttl_none: 'No cache writes.', k_ttl_n: '{n} {n|session|sessions}',
     k_top: 'Costliest rewrites', k_top_hint: 'Single rewrites of the conversation with the most extra. Click a session to open it.',
     k_files: 'Most re-read files', k_files_hint: 'Files Claude read again although the same part was already in the conversation, unchanged. What you can do: point to the exact place (file:lines); shorten or split long plans and notes Claude keeps coming back to. Below about 5% of reads it is not a problem.',
     k_files_none: 'No repeated reads in this period.', k_rb_none: 'No cache rewrites in this period.',
@@ -444,9 +446,13 @@
       donut(mix, ctxTypes.map(function (k) {
         return { label: t('t_' + k), value: c.tokens[k] || 0, color: TYPE_COLORS[k] };
       }), { aria: t('k_mix') });
-      donut(ttl, ['5m', '1h', 'mixed'].map(function (k, i) {
-        return { label: t('k_ttl_' + k), value: c.ttl_sessions[k] || 0, color: ['var(--s2)', 'var(--s3)', 'var(--s5)'][i] };
-      }), { fmt: fmt.int, centerLabel: t('k_sessions'), legendValue: function (x) { return fmt.int(x.value); }, aria: t('k_ttl') });
+      ['main', 'sub'].forEach(function (side) {
+        var part = box(), counts = (c.ttl_sessions && c.ttl_sessions[side]) || {};
+        ttl.appendChild(h('div', [h('h3', t('k_ttl_' + side)), part]));
+        Charts.bars(part, ['5m', '1h', 'mixed'].map(function (k, i) {
+          return { label: t('k_ttl_' + k), value: counts[k] || 0, color: ['var(--s2)', 'var(--s3)', 'var(--s5)'][i] };
+        }), { fmt: function (v) { return t('k_ttl_n', { n: fmt.int(v) }); }, empty: t('k_ttl_none') });
+      });
       Charts.bars(cause, rb.by_cause.map(function (x) {
         return { label: x.name, value: x.count, sub: tok(x.waste) };
       }), { fmt: fmt.int, empty: t('k_rb_none') });

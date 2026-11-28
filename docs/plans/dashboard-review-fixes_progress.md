@@ -104,3 +104,8 @@ Plan: [dashboard-review-fixes.md](dashboard-review-fixes.md)
 ## 2026-11-28 — krok 13 DONE
 - `LONG_CONTEXT` = 200k (decyzja właściciela: jeden próg). `ContextBucket.sub_weighted`, `Stats.long_context_sub_weighted()`, `context_json.long_buckets_sub_pct` (% wagi kubełków 200k+ od subagentów); hero „w tym subagenci X%”. `context_series.avg_weighted` z wywołań głównej rozmowy (ta sama pętla co `avg_context`). `x_lc_sub`/`compact_no` „w tym okresie”.
 - Skutki progu: habits `long_context` (test przepisany na kontekst 400k → połowa ponad próg), raporty CLI i `session_detail` biorą próg z `LONG_CONTEXT` bez zmian kodu; README (2 linie) poprawione na 200k. Testy kroku 78 OK, pełne 312 OK.
+
+## 2026-11-28 — krok 14 DONE
+- `SessionStats.sub_writes_5m/1h` (część zapisów od subagentów); `Stats.ttl_main` / `ttl_sub` (liczniki 5m/1h/mixed); `ttl_kind_main()` / `ttl_kind_sub()` obok `_ttl_kind()` (wspólne `_ttl_of`, próg 90%). `Stats.ttl_sessions` bez zmian (CLI).
+- `cache_json.ttl_sessions` = `{main: {...}, sub: {...}}`; `session_rows.ttl` = główna rozmowa, nowe `ttl_sub`. Widok Cache: donut zastąpiony dwiema grupami słupków (`k_ttl_main`/`k_ttl_sub`, `k_ttl_n` z odmianą). `habits.py` rada o 5 min nadal na `ttl_sessions` — przepina krok 17 na `ttl_main`.
+- Testy kroku: 48 OK.

@@ -167,7 +167,9 @@ class ApiTest(_ServerCase):
         self.assertEqual(cache["rebuilds"]["top"][0]["project"], "/home/user/myproj")
         self.assertEqual(cache["rereads"]["repeats"], stats.rereads.repeats)
         self.assertEqual(cache["overhead"]["tokens"], int(stats.overhead_tokens))
-        ctx = self.get_json("/api/context")
+        self.assertEqual(cache["ttl_sessions"]["main"], {k: stats.ttl_main[k] for k in ("5m", "1h", "mixed")})
+        self.assertEqual(cache["ttl_sessions"]["sub"], {k: stats.ttl_sub[k] for k in ("5m", "1h", "mixed")})
+        ctx =self.get_json("/api/context")
         self.assertEqual(sum(b["calls"] for b in ctx["by_context"]), stats.n_calls)
         self.assertEqual(ctx["long_context"]["calls"], stats.long_context.calls)
         self.assertEqual(ctx["long_sessions"], [])  # no conversation reached LONG_CONTEXT

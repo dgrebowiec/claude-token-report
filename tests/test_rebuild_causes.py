@@ -113,6 +113,15 @@ class TurnsAndOverheadTest(unittest.TestCase):
         stats = aggregate(calls, {KEY: SessionMeta("proj")}, Namer(False), hotspots=False)
         self.assertEqual(stats.ttl_sessions["1h"], 1)
 
+    def test_cache_lifetime_main_and_subagents_apart(self):
+        sub = _call(2, cache_write=BIG)  # a subagent writes 5 min
+        sub.is_subagent, sub.agent_id, sub.file_key = True, "a1", KEY + ("a1",)
+        calls = [_call(0, cache_write=BIG, one_hour=True), _call(1, cache_read=BIG), sub]
+        stats = aggregate(calls, {KEY: SessionMeta("proj")}, Namer(False), hotspots=False)
+        self.assertEqual(stats.ttl_main["1h"], 1)
+        self.assertEqual(stats.ttl_sub["5m"], 1)
+        self.assertEqual(stats.ttl_main["mixed"] + stats.ttl_sub["mixed"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

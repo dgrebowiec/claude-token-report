@@ -95,6 +95,8 @@ class SessionStats:
     compactions: int = 0
     writes_5m: int = 0  # cache writes with the 5-minute lifetime
     writes_1h: int = 0  # cache writes with the 1-hour lifetime
+    sub_writes_5m: int = 0  # of the above, written by subagents
+    sub_writes_1h: int = 0
 
 
 class RebuildEvent(NamedTuple):
@@ -191,6 +193,8 @@ class Stats:
     overhead_tokens: float = 0.0  # median context of a conversation's first call: the fixed part
     overhead_weighted: float = 0.0  # weight of re-reading that fixed part in every call
     ttl_sessions: Counter[str] = field(default_factory=collections.Counter)  # "5m" / "1h" / "mixed"
+    ttl_main: Counter[str] = field(default_factory=collections.Counter)  # the same, main-conversation writes only
+    ttl_sub: Counter[str] = field(default_factory=collections.Counter)  # the same, subagent writes only
     span: Tuple[Optional[datetime.date], Optional[datetime.date]] = (None, None)  # requested days
 
     @property
@@ -307,6 +311,9 @@ def aggregate(calls: List[Call], sessions: Mapping[SessionKey, SessionMeta],
         ttl = _ttl_kind(sess)
         if ttl:
             stats.ttl_sessions[ttl] += 1
+        for counter, kind in ((stats.ttl_main, ttl_kind_main(sess)), (stats.ttl_sub, ttl_kind_sub(sess))):
+            if kind:
+                counter[kind] += 1
         if sess.long_calls:
             lc = stats.long_context
             lc.sessions += 1
@@ -370,6 +377,8 @@ def _add_call(stats: Stats, call: Call, sessions: Mapping[SessionKey, SessionMet
     s.writes_1h += call.tokens["cache_write_1h"]
     if call.is_subagent:
         s.subagent_weighted += w
+        s.sub_writes_5m += call.tokens["cache_write_5m"]
+        s.sub_writes_1h += call.tokens["cache_write_1h"]
     else:
         s.max_context = max(s.max_context, call.context)
         if call.context >= LONG_CONTEXT:
@@ -444,16 +453,31 @@ def _find_rebuilds(by_file: Mapping[FileKey, List[Call]],
     return out
 
 
-def _ttl_kind(s: SessionStats) -> Optional[str]:
-    """the cache lifetime a session's writes mostly used, None when it wrote nothing"""
-    total = s.writes_5m + s.writes_1h
+def _ttl_of(writes_5m: int, writes_1h: int) -> Optional[str]:
+    """the cache lifetime the writes mostly used, None when there were none"""
+    total = writes_5m + writes_1h
     if not total:
         return None
-    if s.writes_1h >= 0.9 * total:
+    if writes_1h >= 0.9 * total:
         return "1h"
-    if s.writes_5m >= 0.9 * total:
+    if writes_5m >= 0.9 * total:
         return "5m"
     return "mixed"
+
+
+def _ttl_kind(s: SessionStats) -> Optional[str]:
+    """the cache lifetime a session's writes (main conversation and subagents) mostly used"""
+    return _ttl_of(s.writes_5m, s.writes_1h)
+
+
+def ttl_kind_main(s: SessionStats) -> Optional[str]:
+    """the cache lifetime the main conversation's writes mostly used"""
+    return _ttl_of(s.writes_5m - s.sub_writes_5m, s.writes_1h - s.sub_writes_1h)
+
+
+def ttl_kind_sub(s: SessionStats) -> Optional[str]:
+    """the cache lifetime the subagents' writes mostly used"""
+    return _ttl_of(s.sub_writes_5m, s.sub_writes_1h)
 
 
 def _overhead(calls: List[Call], sessions: Mapping[SessionKey, SessionMeta]
