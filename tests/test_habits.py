@@ -142,6 +142,19 @@ class AreaTest(_Case):
         s.tokens.clear()
         self.assertStatus(area("cache", s), NA)
 
+    def test_cache_verdict_decimal_comma_follows_language(self):
+        def verdict():
+            s = stats_of()
+            s.rebuilds.count, s.rebuilds.waste = 2, 120.0  # 12.0% of usage
+            s.rebuilds.waste_by_cause[CAUSE_EXPIRED] = 120.0
+            s.rebuilds.by_cause[CAUSE_EXPIRED] = 2
+            return area("cache", s).verdict
+        self.assertIn("12.0%", verdict())
+        i18n.set_lang("pl")
+        v = verdict()
+        self.assertIn("12,0%", v)
+        self.assertNotIn("12.0%", v)
+
     def test_long_context_counts_the_part_above_the_limit(self):
         long_usage = {"input_tokens": 100, "cache_read_input_tokens": 199_900, "output_tokens": 50}
         calls = calls_of()
@@ -568,10 +581,10 @@ class ScoreTest(_Case):
         i18n.set_lang("pl")
         try:
             self.assertEqual(conclusion_text(GOOD, 0.0), "W porządku: nic tu nie trzeba zmieniać.")
-            self.assertIn("kosztuje tylko 0.5% zużycia", conclusion_text(MINOR, 0.5))
+            self.assertIn("kosztuje tylko 0,5% zużycia", conclusion_text(MINOR, 0.5))
             self.assertIn("kosztu nie da się policzyć", conclusion_text(MINOR, 0.0, has_cost=False))
-            self.assertIn("Do poprawy: kosztuje 3.0% zużycia", conclusion_text(WARN, 3.0))
-            self.assertIn("Źle: kosztuje 6.0% zużycia", conclusion_text(BAD, 6.0))
+            self.assertIn("Do poprawy: kosztuje 3,0% zużycia", conclusion_text(WARN, 3.0))
+            self.assertIn("Źle: kosztuje 6,0% zużycia", conclusion_text(BAD, 6.0))
             self.assertEqual(status_name(MINOR), "drobne")
         finally:
             i18n.set_lang("en")

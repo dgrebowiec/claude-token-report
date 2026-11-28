@@ -4,7 +4,7 @@ from __future__ import annotations
 import os
 from typing import Optional
 
-from .i18n import L
+from .i18n import L, get_lang
 
 
 def fmt_tok(n: float) -> str:
@@ -18,6 +18,12 @@ def fmt_tok(n: float) -> str:
     if round(a) >= 1000:
         return f"{n / 1e3:.0f}k"
     return f"{n:.0f}"
+
+
+def fmt_num(x: float, digits: int = 1) -> str:
+    """fixed-point number, with a decimal comma in Polish"""
+    out = f"{x:.{digits}f}"
+    return out.replace(".", ",") if get_lang() == "pl" else out
 
 
 def fmt_int(n: float) -> str:

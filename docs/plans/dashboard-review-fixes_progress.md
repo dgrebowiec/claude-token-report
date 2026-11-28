@@ -78,3 +78,8 @@ Plan: [dashboard-review-fixes.md](dashboard-review-fixes.md)
 - `fmt_tok` (Python) i `Charts.fmtTok` (JS): zaokrąglenie do dokładności jednostki przed wyborem jednostki (999 600 → „1.0M”, 999 960 000 → „1.00B”, 999,6 → „1k”).
 - Po polsku `fmtTok`, `fmt.num`, `fmt.pct` dają przecinek (`dec()` w dashboard.js); sprawdzono grepem — wyniki nie wracają do obliczeń ani do `input`.
 - Nowy `tests/test_dashboard_js.py` (node z atrapą `window`/`document`/`addEventListener`, pomijany bez node); `tests.test_units` + `tests.test_dashboard_js` 20 OK.
+
+## 2026-11-28 — krok 8 DONE
+- JS: `t()` w `dashboard.js` rozumie formy liczby `{n|jeden|kilka|wiele}` (pl: 1 / 2–4 poza 12–14 / reszta; en: 1 / reszta) przez `plural()`; użyte w kluczach: `h_areas`, `w_range`, `k_rb_sub`, `n_uses_sub`, `sl_count`, `s_req_sub`, `s_prompts_priv` (pl i en). Usunięta spacja przed kropką w `tr_areas_hint` (pl). Pominięte (przymiotnik/zmienna odmiana): `n_res_sub`, `n_skills_sub`, `w_days_active`.
+- Python: `formatting.fmt_num(x, digits=1)` z przecinkiem przy `pl`; werdykty w `habits.py` (cache, długi kontekst, szum Bash, duże wyniki) i `conclusion_text` używają jej. Testy conclusion_text w pl oczekują teraz przecinka.
+- Test: `test_cache_verdict_decimal_comma_follows_language` w `tests/test_habits.py`; `tests.test_habits` + `test_dashboard_js` + `test_units` OK. Odmiana sprawdzona ad hoc w node (1, 2, 5, 12, 22, „1 234”); krok 28 sprawdzi w UI.

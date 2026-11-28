@@ -70,8 +70,23 @@
 
   function t(key, vars) {
     var s = (I18N[lang] && I18N[lang][key]) || I18N.en[key] || key;
-    if (vars) s = s.replace(/\{(\w+)\}/g, function (m, k) { return vars[k] != null ? vars[k] : m; });
+    if (vars) {
+      // plural forms: {n|one|few|many} in Polish (1 / 2-4 except 12-14 / the rest), {n|one|other} in English
+      s = s.replace(/\{(\w+)\|([^}]+)\}/g, function (m, k, forms) {
+        return vars[k] != null ? plural(vars[k], forms.split('|')) : m;
+      });
+      s = s.replace(/\{(\w+)\}/g, function (m, k) { return vars[k] != null ? vars[k] : m; });
+    }
     return s;
+  }
+
+  function plural(n, f) {
+    n = Math.abs(parseFloat(String(n).replace(/\s/g, '').replace(',', '.')));
+    if (lang !== 'pl') return n === 1 ? f[0] : f[f.length > 1 ? 1 : 0];
+    if (n === 1) return f[0];
+    var i = n % 10, j = n % 100;
+    if (n === Math.floor(n) && i >= 2 && i <= 4 && !(j >= 12 && j <= 14)) return f[1];
+    return f[2] || f[1];
   }
 
   // ------------------------------------------------------------------ DOM and formatting

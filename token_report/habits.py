@@ -24,7 +24,7 @@ from typing import (TYPE_CHECKING, Any, Counter, DefaultDict, Dict, Iterable, Li
                     Optional, Sequence)
 
 from .classify import EXPLORE_KEYS, activity_name, call_activities
-from .formatting import fmt_tok, home_relative, pct
+from .formatting import fmt_num, fmt_tok, home_relative, pct
 from .hotspots import LARGE_FILE, LONG_INSTRUCTIONS
 from .i18n import L
 from .pricing import model_weight, weighted_by_type
@@ -125,7 +125,7 @@ def _cost_status(cost: float, total: float) -> str:
 
 def conclusion_text(status: str, cost_pct: Optional[float], has_cost: bool = True) -> str:
     """the one-sentence conclusion of an area by its status (cost_pct: its share of usage)"""
-    p = f"{cost_pct or 0.0:.1f}"
+    p = fmt_num(cost_pct or 0.0)
     if status == GOOD:
         return L("W porządku: nic tu nie trzeba zmieniać.", "Fine: nothing to change here.")
     if status == MINOR:
@@ -365,11 +365,11 @@ def _cache(c: _Ctx) -> Habit:
     actions = [action_cache()]
     if rb.count:
         cause = max(rb.waste_by_cause, key=lambda k: rb.waste_by_cause[k])
-        verdict = L(f"{rb.count} razy cache wygasł i rozmowa była zapisana od nowa: to {value:.1f}% "
+        verdict = L(f"{rb.count} razy cache wygasł i rozmowa była zapisana od nowa: to {fmt_num(value)}% "
                     f"zużycia ({fmt_tok(rb.waste)} tokenów ważonych). Najwięcej kosztowała "
                     f"przyczyna „{cause_name(cause)}” ({rb.by_cause[cause]}×).",
                     f"{rb.count} times the cache expired and the conversation was written again: "
-                    f"{value:.1f}% of usage ({fmt_tok(rb.waste)} weighted tokens). The costliest "
+                    f"{fmt_num(value)}% of usage ({fmt_tok(rb.waste)} weighted tokens). The costliest "
                     f"cause: '{cause_name(cause)}' ({rb.by_cause[cause]}×).")
         if cause == CAUSE_MODEL:
             actions.insert(0, L("Nie zmieniaj modelu (/model) w środku długiej rozmowy: po zmianie "
@@ -412,9 +412,9 @@ def _long_context(c: _Ctx) -> Habit:
     lc = s.long_context
     cost = c.facts.long_cost
     verdict = L(f"Wywołania przy kontekście od {k}k to {value:.0f}% zużycia; samo czytanie tej "
-                f"części kontekstu, która przekraczała {k}k, to {pct(cost, c.total):.1f}%.",
+                f"części kontekstu, która przekraczała {k}k, to {fmt_num(pct(cost, c.total))}%.",
                 f"Calls with {k}k of context or more are {value:.0f}% of usage; reading just the "
-                f"part of the context above {k}k is {pct(cost, c.total):.1f}%.")
+                f"part of the context above {k}k is {fmt_num(pct(cost, c.total))}%.")
     if lc.sessions:
         verdict += L(f" Rozmowy, które przekroczyły {LONG_CONTEXT // 1000}k kontekstu: "
                      f"{lc.sessions}, w tym bez /compact: {lc.uncompacted_sessions}.",
@@ -451,9 +451,9 @@ def _bash_noise(c: _Ctx) -> Habit:
         return _na(key, title, why, L("Za mało danych: brak wyników poleceń Bash.",
                                       "Too little data: no Bash results."), limits, "%")
     value = pct(w.noisy_weighted, c.total)
-    verdict = L(f"Długie wyniki Bash bez ograniczenia wyjścia to {value:.1f}% zużycia (ok. "
+    verdict = L(f"Długie wyniki Bash bez ograniczenia wyjścia to {fmt_num(value)}% zużycia (ok. "
                 f"{fmt_tok(w.noisy_tokens)} tokenów w {w.bash_results} wynikach poleceń).",
-                f"Long Bash results with no output limit are {value:.1f}% of usage (about "
+                f"Long Bash results with no output limit are {fmt_num(value)}% of usage (about "
                 f"{fmt_tok(w.noisy_tokens)} tokens across {w.bash_results} command results).")
     actions = []
     if w.families:
@@ -855,11 +855,11 @@ def _big_results(c: _Ctx) -> Habit:
         tool, n = f.big_tools.most_common(1)[0]
         verdict = L(f"{f.big_count} wyników narzędzi (poza Bash) miało ponad "
                     f"{BIG_RESULT_TOKENS // 1000}k tokenów; z ponownym czytaniem do /compact "
-                    f"to ok. {value:.1f}% zużycia (liczona tylko część ponad ten próg, górne "
+                    f"to ok. {fmt_num(value)}% zużycia (liczona tylko część ponad ten próg, górne "
                     f"oszacowanie). Najwięcej: {tool} ({n}×).",
                     f"{f.big_count} tool results (other than Bash) had more than "
                     f"{BIG_RESULT_TOKENS // 1000}k tokens; with the re-reads until /compact "
-                    f"it is about {value:.1f}% of usage (only the part above that limit is "
+                    f"it is about {fmt_num(value)}% of usage (only the part above that limit is "
                     f"counted, an upper estimate). The most: {tool} ({n}×).")
         if tool == "Read":
             actions.append(L("Czytaj fragmenty: najpierw grep -n, potem Read z offset/limit, "
