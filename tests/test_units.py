@@ -7,7 +7,7 @@ from token_report.classify import NO_TOOL, classify_bash, classify_tool
 from token_report.formatting import arrow, bar, fmt_change, fmt_tok, short, short_right
 from token_report.naming import Namer
 from token_report.periods import parse_day, resolve_window
-from token_report.pricing import model_weight, split_usage, weighted_by_type
+from token_report.pricing import approx_models, model_weight, price_for, split_usage, weighted_by_type
 
 
 class CtxGrowthTest(unittest.TestCase):
@@ -69,6 +69,17 @@ class ClassifyToolTest(unittest.TestCase):
 
 
 class PricingTest(unittest.TestCase):
+    def test_family_only_models_are_approximate(self):
+        for model in ("claude-haiku-5", "claude-opus-4-9", "claude-sonnet-9"):
+            price_for(model)
+        price_for("claude-opus-5-5")
+        price_for("claude-sonnet-4-5")
+        approx = approx_models()
+        self.assertIn("claude-haiku-5", approx)
+        self.assertIn("claude-opus-4-9", approx)
+        self.assertNotIn("claude-opus-5-5", approx)
+        self.assertNotIn("claude-sonnet-4-5", approx)
+
     def test_split_usage_with_and_without_ttl_split(self):
         new = split_usage({"input_tokens": 3, "cache_read_input_tokens": 100,
                            "cache_creation_input_tokens": 30, "output_tokens": 7,

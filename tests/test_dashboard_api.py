@@ -155,6 +155,17 @@ class ApiTest(_ServerCase):
         self.assertEqual(set(act), {"key", "name", "weighted", "raw", "calls", "share"})
         self.assertFalse(data["empty"])
 
+    def test_cache_and_context_list_approximate_models(self):
+        stats = aggregate(*load(self.root, None, None), Namer(False))
+        stats.by_model["claude-haiku-5"] = stats.by_model["claude-opus-5"]
+        for fn in (api.cache_json, api.context_json, api.overview_json):
+            data = fn(stats)
+            self.assertIn("claude-haiku-5", data["approx_models"])
+            self.assertNotIn("claude-opus-5", data["approx_models"])
+            self.assertEqual(data["unknown_models"], [])
+        for name in ("cache", "context"):
+            self.assertIn("approx_models", self.get_json("/api/" + name))
+
     def test_cache_and_context_match_aggregate(self):
         calls, sessions = load(self.root, None, None)
         stats = aggregate(calls, sessions, Namer(False))

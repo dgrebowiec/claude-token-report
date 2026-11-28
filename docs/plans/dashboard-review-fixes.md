@@ -29,7 +29,7 @@
 | 23 | Nieużywane skille: koszt z listy skilli każdej rozmowy | DONE |
 | 24 | Niepełne tygodnie na wykresach i jedna zasada zapamiętania daty podziału | DONE |
 | 25 | Narzędzia: aktywność Bash z udziałami, skille „średnio na rozmowę” | DONE |
-| 26 | Ceny: ostrzeżenie o modelach rozpoznanych tylko po rodzinie, także na Cache i Kontekście | TODO |
+| 26 | Ceny: ostrzeżenie o modelach rozpoznanych tylko po rodzinie, także na Cache i Kontekście | DONE |
 | 27 | Wyszukiwanie sesji po id bez przypadkowych dopasowań | TODO |
 | 28 | Weryfikacja końcowa | TODO |
 

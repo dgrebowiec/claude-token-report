@@ -78,7 +78,8 @@
     // models & projects
     m_hint: 'Kliknij wiersz albo słupek, żeby ustawić filtr dla całego dashboardu.',
     m_models: 'Modele', m_projects: 'Projekty', m_agents: 'Subagenci według typu', m_sides: 'Sesja główna i subagenci',
-    m_unknown: 'Nieznane modele liczone z wagą Opus 5: {v}', m_clear: 'Wyczyść filtr',
+    m_unknown: 'Nieznane modele liczone z wagą Opus 5: {v}',
+    m_approx: 'Model {v} rozpoznany tylko po rodzinie — cena przybliżona', m_clear: 'Wyczyść filtr',
     m_active: 'Aktywny filtr: {v}', col_weight: 'waga', col_model: 'model', col_type: 'typ', col_avgctx: 'śr. kontekst',
     m_agents_none: 'Brak subagentów w tym okresie.'
   });
@@ -148,7 +149,8 @@
     col_skill: 'skill', col_convs: 'convs', col_desc: 'descr. tok.', col_named: 'named',
     m_hint: 'Click a row or a bar to set the filter for the whole dashboard.',
     m_models: 'Models', m_projects: 'Projects', m_agents: 'Subagents by type', m_sides: 'Main session and subagents',
-    m_unknown: 'Unknown models weighted as Opus 5: {v}', m_clear: 'Clear filter',
+    m_unknown: 'Unknown models weighted as Opus 5: {v}',
+    m_approx: 'Model {v} recognised only by its family — price approximate', m_clear: 'Clear filter',
     m_active: 'Active filter: {v}', col_weight: 'weight', col_model: 'model', col_type: 'type', col_avgctx: 'avg context',
     m_agents_none: 'No subagents in this period.'
   });
@@ -169,6 +171,13 @@
   function split(a, b) { return h('div.split', [a, b]); }
   function box() { return h('div'); }
   function note(text) { return h('p.note', text); }
+  // Price warnings for models in the data: unknown (counted as Opus 5) and matched only by a family pattern.
+  function modelNotes(d) {
+    var out = [];
+    if (d.unknown_models && d.unknown_models.length) out.push(note(t('m_unknown', { v: d.unknown_models.join(', ') })));
+    (d.approx_models || []).forEach(function (m) { out.push(note(t('m_approx', { v: m }))); });
+    return out;
+  }
   function muted(text) { return h('p.muted', text); }
   /* a sortable table showing the first `n` rows, with a button for the rest */
   function shortTable(cols, rows, opts, n) {
@@ -413,6 +422,7 @@
           sub: t('k_rr_sub', { a: fmt.int(rr.repeats), b: fmt.int(rr.reads) }) }),
         D.card({ label: t('k_oh'), help: 'overhead', value: '≈ ' + tok(oh.tokens), sub: t('k_oh_sub', { v: fmt.pct(oh.pct) }) })
       ]));
+      modelNotes(c).forEach(function (n) { root.appendChild(n); });
       if (c.cache_hit != null) {
         Charts.donut(ring, [{ label: t('hit_good'), value: c.cache_hit, color: 'var(--s3)' }],
           { total: 100, size: 50, thickness: 7, legend: false, center: { value: '' }, fmt: pct2 });
@@ -484,6 +494,7 @@
         D.card({ label: t('x_lc'), help: 'maxctx', value: fmt.int(lc.sessions),
           sub: t('x_lc_sub', { v: tok(lc.threshold), n: fmt.int(lc.uncompacted_sessions) }) })
       ]));
+      modelNotes(c).forEach(function (n) { root.appendChild(n); });
       function name(b) { return b.calls && b.calls < c.few_calls ? b.key + ' (' + t('x_few') + ')' : b.key; }
       var used = c.by_context.filter(function (b) { return b.calls; });
       var split = box(), avg = box(), xs = c.series;
@@ -677,8 +688,8 @@
         sect(t('m_models'), { help: 'models' }, [filterBar('model', r.model), split(mb, rankTable(o.models,
             { key: 'name', label: t('col_model'), cls: 'm' },
             [{ key: 'weight', label: t('col_weight'), num: true, help: 'mweight', fmt: function (v, row) { var w = 'x' + String(+(+v).toPrecision(2)); return row && row.weight_long != null ? w + ' (x' + String(+(+row.weight_long).toPrecision(2)) + ' > ' + tok(row.long_from) + ')' : w; } }],
-            setModel)),
-          o.unknown_models.length ? note(t('m_unknown', { v: o.unknown_models.join(', ') })) : null]),
+            setModel))
+          ].concat(modelNotes(o))),
         sect(t('m_projects'), { help: 'projects' }, [filterBar('project', r.project), split(pb, rankTable(o.projects,
           { key: 'name', label: t('col_project'), cls: 't' }, null, setProject))]),
         sect(t('m_agents'), { help: 'agents' }, [o.agent_types.length ? rankTable(o.agent_types,

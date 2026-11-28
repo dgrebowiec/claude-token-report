@@ -166,3 +166,7 @@ Plan: [dashboard-review-fixes.md](dashboard-review-fixes.md)
 - C9: `ToolRow.top_activities(n=3)` (udział w użyciach narzędzia, suma ≤ 100%); `_tool_row_json` zwraca `activities: [{key, name, share}]`; tabela Narzędzi dla Bash pokazuje „szukanie 40% · git 30% · …” (nazwy bez prefiksu „Bash:” i nawiasu), inne narzędzia bez zmian.
 - H9: `Skills.mean_listing_tokens()`; `skills_json` ma `mean_listing_tokens` i `mean_unused_tokens` (z kroku 23); `n_sk_sum` (pl/en) mówi „średnio ~{t} tokenów opisów na rozmowę”.
 - Weryfikacja: testy tools_usage + dashboard_api oraz całość 331 OK; widoku nie sprawdzano w przeglądarce.
+
+## 2026-11-28 — krok 26 DONE
+- C13: `pricing.approx_models()` — modele dopasowane tylko do ogólnego wzorca (`opus-4`, `sonnet`, `haiku`; `_GENERIC_PATTERNS`); żeby znane modele (sonnet-4*, 3-5/3-7-sonnet, opus-4-1, opus-4-2025…) nie zgłaszały fałszywych ostrzeżeń, dodano dla nich jawne wpisy z tą samą ceną (ceny bez zmian). `overview_json`, `cache_json`, `context_json` zwracają `unknown_models` i `approx_models` (`_model_warnings`); widoki Modele, Cache, Kontekst pokazują notki (`m_approx` pl/en, helper `modelNotes`).
+- Weryfikacja: `tests.test_units tests.test_dashboard_api` 57 OK; widoku nie sprawdzano w przeglądarce.

@@ -22,7 +22,7 @@ from ..habits import Habit, habits, habits_json as _card_json
 from ..i18n import L, get_lang
 from ..naming import Namer
 from ..periods import local_day, midnight
-from ..pricing import TOKEN_TYPES, long_prompt_weight, model_weight, type_name, unknown_models
+from ..pricing import TOKEN_TYPES, approx_models, long_prompt_weight, model_weight, type_name, unknown_models
 from ..report_text import cause_name
 from ..session_detail import SessionDetail, effort_name, session_detail, ultracode_text
 from ..stats import (CAUSES, CTX_BUCKETS, FEW_CALLS, LONG_CONTEXT, Bucket, Period, Stats, TTL_PAST, TTL_WITHIN,
@@ -894,13 +894,21 @@ def overview_json(stats: Stats, store: Optional[DataStore] = None,
         "activities": _ranked(stats.by_activity, total, activity_name),
         "models": [dict(row, weight=model_weight(row["key"]), **_long_weight(row["key"]))
                    for row in _ranked(stats.by_model, total)],
-        "unknown_models": sorted(m for m in unknown_models() if m in stats.by_model),
+        **_model_warnings(stats),
         "projects": _ranked(stats.by_project, total),
         "sides": [dict(_bucket_json(k, side_name(k), b, total), avg_context=int(b.avg_context))
                   for k, b in sorted(stats.by_side.items())],
         "agent_types": [dict(row, avg_context=int(stats.by_agent_type[row["key"]].avg_context))
                         for row in _ranked(stats.by_agent_type, total)],
     }
+
+
+def _model_warnings(stats: Stats) -> Dict[str, List[str]]:
+    """models from the data that are missing from the price table or priced only by a family pattern"""
+    for model in stats.by_model:
+        model_weight(model)  # fills the unknown / approximate sets
+    return {"unknown_models": sorted(m for m in unknown_models() if m in stats.by_model),
+            "approx_models": sorted(m for m in approx_models() if m in stats.by_model)}
 
 
 def cache_json(stats: Stats, store: Optional[DataStore] = None,
@@ -918,6 +926,7 @@ def cache_json(stats: Stats, store: Optional[DataStore] = None,
     rr = stats.rereads
     hit = cache_hit(stats.tokens)
     return {
+        **_model_warnings(stats),
         "series": store.series("cache", f or Filters(), cache_series) if store else None,
         "cache_hit": None if hit is None else _r(hit),
         "cache_write_share": _r(cache_write_share(stats)),
@@ -957,6 +966,7 @@ def context_json(stats: Stats, store: Optional[DataStore] = None,
     long_w = stats.long_context_weighted()
     long_sub = stats.long_context_sub_weighted()
     return {
+        **_model_warnings(stats),
         "series": store.series("context", f or Filters(), context_series) if store else None,
         "few_calls": FEW_CALLS,
         "by_context": buckets,
