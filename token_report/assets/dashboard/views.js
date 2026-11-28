@@ -988,15 +988,15 @@
   Object.assign(D.i18n.pl, {
     sl_count: '{n} {n|sesja|sesje|sesji} w tym okresie', sl_found: 'Pasujące do „{q}”: {n}',
     sl_search: 'Szukaj po temacie albo id sesji', sl_search_priv: 'Szukaj po id sesji (tematy są ukryte)',
-    sl_none: 'Żadna sesja nie pasuje do wyszukiwania.', sl_prev: 'Poprzednie', sl_next: 'Następne',
+    sl_none: 'Żadna sesja nie pasuje do wyszukiwania.', sl_out: 'Strona poza zakresem listy.', sl_last: 'Ostatnia strona', sl_prev: 'Poprzednie', sl_next: 'Następne',
     sl_page: '{a}–{b} z {n}', sl_hint: 'Kliknij sesję, żeby zobaczyć jej oś czasu: każde wywołanie, kontekst, przebudowy cache i narzędzia.',
-    col_start: 'start', col_dur: 'czas trwania', col_sub: 'subag.', col_maxctx: 'maks. kontekst', col_cmp: 'kompakt.',
+    col_start: 'start', col_dur: 'rozpiętość', col_dur_t: 'rozpiętość: od pierwszego do ostatniego wywołania w zakresie, razem z przerwami', col_active: 'aktywnie', col_active_t: 'czas aktywny: suma przerw krótszych niż 5 min między kolejnymi wywołaniami', sl_cont: 'kontynuacja', sl_cont_t: 'sesja zaczęła się przed początkiem zakresu; liczby w wierszu są tylko z zakresu', col_sub: 'subag.', col_maxctx: 'maks. kontekst', col_cmp: 'kompakt.',
     col_rb: 'przebudowy', col_prompts: 'prośby', col_weighted2: 'ważone',
     s_back: 'Wszystkie sesje', s_untitled: 'Sesja bez tematu', s_branch: 'gałąź {v}',
     s_w_sub: '{v} na wywołanie', s_ctx: 'Maks. kontekst', s_ctx_sub: '{n} wywołań ≥ {v}',
     s_req: 'Prośby', s_req_sub: '{n} {n|powiadomienie|powiadomienia|powiadomień}', s_cmp: 'Kompaktowania', s_rb: 'Przebudowy cache',
     s_rb_sub: 'nadmiar {v} · {p}', s_rb_none: 'cache działał bez przerw', s_sub: 'Subagenci',
-    s_sub_sub: '{p} zużycia', s_dur: 'Czas trwania',
+    s_sub_sub: '{p} zużycia', s_dur: 'Rozpiętość', s_dur_sub: 'pierwsze → ostatnie wywołanie', s_active: 'Czas aktywny', s_active_sub: 'bez przerw od 5 min',
     s_tl: 'Oś czasu sesji', s_tl_hint: 'Oś pozioma to kolejne wywołania modelu, a nie równy czas: przerwy są ściśnięte do pionowej kreski z podpisem długości. Górny wykres pokazuje, ile tekstu model czyta przy każdym wywołaniu, dolny — ile to wywołanie kosztowało. Co znaczy każdy znacznik, opisuje legenda pod wykresem. Przeciągnij myszą po wykresie, żeby zawęzić do tego fragmentu cały ekran sesji (karty, najdroższe wywołania, narzędzia, pliki, prośby); dwuklik albo „Pokaż całą sesję” wraca do całej sesji.',
     s_t_top: 'Kontekst: ile model czyta w wywołaniu', s_t_bot: 'Koszt wywołania (tokeny ważone)', s_thr: 'długa rozmowa',
     s_l_ctx: 'Twoja rozmowa', s_n_ctx: 'niebieska linia u góry: ile model czyta w głównej rozmowie. Rośnie z każdą wymianą, spada po kompaktowaniu.',
@@ -1028,15 +1028,15 @@
   Object.assign(D.i18n.en, {
     sl_count: '{n} {n|session|sessions} in this period', sl_found: 'Matching “{q}”: {n}',
     sl_search: 'Search by topic or session id', sl_search_priv: 'Search by session id (topics are hidden)',
-    sl_none: 'No session matches the search.', sl_prev: 'Previous', sl_next: 'Next',
+    sl_none: 'No session matches the search.', sl_out: 'The page is past the end of the list.', sl_last: 'Last page', sl_prev: 'Previous', sl_next: 'Next',
     sl_page: '{a}–{b} of {n}', sl_hint: 'Click a session to see its timeline: every call, the context, cache rewrites and tools.',
-    col_start: 'start', col_dur: 'duration', col_sub: 'sub', col_maxctx: 'max context', col_cmp: 'compact.',
+    col_start: 'start', col_dur: 'span', col_dur_t: 'span: from the first to the last call in the range, pauses included', col_active: 'active', col_active_t: 'active time: the sum of the gaps shorter than 5 min between consecutive calls', sl_cont: 'continued', sl_cont_t: 'the session began before the start of the range; the numbers in the row are of the range only', col_sub: 'sub', col_maxctx: 'max context', col_cmp: 'compact.',
     col_rb: 'rewrites', col_prompts: 'prompts', col_weighted2: 'weighted',
     s_back: 'All sessions', s_untitled: 'Session without a topic', s_branch: 'branch {v}',
     s_w_sub: '{v} per call', s_ctx: 'Max context', s_ctx_sub: '{n} calls ≥ {v}',
     s_req: 'Prompts', s_req_sub: '{n} {n|notification|notifications}', s_cmp: 'Compactions', s_rb: 'Cache rewrites',
     s_rb_sub: 'extra {v} · {p}', s_rb_none: 'the cache never expired', s_sub: 'Subagents',
-    s_sub_sub: '{p} of usage', s_dur: 'Duration',
+    s_sub_sub: '{p} of usage', s_dur: 'Span', s_dur_sub: 'first → last call', s_active: 'Active time', s_active_sub: 'pauses of 5 min or more left out',
     s_tl: 'Session timeline', s_tl_hint: 'The horizontal axis is the model calls in order, not even time: pauses are squeezed into a vertical line labelled with their length. The top chart shows how much text the model reads on each call, the bottom one what that call cost. The legend under the chart explains every mark. Drag across the chart with the mouse to narrow the whole session screen (cards, costliest calls, tools, files, prompts) to that part; a double-click or “Show the whole session” goes back to the whole session.',
     s_t_top: 'Context: what the model reads per call', s_t_bot: 'Call cost (weighted tokens)', s_thr: 'long conversation',
     s_l_ctx: 'your conversation', s_n_ctx: 'blue line at the top: how much the model reads in the main conversation. It grows with every exchange and drops after a compaction.',
@@ -1084,6 +1084,7 @@
     var wrap = h('div.tbl-wrap.sl-tbl'), tbl = h('table.tbl'), hr = h('tr'), tbody = h('tbody');
     cols.forEach(function (c) {
       var th = h('th' + (c.num ? '.n' : ''), { scope: 'col' });
+      if (c.title) th.title = c.title;
       if (c.sort === false) th.appendChild(document.createTextNode(c.label));
       else {
         th.appendChild(h('button', { type: 'button', onclick: function () {
@@ -1208,12 +1209,15 @@
       var sc = sessionScatter(s.points);
       root.insertBefore(sc, p);
       if (sc._draw) sc._draw();
-      if (!s.rows.length) { p.appendChild(muted(t('sl_none'))); return; }
+      if (!s.rows.length && !s.total) { p.appendChild(muted(t('sl_none'))); return; }
       var total = s.total_weighted || 0;
       var cols = [
         { key: 'session', label: t('col_session'), sort: false, cls: 'm', fmt: function (v) { return sessionLink(v); } },
-        { key: 'start', label: t('col_start'), cls: 'nw', fmt: function (v) { return fmt.datetime(v); } },
-        { key: 'duration', label: t('col_dur'), num: true, fmt: fmtDur },
+        { key: 'start', label: t('col_start'), cls: 'nw', fmt: function (v, r) {
+          return r.continued ? h('span', [fmt.datetime(v), h('small.muted-s', { title: t('sl_cont_t') }, ' ' + t('sl_cont'))]) : fmt.datetime(v);
+        } },
+        { key: 'duration', label: t('col_dur'), title: t('col_dur_t'), num: true, fmt: fmtDur },
+        { key: 'active', label: t('col_active'), title: t('col_active_t'), num: true, fmt: fmtDur },
         { key: 'project', label: t('col_project'), cls: 't tp', fmt: function (v) { return projectLink(v); } },
         s.searchable ? { key: 'topic', label: t('col_topic'), cls: 't tt' } : null,
         { key: 'calls', label: t('col_calls'), num: true, fmt: fmt.int },
@@ -1230,9 +1234,17 @@
         { key: 'prompts', label: t('col_prompts'), num: true, fmt: fmt.int },
         { key: 'compactions', label: t('col_cmp'), num: true, fmt: fmt.int }
       ].filter(Boolean);
-      p.appendChild(serverTable(cols, s.rows, s.sort, s.dir, function (key, dir) {
-        setExtra({ sort: key === 'weighted' ? null : key, dir: dir, o: null });
-      }, function (r) { location.hash = sessionHref(r.session); }));
+      if (s.rows.length) {
+        p.appendChild(serverTable(cols, s.rows, s.sort, s.dir, function (key, dir) {
+          setExtra({ sort: key === 'weighted' ? null : key, dir: dir, o: null });
+        }, function (r) { location.hash = sessionHref(r.session); }));
+      } else {
+        // an old link with an offset past the end of the list: say so and offer the last page
+        var last = Math.floor((s.total - 1) / s.limit) * s.limit;
+        p.appendChild(h('div.pager', [h('span.muted', t('sl_out')),
+          h('button.btn', { type: 'button', onclick: function () { setExtra({ o: last || null }); } }, t('sl_last'))]));
+        return;
+      }
       if (s.total > s.limit) {
         var a = s.offset + 1, b = Math.min(s.offset + s.rows.length, s.total);
         p.appendChild(h('div.pager', [
@@ -1379,7 +1391,8 @@
       var cards = h('div.cards');
       cards.appendChild(D.card({ cls: 'hero', label: t('c_weighted'), help: 'weighted', value: tok(d.weighted),
         sub: t('s_w_sub', { v: tok(d.calls ? d.weighted / d.calls : 0) }) + ' · ' + t('calls_n', { n: fmt.int(d.calls) }) }));
-      cards.appendChild(D.card({ label: t('s_dur'), value: fmtDur(d.duration) }));
+      cards.appendChild(D.card({ label: t('s_dur'), value: fmtDur(d.duration), sub: t('s_dur_sub') }));
+      cards.appendChild(D.card({ label: t('s_active'), value: fmtDur(d.active), sub: t('s_active_sub') }));
       cards.appendChild(D.card({ label: t('s_ctx'), help: 'maxctx', value: tok(d.max_context),
         sub: t('s_ctx_sub', { n: fmt.int(d.long_context.calls), v: tok(d.long_context.threshold) }) }));
       cards.appendChild(D.card({ label: t('s_rb'), help: 'rebuild', value: fmt.int(d.rebuilds.count),

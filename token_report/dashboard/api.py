@@ -40,12 +40,21 @@ TOP_FILES = 10  # re-read files listed by /api/cache
 TOP_RESULTS = 20  # largest single tool results listed by /api/tools
 TOP_LONG_SESSIONS = 15  # sessions with a long context listed by /api/context
 SESSION_TOP_RESULTS = 10  # largest tool results of one session
-SESSION_SORTS = ("start", "duration", "calls", "weighted", "sub_pct", "max_context", "compactions",
+SESSION_SORTS = ("start", "duration", "active", "calls", "weighted", "sub_pct", "max_context", "compactions",
                  "rebuilds", "rebuild_waste", "prompts", "project", "topic", "raw", "ratio")
 SESSION_PARAMS = ("sort", "dir", "offset", "limit", "q")
 SESSION_DETAIL_PARAMS = ("calls",)  # calls=a-b: only those calls (0-based indexes of the timeline)
 SESSION_LIMIT, SESSION_MAX_LIMIT = 50, 500
 PROMPT_CHARS = 300  # a user request shown on the session timeline is cut to this length
+ACTIVE_GAP = datetime.timedelta(minutes=5)  # shorter gaps between calls count as active time
+
+
+def active_minutes(times: Sequence[datetime.datetime]) -> float:
+    """minutes of active work: the sum of the gaps shorter than ACTIVE_GAP between
+    consecutive calls (longer gaps are breaks)"""
+    ts = sorted(times)
+    total = sum(((b - a) for a, b in zip(ts, ts[1:]) if b - a < ACTIVE_GAP), datetime.timedelta())
+    return _r(total.total_seconds() / 60)
 
 
 class FilterError(ValueError):
@@ -242,25 +251,31 @@ class DataStore:
             cached = self._session_rows.get(f)
             if cached is not None:
                 return cached
-        span: Dict[SessionKey, List[datetime.datetime]] = {}
+        times: Dict[SessionKey, List[datetime.datetime]] = collections.defaultdict(list)
         for c in self.select(f):
-            s = span.get(c.session_key)
-            if s is None:
-                span[c.session_key] = [c.time, c.time]
-            else:
-                s[1] = c.time
+            times[c.session_key].append(c.time)
         with self._lock:
             rows = []
             for key, s in stats.by_session.items():
                 meta = self.sessions.get(key)
-                start, end = span[key]
+                ts = times[key]
+                first, end = min(ts), max(ts)
+                # the real start of the session, also when it began before the date filter
+                start = min(meta.first_calls.values()) if meta and meta.first_calls else None
+                stored = self.by_session.get(key)
+                if stored and (start is None or stored[0].time < start):
+                    start = stored[0].time
+                start = min(start, first) if start else first
                 rb = stats.rebuilds.by_session.get(key)
                 rows.append({
                     "session": key[1], "project": self.project_of.get(key, ""),
                     "topic": self.namer.topic(meta.topic if meta else None)[:160],
                     "start": start.astimezone().isoformat(timespec="seconds"),
                     "end": end.astimezone().isoformat(timespec="seconds"),
-                    "duration": _r((end - start).total_seconds() / 60),
+                    # the span of the calls in the filters (first -> last) and its active part
+                    "duration": _r((end - first).total_seconds() / 60),
+                    "active": active_minutes(ts),
+                    "continued": bool(f.from_ and local_day(start) < f.from_),
                     "calls": s.calls, "weighted": _r(s.weighted), "raw": int(round(s.raw)),
                     "ratio": _r(s.weighted / s.raw, 4) if s.raw > 0 else 0.0,
                     "sub_pct": _r(pct(s.subagent_weighted, s.weighted)),
@@ -725,7 +740,8 @@ def models_series(stats: Stats, calls: List[Call], project_of: Mapping[SessionKe
 
 
 def sessions_series(stats: Stats, rows: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
-    """sessions started in each day / week and the median weighted tokens, raw tokens and
+    """sessions started in each day / week (sessions begun before the period are left out)
+    and the median weighted tokens, raw tokens and
     weighted/raw ratio of those sessions (sessions without raw tokens have no ratio)"""
     axis = Axis(stats)
     n = len(axis)
@@ -733,7 +749,12 @@ def sessions_series(stats: Stats, rows: Sequence[Mapping[str, Any]]) -> Dict[str
     raw: List[List[float]] = [[] for _ in range(n)]
     ratio: List[List[float]] = [[] for _ in range(n)]
     for r in rows:
-        i = axis.index(datetime.datetime.fromisoformat(r["start"]))
+        if r.get("continued"):
+            continue  # begun before the period: not a session started in it
+        try:
+            i = axis.index(datetime.datetime.fromisoformat(r["start"]))
+        except KeyError:
+            continue  # begun before the loaded data or the axis
         weighted[i].append(r["weighted"])
         raw[i].append(r["raw"])
         if r["raw"] > 0:
@@ -1107,6 +1128,7 @@ def session_json(d: SessionDetail, calls: List[Call], meta: Optional[SessionMeta
     index_of = {id(c): first + i for i, c in enumerate(calls)}
     detail = _detail_json(d, namer.topic(meta.topic if meta else None), namer)
     detail["project"] = store.project_of.get(key, d.project)
+    detail["active"] = active_minutes([c.time for c in calls])
     return {
         "detail": detail,
         "timeline": _timeline_calls(calls, whole or meta, namer, first),

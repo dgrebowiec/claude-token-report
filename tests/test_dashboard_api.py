@@ -614,5 +614,63 @@ class WholeConversationTest(unittest.TestCase):
         self.assertEqual(calls[2], calls[2])
 
 
+SPLIT_SESSION = "33333333-aaaa-bbbb-cccc-000000000000"
+
+
+class SessionSpanTest(unittest.TestCase):
+    """C1, C2, C12a: a session begun on D1 and continued on D2, with a 1 h pause on D2"""
+
+    @classmethod
+    def setUpClass(cls):
+        i18n.set_lang("en")
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.root = os.path.join(cls.tmp.name, "projects")
+        day = 24 * 60
+        _write_jsonl(os.path.join(cls.root, PROJECT, SPLIT_SESSION + ".jsonl"), [
+            _user(0, "start the work"),
+            _assistant(1, "d1a", _usage(write=10_000)),
+            _assistant(2, "d1b", _usage(cache_read=10_000, write=100)),
+            _user(day, "continue the work"),
+            _assistant(day + 1, "d2a", _usage(write=10_000)),
+            _assistant(day + 2, "d2b", _usage(cache_read=10_000, write=100)),
+            _assistant(day + 62, "d2c", _usage(write=10_000)),
+            _assistant(day + 63, "d2d", _usage(cache_read=10_000, write=100)),
+        ])
+        cls.store = api.DataStore(cls.root)
+        cls.d1 = api.local_day(api.datetime.datetime.fromisoformat(_ts(1)))
+        cls.d2 = cls.d1 + api.datetime.timedelta(days=1)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def _list(self, **q):
+        return self.store.sessions_list({k: [str(v)] for k, v in q.items()})
+
+    def test_real_start_and_continued(self):
+        data = self._list(**{"from": self.d2, "to": self.d2})
+        row = data["rows"][0]
+        self.assertTrue(row["continued"])
+        self.assertEqual(api.local_day(api.datetime.datetime.fromisoformat(row["start"])), self.d1)
+        self.assertEqual(row["calls"], 4)  # the numbers stay of the range
+        self.assertEqual(sum(data["series"]["sessions"]), 0)  # not started on D2
+        whole = self._list()
+        self.assertFalse(whole["rows"][0]["continued"])
+        self.assertEqual(sum(whole["series"]["sessions"]), 1)
+
+    def test_active_time_leaves_out_pauses(self):
+        row = self._list(**{"from": self.d2, "to": self.d2})["rows"][0]
+        self.assertEqual(row["duration"], 62.0)
+        self.assertEqual(row["active"], 2.0)
+        self.assertLess(row["active"], row["duration"])
+        self.assertEqual(self._list(sort="active")["sort"], "active")
+        detail = self.store.session(SPLIT_SESSION, {})["detail"]
+        self.assertLess(detail["active"], detail["duration"])
+
+    def test_offset_past_the_end(self):
+        data = self._list(offset=10)
+        self.assertEqual((data["total"], data["rows"]), (1, []))
+
+
 if __name__ == "__main__":
     unittest.main()

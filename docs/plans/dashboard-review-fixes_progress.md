@@ -83,3 +83,9 @@ Plan: [dashboard-review-fixes.md](dashboard-review-fixes.md)
 - JS: `t()` w `dashboard.js` rozumie formy liczby `{n|jeden|kilka|wiele}` (pl: 1 / 2–4 poza 12–14 / reszta; en: 1 / reszta) przez `plural()`; użyte w kluczach: `h_areas`, `w_range`, `k_rb_sub`, `n_uses_sub`, `sl_count`, `s_req_sub`, `s_prompts_priv` (pl i en). Usunięta spacja przed kropką w `tr_areas_hint` (pl). Pominięte (przymiotnik/zmienna odmiana): `n_res_sub`, `n_skills_sub`, `w_days_active`.
 - Python: `formatting.fmt_num(x, digits=1)` z przecinkiem przy `pl`; werdykty w `habits.py` (cache, długi kontekst, szum Bash, duże wyniki) i `conclusion_text` używają jej. Testy conclusion_text w pl oczekują teraz przecinka.
 - Test: `test_cache_verdict_decimal_comma_follows_language` w `tests/test_habits.py`; `tests.test_habits` + `test_dashboard_js` + `test_units` OK. Odmiana sprawdzona ad hoc w node (1, 2, 5, 12, 22, „1 234”); krok 28 sprawdzi w UI.
+
+## 2026-11-28 — krok 9 DONE
+- API: wiersz sesji ma `active` (min, `active_minutes()`, próg `ACTIVE_GAP` 5 min; sortowalne) i `continued`; `start` = prawdziwy początek (min z `meta.first_calls`, inaczej pierwsze wywołanie w magazynie). `duration` zostaje (rozpiętość w zakresie, od pierwszego wywołania w zakresie). `detail.active` na stronie sesji.
+- `sessions_series` pomija `continued` i sesje zaczęte przed osią (wcześniej `axis.index` dałby KeyError dla startu sprzed osi). Punkty wykresu rozrzutu też mają prawdziwy start.
+- JS: kolumny „rozpiętość”/„aktywnie” z `title`, znacznik „kontynuacja”, karta „Czas aktywny”; puste `rows` przy `total > 0` → „Strona poza zakresem listy.” + „Ostatnia strona”. `serverTable` rozumie `c.title`.
+- Testy: `SessionSpanTest` w `tests/test_dashboard_api.py` (3); `tests.test_dashboard_api` 33 OK. Pager w UI sprawdzi krok 28.

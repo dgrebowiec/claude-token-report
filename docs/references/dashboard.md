@@ -318,7 +318,7 @@ w `aggregate()`, a mapa projektu ma `na` (jak w raporcie).
 ## Sesje
 
 **`GET /api/sessions`** — `DataStore.sessions_list(query)`. Parametry: filtry (`from`, `to`, `project`, `model`)
-oraz `sort` (`start`, `duration`, `calls`, `weighted` — domyślnie, `sub_pct`, `max_context`, `compactions`,
+oraz `sort` (`start`, `duration`, `active`, `calls`, `weighted` — domyślnie, `sub_pct`, `max_context`, `compactions`,
 `rebuilds`, `rebuild_waste`, `prompts`, `project`, `topic`, `raw`, `ratio`), `dir` (`asc`/`desc`; domyślnie `desc`, dla
 `project`/`topic` `asc`), `offset` (≥ 0), `limit` (1–500, domyślnie 50), `q` (wyszukiwanie: prefiks id sesji
 albo fragment tematu bez rozróżniania wielkości liter; przy `--private` tylko id). Zła wartość → 400.
@@ -326,10 +326,23 @@ Sortowanie i stronicowanie robi serwer; remisy — nowsze sesje pierwsze. Odpowi
 sort, dir, q, searchable, total_weighted, rows, points, series, filters, empty}`; `points` — wszystkie sesje z
 filtrów (bez stronicowania i wyszukiwania; tylko z tokenami ważonymi > 0) jako tablice `[session, start, weighted,
 ratio, prompts, topic]` (wykres rozrzutu); wiersz: `{session, project, topic (≤ 160
-znaków, "" przy --private), start, end, duration (min), calls, weighted, raw, sub_pct, max_context,
-compactions, prompts, rebuilds, rebuild_waste, ttl ("5m"/"1h"/"mixed"/null)}`. Liczby dotyczą wywołań sesji
-w filtrach (`aggregate()` → `by_session`, `rebuilds.by_session`); kompaktowania i prośby — całej sesji
+znaków, "" przy --private), start, end, duration (min), active (min), continued, calls, weighted, raw, sub_pct,
+max_context, compactions, prompts, rebuilds, rebuild_waste, ttl ("5m"/"1h"/"mixed"/null)}`. Liczby dotyczą wywołań
+sesji w filtrach (`aggregate()` → `by_session`, `rebuilds.by_session`); kompaktowania i prośby — całej sesji
 (z `SessionMeta`). Wiersze są cache'owane na zestaw filtrów do `reload`.
+
+- `start` — prawdziwy początek sesji: najwcześniejsze z `SessionMeta.first_calls` (pierwsze wywołania głównej
+  rozmowy, zapisywane także poza oknem wczytania), inaczej pierwsze wywołanie sesji w magazynie; nie późniejsze niż
+  pierwsze wywołanie w filtrach. `continued: true`, gdy ten początek jest przed `from` — tabela pokazuje przy starcie
+  znacznik „kontynuacja” / „continued”. `end` — ostatnie wywołanie w filtrach.
+- `duration` — **rozpiętość**: od pierwszego do ostatniego wywołania sesji w filtrach, razem z przerwami (kolumna
+  „rozpiętość” / „span”). `active` — **czas aktywny** (`active_minutes()`, próg `ACTIVE_GAP` = 5 min): suma przerw
+  krótszych niż 5 min między kolejnymi wywołaniami w filtrach; dłuższe przerwy się nie liczą (kolumna „aktywnie” /
+  „active”).
+- `series.sessions` (wykres „Ile sesji zaczęło się w danym dniu”) liczy tylko sesje rozpoczęte w zakresie: wiersze
+  z `continued` i sesje zaczęte przed osią są pomijane; mediany serii są z tych samych sesji.
+- `offset` za końcem listy daje `total > 0` i puste `rows`; widok pokazuje wtedy zdanie „Strona poza zakresem
+  listy.” i przycisk „Ostatnia strona” zamiast „Żadna sesja nie pasuje…”.
 
 **`GET /api/session/<id>[?calls=a-b]`** — `DataStore.session(ident, query)`. `id` może być prefiksem albo fragmentem: jak
 `find_session()` w `transcripts.py` (dokładne > prefiks > zawiera, przy remisie sesja z najpóźniejszym
@@ -344,11 +357,12 @@ czasu, `_slice_session()`). `timeline[].i` i `top_results[].i` zostają numerami
 dodatkowo `range {from, to, n}`. Przyczyny przebudów liczone są ze wszystkich kompaktowań sesji, ale przebudowa
 na pierwszym wywołaniu zakresu nie jest widoczna (brak poprzedniego wywołania). Pola:
 
-- `detail` — `session_detail()` jako JSON: `id, project, topic, branch, version, start, end, duration, calls,
+- `detail` — `session_detail()` jako JSON: `id, project, topic, branch, version, start, end, duration, active, calls,
   weighted, raw, max_context, requests, notifications, compactions, rebuilds {count, waste, waste_pct,
   longest_gap}, long_context {threshold, calls, weighted}, models [{model, calls, sub_calls, weighted, raw,
   share, tokens}], efforts, fast, ultracode, agents [{id, type, task, models, calls, weighted, share}], skills
-  [{name, uses}] (przy `--private` przez `Namer.skill`), files (top 15) + n_files, searches`.
+  [{name, uses}] (przy `--private` przez `Namer.skill`), files (top 15) + n_files, searches`. `duration` to
+  rozpiętość (karta „Rozpiętość”), `active` — czas aktywny wywołań strony (próg 5 min, karta „Czas aktywny”).
 - `timeline` — każde wywołanie w kolejności czasu: `{i, time, model, context, weighted, raw, by_type (tylko
   niezerowe rodzaje), sub, agent, agent_type, effort, tools [{key, name, tokens|null, input, hidden}], rebuild}`;
   `rebuild` (z `iter_rebuilds()` + `rebuild_cause()` z czasami kompaktowań sesji) to `{cause, cause_name, gap
