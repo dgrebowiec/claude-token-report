@@ -153,7 +153,7 @@ class PluginFilesTest(unittest.TestCase):
 
 
 class SkillDataTest(unittest.TestCase):
-    def run_data(self, what):
+    def run_data(self, what, *opts):
         from tests.test_end_to_end import (PROJECT, SESSION, _assistant, _usage, _user, _write_jsonl)
         with tempfile.TemporaryDirectory() as root:
             recs = [_user(0, "hello")] + [_assistant(i, f"m{i}", _usage(cache_read=5000, write=500))
@@ -163,13 +163,17 @@ class SkillDataTest(unittest.TestCase):
             with mock.patch("token_report.skill_data.default_root", return_value=root), \
                     mock.patch("token_report.skill_data.os.getcwd", return_value="/home/user/myproj"), \
                     contextlib.redirect_stdout(out):
-                main(["skill-data", what])
+                main(["skill-data", what, *opts])
         return out.getvalue()
 
     def test_session_is_a_few_lines(self):
         out = self.run_data("session")
         self.assertLessEqual(len(out.splitlines()), 8)
         self.assertIn(SESSION_PREFIX, out)
+
+    def test_lang_option_value_is_not_a_topic(self):
+        for opts in (("-l", "en"), ("--lang", "en"), ("-l=en",), ("--lang=en",)):
+            self.assertIn(SESSION_PREFIX, self.run_data("session", *opts))
 
     def test_optimize_names_the_project(self):
         out = self.run_data("optimize")

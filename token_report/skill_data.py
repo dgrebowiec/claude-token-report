@@ -62,7 +62,14 @@ def project_summary(store: DataStore, project: str) -> List[str]:
 def main(argv: Optional[Sequence[str]] = None) -> None:
     argv = sys.argv[1:] if argv is None else list(argv)
     i18n.set_lang(i18n.detect_lang(argv))
-    what = [a for a in argv if not a.startswith("-")]
+    what, skip = [], False
+    for a in argv:
+        if skip:  # the value after `-l` / `--lang`
+            skip = False
+        elif a in ("-l", "--lang"):
+            skip = True
+        elif not a.startswith("-"):
+            what.append(a)
     if what not in (["session"], ["optimize"]):
         sys.exit("usage: claude-token-report skill-data session|optimize [-l en|pl]")
     root = default_root()

@@ -10,6 +10,19 @@ from token_report.periods import parse_day, resolve_window
 from token_report.pricing import model_weight, split_usage, weighted_by_type
 
 
+class CtxGrowthTest(unittest.TestCase):
+    def test_only_buckets_above_100k_count(self):
+        from token_report.stats import Stats, ctx_growth
+        s = Stats()
+        for name, calls in (("< 50k", 34), ("50-100k", 72)):
+            s.by_context[name].calls = calls
+            s.by_context[name].weighted = calls * 10.0
+        self.assertIsNone(ctx_growth(s))
+        s.by_context["100-200k"].calls = 40
+        s.by_context["100-200k"].weighted = 40 * 15.0
+        self.assertEqual(ctx_growth(s)[2], "100-200k")
+
+
 class ClassifyBashTest(unittest.TestCase):
     def test_groups(self):
         cases = {

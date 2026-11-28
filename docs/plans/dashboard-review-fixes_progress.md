@@ -61,3 +61,10 @@ Plan: [dashboard-review-fixes.md](dashboard-review-fixes.md)
 - Test: `test_now_is_the_last_full_week` (przed zmianą KeyError `now`); `tests.test_trends` 19 OK; `/api/trends` na
   porcie 8791: W48 niepełny → `now.week` = W47, `current.week` = W48.
 - **Dalej:** krok 5.
+
+### Krok 5 (2026-11-28): drobne błędy liczenia — DONE
+- `ctx_growth` bierze tylko kubełki powyżej 100k (przy 34/72/0/0/0 wywołań → `None`); wołający (`report_text`, `report_html`,
+  `tips`, `api`) już obsługują `None`.
+- `skill-data` pomija wartość po `-l` / `--lang`; `count_commits` pomija heredoc i tekst w cudzysłowie, `a || b` = 1 commit.
+- Testy: `CtxGrowthTest`, `test_lang_option_value_is_not_a_topic`, `test_heredoc_and_alternatives`; pełne 301 OK.
+- **Dalej:** krok 6.

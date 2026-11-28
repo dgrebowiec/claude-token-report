@@ -262,13 +262,13 @@ def cache_hit(tokens: Mapping[str, float]) -> Optional[float]:
 
 
 def ctx_growth(stats: Stats) -> Optional[Tuple[float, float, str]]:
-    """(avg weight per call in the largest reliable bucket, in 50-100k, label) or None"""
+    """(avg weight per call in the largest reliable bucket above 100k, in 50-100k, label) or None"""
     base = stats.by_context["50-100k"]
     if base.calls < FEW_CALLS:
         return None
     for _, _, name in reversed(CTX_BUCKETS):
         b = stats.by_context[name]
-        if b.calls >= FEW_CALLS and name != "50-100k":
+        if b.calls >= FEW_CALLS and name in ("100-200k", "200-300k", "300k+"):
             return b.weighted / b.calls, base.weighted / base.calls, name
     return None
 

@@ -46,7 +46,7 @@ wymagane bez terminala), `--uninstall`, `-l pl|en`.
 ## Koszt tokenów i prywatność
 
 Wszystkie trzy mają `disable-model-invocation: true`: opis nie trafia do kontekstu modelu, więc stały koszt to 0
-tokenów; treść ładuje się dopiero po wpisaniu polecenia. `skill-data` drukuje kilka linii zamiast dużego JSON-a
+tokenów; treść ładuje się dopiero po wpisaniu polecenia. `skill-data` (przyjmuje `-l en` i `-l=en`) drukuje kilka linii zamiast dużego JSON-a
 dashboardu. Dane tylko lokalne (`~/.claude/projects`), nic nie jest wysyłane; `/token:optimize` niczego nie zmienia
 bez wyraźnej zgody na każdą zmianę.
 

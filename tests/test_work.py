@@ -56,6 +56,12 @@ class CountTest(unittest.TestCase):
         self.assertEqual(work.count_commits('grep -n "git commit" file.py'), 0)
         self.assertEqual(work.count_commits(None), 0)
 
+    def test_heredoc_and_alternatives(self):
+        heredoc = "git commit -m \"$(cat <<'EOF'\nfix\n\ngit commit -m inner\nEOF\n)\""
+        self.assertEqual(work.count_commits(heredoc), 1)
+        self.assertEqual(work.count_commits("git commit -m a || git commit -m b"), 1)
+        self.assertEqual(work.count_commits("git commit -m a && git commit -m b"), 2)
+
 
 class CommitWarningTest(unittest.TestCase):
     def test_warning(self):

@@ -22,7 +22,9 @@ MEASURES = ("tasks", "commits", "lines", "files", "sessions")
 FEW_UNITS = 5  # fewer units than this in one part of a comparison make its numbers uncertain
 
 EDIT_TOOLS = ("Edit", "MultiEdit", "Write", "NotebookEdit")
-_SEGMENT = re.compile(r"&&|\|\||[;|\n]")
+_SEGMENT = re.compile(r"&&|;|\n|(?<!\|)\|(?!\|)")
+_HEREDOC = re.compile(r"(<<-?[ \t]*(['\"]?)(\w+)\2[^\n]*)\n.*?(?:\n[ \t]*\3(?=\s|$)|\Z)", re.DOTALL)
+_QUOTED = re.compile(r"\"(?:\\.|[^\"\\])*\"|'[^']*'")
 _GIT_COMMIT = re.compile(r"^\s*(?:\w+=\S*\s+)*git\s+(?:-[Cc]\s+\S+\s+|--?[\w-]+(?:=\S+)?\s+)*commit(?:\s|$)")
 
 
@@ -107,9 +109,11 @@ def count_commits(command: object) -> int:
     """`git commit` commands in a Bash command line, without `--amend`"""
     if not isinstance(command, str) or "commit" not in command:
         return 0
+    # a heredoc body and quoted text are not commands; `a || b` alternatives count as one commit
+    command = _QUOTED.sub('""', _HEREDOC.sub(r"\1", command))
     n = 0
     for seg in _SEGMENT.split(command):
-        if _GIT_COMMIT.search(seg) and "--amend" not in seg:
+        if any(_GIT_COMMIT.search(alt) and "--amend" not in alt for alt in seg.split("||")):
             n += 1
     return n
 
