@@ -129,3 +129,9 @@ Plan: [dashboard-review-fixes.md](dashboard-review-fixes.md)
 - `Stats.by_activity_sub` (czynności subagentów); wskazówka o szukaniu liczy tylko główną rozmowę i pokazuje się od `EXPLORE_GOOD_PCT + COST_GOOD_PCT` (17%). `EXPLORE_PCT` usunięte.
 - `EXPLORE_GOOD_PCT`, `SUB_GOOD_PCT`, `COST_GOOD_PCT` przeniesione do `tips.py` (habits importuje). `action_explore(delegate=False)` bez rady o subagencie, gdy subagenci robią ≥ `SUB_GOOD_PCT` szukania.
 - Testy: 323 OK (4 nowe w `ExploreTipTest`).
+
+## 2026-11-28 — krok 19 DONE
+- Karta `output`: werdykt osobno dla głównej rozmowy i subagentów względem `OUTPUT_GOOD_TOKENS`; zdanie o widocznym tekście przeniesione z `actions` do werdyktu; rada o effort zaczyna się od „Szacunkowo (myślenia nie ma w transkrypcie)…”. Względny próg karty nie wchodzi do planu (decyzja właściciela).
+- `concise_rule_found(paths=None, cwds=())` sprawdza też `CLAUDE.md` i `.claude/CLAUDE.md` katalogów `cwd` sesji (`_Ctx.cwds` z `habits()`); regex tylko frazy o odpowiedziach.
+- Opis skilla dashboard (oba SKILL.md) bez „uses no model tokens”.
+- Testy: pełny zestaw 324 OK.

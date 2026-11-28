@@ -5,7 +5,7 @@ Trzy polecenia dla użytkowników Claude Code. **Nigdy nie są instalowane autom
 
 | skill | wpisujesz (plugin) | wpisujesz (`install-skills`) | działanie |
 |---|---|---|---|
-| dashboard | `/token:dashboard [--days N]` | `/token-dashboard` | `claude-token-dashboard` w tle (zapas: `python3 -m token_report.dashboard`), jedna linia z adresem |
+| dashboard | `/token:dashboard [--days N]` | `/token-dashboard` | `claude-token-dashboard` w tle (zapas: `python3 -m token_report.dashboard`), jedna linia z adresem; opis skilla: „Local only — reads ~/.claude/projects transcripts, sends nothing anywhere” (bez twierdzenia o tokenach modelu: wywołanie skilla je zużywa) |
 | session | `/token:session` | `/token-session` | `claude-token-report skill-data session` (kilka linii) + dashboard na bieżącej sesji; odpowiedź 3-4 zdania |
 | optimize | `/token:optimize` | `/token-optimize` | `claude-token-report skill-data optimize`, potem lista zmian z diffem; nic nie jest edytowane bez zgody na każdą zmianę |
 

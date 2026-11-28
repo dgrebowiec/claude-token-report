@@ -411,7 +411,19 @@ class AreaTest(_Case):
         self.assertIn("visible text 10%", h.verdict)  # 2.1k chars = 1k of 10k output tokens
         self.assertIn("Write/Edit", h.verdict)
         self.assertTrue(any("targeted edits" in a for a in h.actions))
-        self.assertTrue(any("shorter answers change little" in a for a in h.actions))
+        self.assertIn("shorter answers change little", h.verdict)
+        self.assertFalse(any("shorter answers change little" in a for a in h.actions))
+        self.assertIn("Per request: the main conversation", h.verdict)
+
+    def test_thinking_advice_is_an_estimate(self):
+        calls = self._output_calls(10_000)
+        for c in calls:
+            c.text_chars = 2_100
+        s = stats_of()
+        s.turns = FEW_CALLS
+        with mock.patch("token_report.habits.concise_rule_found", return_value=False):
+            h = area("output", s, calls)
+        self.assertTrue(h.actions[0].startswith("By estimate"), h.actions)
 
     def test_concise_rule_detection(self):
         import os
@@ -426,6 +438,14 @@ class AreaTest(_Case):
             with open(path, "w", encoding="utf-8") as f:
                 f.write("- Odpowiadaj zwięźle\n")
             self.assertTrue(concise_rule_found([path]))
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("- krótko opisz kroki\n- briefly describe the plan\n")
+            self.assertFalse(concise_rule_found([path]))
+            os.mkdir(os.path.join(d, "proj"))
+            with open(os.path.join(d, "proj", "CLAUDE.md"), "w", encoding="utf-8") as f:
+                f.write("Keep replies short: concise answers only\n")
+            self.assertFalse(concise_rule_found([path]))
+            self.assertTrue(concise_rule_found([path], cwds=[os.path.join(d, "proj")]))
 
     def test_overhead(self):
         s = stats_of()

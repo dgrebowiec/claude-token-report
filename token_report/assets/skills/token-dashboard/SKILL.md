@@ -1,6 +1,6 @@
 ---
 name: token-dashboard
-description: Open the claude-token-report dashboard in the browser. Local only - reads ~/.claude/projects transcripts, sends nothing anywhere, uses no model tokens.
+description: Open the claude-token-report dashboard in the browser. Local only - reads ~/.claude/projects transcripts, sends nothing anywhere.
 disable-model-invocation: true
 argument-hint: "[--days N] [--private]"
 allowed-tools: Bash(claude-token-dashboard *) Bash(python3 -m token_report.dashboard *)

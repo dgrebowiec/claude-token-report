@@ -306,8 +306,10 @@ def _collect(calls: Sequence["Call"],
 # --------------------------------------------------------------------------- the areas
 
 class _Ctx:
-    def __init__(self, stats: Stats, facts: _Facts, namer: Optional["Namer"], hotspots: bool):
+    def __init__(self, stats: Stats, facts: _Facts, namer: Optional["Namer"], hotspots: bool,
+                 cwds: Sequence[str] = ()):
         self.stats, self.facts, self.namer, self.hotspots = stats, facts, namer, hotspots
+        self.cwds = cwds  # directories of the sessions in range (project CLAUDE.md lookup)
         self.total = stats.weighted
         # the status is the cost share of this usage, exact at any size: only no data is "na"
         self.few = stats.n_calls == 0 or self.total <= 0
@@ -712,16 +714,25 @@ def _explore(c: _Ctx) -> Habit:
                   why, verdict, [action_explore()], [{"view": "overview"}], limits)
 
 
-# a CLAUDE.md line that already asks for short answers (pl / en), so the card does not suggest it
-_CONCISE_RULE = re.compile(r"concise|zwi[ęe][zź]|\bbrief\b|\bterse\b|short (replies|answers|responses)"
-                           r"|krótki\w* odpowied|krótko", re.I)
+# a CLAUDE.md line that already asks for short answers (pl / en); only phrases about answers, not a
+# bare "krótko" / "concise" (those also appear in "briefly describe the steps")
+_CONCISE_RULE = re.compile(
+    r"(concise|brief|terse|short)\s+(answers?|repl(y|ies)|responses?)"
+    r"|(answer|repl[yi]|respon[ds])\w*\s+(\w+\s+){0,2}(concisely|briefly|tersely)"
+    r"|(zwi[ęe][zź]\w*|krótk\w*)\s+(\w+\s+){0,2}odpowi"
+    r"|odpowi\w*\s+(\w+\s+){0,2}(zwi[ęe][zź]\w*|krótko)", re.I)
 
 
-def concise_rule_found(paths: Optional[Iterable[str]] = None) -> bool:
-    """whether a CLAUDE.md (the global one by default) already asks for concise answers"""
+def concise_rule_found(paths: Optional[Iterable[str]] = None,
+                       cwds: Iterable[str] = ()) -> bool:
+    """whether a CLAUDE.md already asks for concise answers: the files in `paths` (the global
+    one by default) and the project CLAUDE.md / .claude/CLAUDE.md of each session directory"""
     if paths is None:
         base = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
         paths = [os.path.join(base, "CLAUDE.md")]
+    paths = list(paths)
+    for cwd in cwds:
+        paths += [os.path.join(cwd, "CLAUDE.md"), os.path.join(cwd, ".claude", "CLAUDE.md")]
     for path in paths:
         try:
             with open(path, encoding="utf-8", errors="replace") as f:
@@ -771,8 +782,20 @@ def _output(c: _Ctx) -> Habit:
         f"Model output is about {fmt_tok(value)} weighted tokens per request (main conversation "
         f"{fmt_tok(f.out_main / turns)}, subagents {fmt_tok(f.out_sub / turns)}) and "
         f"{pct(out, c.total):.0f}% of usage. Of it: {split}.")
+    verdict += L(
+        f" Na prośbę: główna rozmowa {'przekracza' if f.out_main / turns > OUTPUT_GOOD_TOKENS else 'nie przekracza'}"
+        f" progu {fmt_tok(OUTPUT_GOOD_TOKENS)}, subagenci "
+        f"{'przekraczają' if f.out_sub / turns > OUTPUT_GOOD_TOKENS else 'nie przekraczają'} go.",
+        f" Per request: the main conversation {'exceeds' if f.out_main / turns > OUTPUT_GOOD_TOKENS else 'does not exceed'}"
+        f" the {fmt_tok(OUTPUT_GOOD_TOKENS)} threshold, subagents "
+        f"{'exceed' if f.out_sub / turns > OUTPUT_GOOD_TOKENS else 'do not exceed'} it.")
+    if share["text"] < 15:
+        verdict += L(f" Widoczny tekst to tylko {share['text']:.0f}% wyjścia, więc krótsze odpowiedzi "
+                     f"prawie nic nie zmienią.",
+                     f" Visible text is only {share['text']:.0f}% of the output, so shorter answers "
+                     f"change little.")
     actions = _output_actions(share, pct(f.out_sub, out))
-    if concise_rule_found():
+    if concise_rule_found(cwds=c.cwds):
         verdict += L(" W CLAUDE.md jest już reguła zwięzłych odpowiedzi.",
                      " CLAUDE.md already has a concise-answers rule.")
     elif share["text"] >= 15:
@@ -790,10 +813,12 @@ def _output_actions(share: Dict[str, float], sub_share: float) -> List[str]:
     """advice for the parts of the output that are large; visible text is rarely one of them"""
     actions = []
     if share["thinking"] >= 35:
-        actions.append(L("Myślenie to największa część: do zwykłych zadań wybierz niższy effort "
-                         "(/effort medium); wysoki zostaw na trudne.",
-                         "Thinking is the biggest part: for routine tasks pick a lower effort "
-                         "(/effort medium); keep high for hard ones."))
+        actions.append(L("Szacunkowo (myślenia nie ma w transkrypcie) to największa część: do "
+                         "zwykłych zadań wybierz niższy effort (/effort medium); wysoki zostaw na "
+                         "trudne.",
+                         "By estimate (thinking is not in the transcript) it is the biggest part: "
+                         "for routine tasks pick a lower effort (/effort medium); keep high for "
+                         "hard ones."))
     if share["edits"] >= 15:
         actions.append(L("Proś o małe, punktowe zmiany (Edit) zamiast przepisywania całych "
                          "plików.",
@@ -808,11 +833,6 @@ def _output_actions(share: Dict[str, float], sub_share: float) -> List[str]:
                          f"proś o krótki wynik.",
                          f"Subagents write {sub_share:.0f}% of the output: give them narrow tasks "
                          f"and ask for a short result."))
-    if share["text"] < 15:
-        actions.append(L(f"Widoczny tekst to tylko {share['text']:.0f}% wyjścia, więc krótsze "
-                         f"odpowiedzi prawie nic nie zmienią.",
-                         f"Visible text is only {share['text']:.0f}% of the output, so shorter "
-                         f"answers change little."))
     return actions or [action_output()]
 
 
@@ -1003,7 +1023,9 @@ def habits(stats: Stats, calls: Sequence["Call"],
            namer: Optional["Namer"] = None, hotspots: bool = True) -> List[Habit]:
     """the habit card of these calls, in AREA_KEYS order. `stats` is aggregate() of the same
     calls; `hotspots` says whether it ran with the project map and the waste analysis."""
-    ctx = _Ctx(stats, _collect(calls, sessions), namer, hotspots)
+    cwds = sorted({sessions[k].cwd for k in {c.session_key for c in calls} if sessions and k in sessions
+                   and sessions[k].cwd})
+    ctx = _Ctx(stats, _collect(calls, sessions), namer, hotspots, cwds)
     out = [area(ctx) for area in AREAS]
     for h in out:
         h.cost_rule = cost_rule(h.key)
