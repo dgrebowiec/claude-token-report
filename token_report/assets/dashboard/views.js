@@ -55,10 +55,11 @@
     // tools
     n_uses: 'Użycia narzędzi', n_uses_sub: '{n} {n|narzędzie|narzędzia|narzędzi}',
     n_res: 'Tokeny wyników', n_res_sub: '{n} wyników o znanym rozmiarze',
-    n_cost: 'Koszt wyników', n_cost_sub: '{v} zużycia na zapis i ponowne czytanie wyników',
+    n_cost: 'Koszt wyników', n_cost_sub: 'szacunek: {v} zużycia na zapis i ponowne czytanie wyników',
     n_noise: 'Szum z Bash', n_noise_sub: 'zużycia to długie wyniki bez ograniczenia',
     n_skills: 'Nieużywane skille', n_skills_sub: 'z {n} na liście (~{v} tokenów opisów)',
-    n_share: 'Udział narzędzi w zużyciu', n_share_hint: 'Tokeny ważone wywołań, w których model użył narzędzia (przy kilku narzędziach — po równo).',
+    n_share: 'Zużycie wywołań z danym narzędziem', n_share_hint: 'Tokeny ważone wywołań, w których model użył narzędzia (przy kilku narzędziach — po równo). To nie jest koszt samego narzędzia. Praca subagentów jest rozliczona na ich własne narzędzia; ich łączny udział: {s}% (Przegląd).',
+    n_none: 'bez narzędzi (odpowiedź tekstowa)', col_share_tip: 'Zużycie wywołań z danym narzędziem, % całości',
     n_other: 'pozostałe',
     n_costs: 'Najdroższe wyniki narzędzi', n_costs_hint: 'Wynik zostaje w rozmowie: trafia do cache, a potem jest czytany przy każdym kolejnym wywołaniu (do /compact).',
     n_table: 'Wszystkie narzędzia', n_table_hint: 'Kliknij nagłówek, żeby posortować.',
@@ -124,10 +125,11 @@
     col_compact: '/compact', compact_no: 'never compacted', compact_yes: '{n}×',
     n_uses: 'Tool uses', n_uses_sub: '{n} {n|tool|tools}',
     n_res: 'Result tokens', n_res_sub: '{n} results of known size',
-    n_cost: 'Result cost', n_cost_sub: '{v} of usage writing and re-reading results',
+    n_cost: 'Result cost', n_cost_sub: 'estimate: {v} of usage writing and re-reading results',
     n_noise: 'Bash noise', n_noise_sub: 'of usage is long results with no limit',
     n_skills: 'Unused skills', n_skills_sub: 'of {n} listed (~{v} description tokens)',
-    n_share: 'Tool share of usage', n_share_hint: 'Weighted tokens of the calls where the model used the tool (split evenly between several tools).',
+    n_share: 'Usage of the calls that used each tool', n_share_hint: 'Weighted tokens of the calls where the model used the tool (split evenly between several tools). This is not the cost of the tool itself. Subagent work is counted under their own tools; their total share: {s}% (Overview).',
+    n_none: 'no tools (text reply)', col_share_tip: 'Usage of the calls that used the tool, % of the total',
     n_other: 'other',
     n_costs: 'Costliest tool results', n_costs_hint: 'A result stays in the conversation: it goes to the cache and is then read on every later call (until /compact).',
     n_table: 'All tools', n_table_hint: 'Click a header to sort.',
@@ -574,7 +576,7 @@
       root.appendChild(h('div.cards', [
         D.card({ cls: 'hero', label: t('n_uses'), help: 'uses', value: fmt.int(tt.uses), sub: t('n_uses_sub', { n: fmt.int(d.tools.length) }) }),
         D.card({ label: t('n_res'), value: tok(tt.tokens), sub: t('n_res_sub', { n: fmt.int(tt.results) }) }),
-        D.card({ label: t('n_cost'), value: fmt.num(pctOf(tt.result_cost, total)), unit: '%', sub: t('n_cost_sub', { v: tok(tt.result_cost) }) }),
+        D.card({ label: t('n_cost'), value: '≈ ' + fmt.num(pctOf(tt.result_cost, total)), unit: '%', sub: t('n_cost_sub', { v: tok(tt.result_cost) }) }),
         D.card({ label: t('n_noise'), help: 'bashnoise', value: fmt.num(d.bash.noisy_pct), unit: '%', sub: t('n_noise_sub') }),
         D.card({ label: t('n_skills'), help: 'skills', value: fmt.int(d.skills.unused_count),
           sub: t('n_skills_sub', { n: fmt.int(d.skills.available), v: tok(d.skills.unused_tokens) }) })
@@ -585,7 +587,7 @@
           { title: t('ot_tools_w'), draw: otStacked(ns ? namedSeries(ns.tools) : []) },
           { title: t('ot_res'), draw: otLine(ns && ns.result_tokens, t('ot_res_s'), { area: true }) }]),
         grid(
-          sect(t('n_share'), { help: 'activity', hint: t('n_share_hint') }, [share]),
+          sect(t('n_share'), { help: 'activity', hint: t('n_share_hint', { s: fmt.num(d.sub_share) }) }, [share]),
           sect(t('n_costs'), { hint: t('n_costs_hint') }, [costs])),
         sect(t('n_table'), { hint: t('n_table_hint') }, [shortTable([
           { key: 'name', label: t('col_tool'), cls: 'm' },
@@ -597,10 +599,10 @@
           { key: 'median', label: t('col_median'), num: true, fmt: tok },
           { key: 'max', label: t('col_max'), num: true, fmt: tok },
           { key: 'weighted', label: t('col_weighted'), num: true, fmt: tok, help: 'weighted' },
-          { key: 'share', label: t('col_share'), num: true, fmt: sharePct },
+          { key: 'share', label: t('col_share'), title: t('col_share_tip'), num: true, fmt: sharePct },
           { key: 'result_cost', label: t('col_cost'), num: true, fmt: tok },
           { key: 'details', label: t('col_details'), sort: false, cls: 't', fmt: details }
-        ], d.tools, { sort: 'weighted' }, 15)]),
+        ], d.tools, { sort: 'result_cost' }, 15)]),
         sect(t('n_top'), { hint: t('n_top_hint') }, [d.top.length ? shortTable([
           { key: 'name', label: t('col_tool'), cls: 'm' },
           { key: 'input', label: t('col_input'), cls: 't', fmt: function (v, r) { return r.hidden ? t('hidden') : v; } },
@@ -618,7 +620,9 @@
       var head = bySh.slice(0, 6), rest = bySh.slice(6).reduce(function (a, r) { return a + r.weighted; }, 0);
       var items = head.map(function (r, i) { return { label: r.name, value: r.weighted, color: Charts.color(i) }; });
       if (rest > 0) items.push({ label: t('n_other'), value: rest, color: 'var(--mut)' });
-      donut(share, items, { aria: t('n_share'), legendValue: function (x) { return fmt.pct(pctOf(x.value, total)); } });
+      var none = total - d.tools.reduce(function (a, r) { return a + r.weighted; }, 0);
+      if (none > 0) items.push({ label: t('n_none'), value: none, color: 'var(--faint)' });
+      donut(share, items, { aria: t('n_share'), total: total, legendValue: function (x) { return fmt.pct(pctOf(x.value, total)); } });
       Charts.bars(costs, d.tools.slice().sort(function (a, b) { return b.result_cost - a.result_cost; }).map(function (r) {
         return { label: r.name, value: r.result_cost, sub: fmt.pct(pctOf(r.result_cost, total)) };
       }), { limit: 10, color: 'var(--s4)' });

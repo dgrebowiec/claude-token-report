@@ -13,7 +13,7 @@
 | 7 | Liczby na granicy jednostek i przecinek dziesiętny po polsku | DONE |
 | 8 | Polska odmiana w dashboardzie i przecinek w werdyktach nawyków | DONE |
 | 9 | Sesje: rozpiętość i czas aktywny, prawdziwy start, pager | DONE |
-| 10 | Narzędzia: nazwa udziału, reszta „bez narzędzi”, subagenci, sortowanie po koszcie | TODO |
+| 10 | Narzędzia: nazwa udziału, reszta „bez narzędzi”, subagenci, sortowanie po koszcie | DONE |
 | 11 | Etykiety i podpowiedzi: ważone tokeny, tokeny na zadanie, Praca, Cache | TODO |
 | 12 | `--private`: anonimowe nazwy serwerów MCP | TODO |
 | 13 | Kontekst: jeden próg długiego kontekstu, udział subagentów, koszt wywołania głównej rozmowy | TODO |

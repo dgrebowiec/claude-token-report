@@ -191,6 +191,8 @@ class ApiTest(_ServerCase):
         self.assertEqual(rows["Agent"]["details"], [{"name": "Explore", "uses": 1}])
         self.assertEqual(data["totals"]["uses"], sum(r["uses"] for r in data["tools"]))
         self.assertEqual(data["top"][0]["tool"], "Agent")
+        sides = {x["key"]: x for x in self.get_json("/api/overview")["sides"]}
+        self.assertEqual(data["sub_share"], sides.get("sub", {"share": 0})["share"])
         self.assertEqual(data["top"][0]["project"], "/home/user/myproj")
         data = self.get_json("/api/tools?project=" + OTHER_CWD.replace("/", "%2F"))
         self.assertEqual([r["key"] for r in data["tools"]], ["Read"])

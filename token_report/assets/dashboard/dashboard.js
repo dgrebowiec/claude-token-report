@@ -430,6 +430,7 @@
         } }, c.label));
       }
       if (c.help) { var q = help(c.help); if (q) th.appendChild(q); }
+      if (c.title) th.title = c.title;
       th._col = c;
       hr.appendChild(th);
     });

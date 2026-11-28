@@ -996,6 +996,7 @@ def tools_json(stats: Stats, store: DataStore, f: Optional[Filters] = None) -> D
         "series": store.series("tools", f or Filters(),
                                lambda st, calls: tools_series(st, calls, rows)),
         "total_weighted": _r(total),
+        "sub_share": _r(pct(stats.by_side["sub"].weighted if "sub" in stats.by_side else 0, total), 2),
         "tools": [_tool_row_json(r, total) for r in rows],
         "totals": {"uses": totals["uses"], "results": totals["results"],
                    "tokens": totals["tokens"], "result_cost": _r(totals["result_cost"]),

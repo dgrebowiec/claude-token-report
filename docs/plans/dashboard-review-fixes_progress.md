@@ -89,3 +89,7 @@ Plan: [dashboard-review-fixes.md](dashboard-review-fixes.md)
 - `sessions_series` pomija `continued` i sesje zaczęte przed osią (wcześniej `axis.index` dałby KeyError dla startu sprzed osi). Punkty wykresu rozrzutu też mają prawdziwy start.
 - JS: kolumny „rozpiętość”/„aktywnie” z `title`, znacznik „kontynuacja”, karta „Czas aktywny”; puste `rows` przy `total > 0` → „Strona poza zakresem listy.” + „Ostatnia strona”. `serverTable` rozumie `c.title`.
 - Testy: `SessionSpanTest` w `tests/test_dashboard_api.py` (3); `tests.test_dashboard_api` 33 OK. Pager w UI sprawdzi krok 28.
+
+## 2026-11-28 — krok 10 DONE
+- API: `/api/tools` ma `sub_share` (udział `sub` jak w `sides` Przeglądu). Test w `test_tools`; `tests.test_dashboard_api` 33 OK.
+- JS (pl+en): „Zużycie wywołań z danym narzędziem” (+ tytuł kolumny `%`, `D.table` rozumie teraz `c.title`), podpowiedź z udziałem subagentów, donut z `total` i pozycją „bez narzędzi”, tabela domyślnie po `result_cost`, karta „Koszt wyników” z „≈” i „szacunek”. UI sprawdzi krok 28.

@@ -198,6 +198,13 @@ Wiersz na narzędzie (`tools [...]`, malejąco wg kosztu wyniku):
 | `results` | użycia ze znanym rozmiarem wyniku; brak wyniku w transkrypcie (np. przerwane) nie wlicza się do rozmiarów ani kosztu wyniku |
 | `tokens`, `median`, `max` | suma, mediana i maksimum szacowanych tokenów wyników (`znaki wyniku / 2,1`) |
 | `weighted`, `share` | udział narzędzia w tokenach ważonych wywołań, które go użyły — waga wywołania dzielona po równo między jego narzędzia (ten sam podział co czynności, `call_activities()`); `share` w % wszystkich tokenów ważonych w filtrze |
+
+Udział (`share`) to zużycie wywołań z danym narzędziem, nie koszt samego narzędzia (widok: „Zużycie wywołań z danym narzędziem”).
+Wywołania bez narzędzi (odpowiedź tekstowa) nie mają wiersza; donut pokazuje je jako „bez narzędzi (odpowiedź tekstowa)” =
+`total_weighted` − suma wierszy, a pierścień jest pełny (`total`). `sub_share` w odpowiedzi to udział subagentów w zużyciu
+(jak `sides` w Przeglądzie): praca subagentów jest rozliczona na ich własne narzędzia, więc wiersz „Agent” nie oddaje jej
+kosztu — podpowiedź sekcji podaje łączny udział. Domyślne sortowanie tabeli: koszt wyniku; karta „Koszt wyników” jest
+oznaczona jako szacunek („≈”).
 | `result_cost` | koszt wyniku (niżej) |
 | `details [{name, uses}]` | `Skill`: który skill; `Agent`/`Task`: typ subagenta (przy `--private` przez `Namer`) |
 
