@@ -35,3 +35,13 @@ Plan: [dashboard-review-fixes.md](dashboard-review-fixes.md)
   pełne → 291 OK.
 - **Dokumentacja:** `docs/references/dashboard.md` — akapit „Koszt wyniku” (wzór).
 - **Dalej:** krok 3.
+
+## 2026-11-28 — Krok 3: DONE
+
+- `partial_weeks(weeks, start, end)` i `week_coverage(stats, periods, span)`: tydzień niepełny wg zakresu okresu
+  (`DataStore.period_span()`: `max(from, początek danych)` .. `min(to albo dziś, dziś)`); `Axis` (inne widoki) nadal bez zakresu.
+- `work_json`: pierwszy dzień = `from` albo pierwsze wywołanie po filtrze, potem `max(first, data_start)`; dzisiejszy dzień
+  ucięty też przy `to` >= dziś; klucz cache `_work` ma dzisiejszą datę. Opis `trends.py` poprawiony (odbudowa na granicy tygodnia widoczna).
+- Testy: `tests.test_trends` (a–c, zakres), `tests.test_work` (d, e); istniejący test partial zmieniony (drugi tydzień pełny);
+  pełne → 297 OK. (c) przechodziło też przed zmianą (strażnik).
+- **Dalej:** krok 4.

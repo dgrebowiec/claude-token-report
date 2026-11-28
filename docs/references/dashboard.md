@@ -40,6 +40,12 @@ zakresu filtra (od `from` do `to`; otwarty koniec albo „all” = pierwszy / os
 wywołań mają zera — sparkline i wykresy nie gubią przerw. Rodzaj osi (dzień / tydzień) zależy od długości
 zakresu (> 31 dni → tygodnie, od poniedziałku). Raporty tekstowe i HTML nadal pokazują tylko dni z danymi.
 
+Tydzień osi jest **niepełny** (`partial`), gdy zakres okresu zaczyna się albo kończy w jego środku: początek =
+`max(from, początek danych magazynu)` (`DataStore.period_span()`; początek danych = `load_start` albo dzień
+pierwszego wywołania magazynu), koniec = `min(to albo dziś, dziś)`. Projekt użyty pierwszy raz w piątek, przy okresie
+od poniedziałku, nie daje więc tygodnia niepełnego. `timeline_json` / `week_coverage` dostają ten zakres z
+`overview_json`; bez zakresu (inne widoki osi) liczy się od pierwszego i ostatniego dnia z danymi.
+
 ## Opcje
 
 **Kolejność wyboru portu:** `--port N` (ścisły) > zmienna `CLAUDE_TOKEN_REPORT_PORT` > zapisane `dashboard_port` > `8765`. Port ze zmiennej lub z ustawień zachowuje się jak domyślny (nasz działający dashboard jest używany ponownie, a port zajęty przez inny program → wolny port + jedna linia). Gdy źródło ≠ domyślne, jedna linia je podaje; wartość spoza 1–65535 lub nie-liczba → jedno ostrzeżenie i pominięcie. Konfigurator raportu nie ma pola na port (zapis tylko przez `--save-port`), ale zachowuje zapisaną wartość.
@@ -408,7 +414,7 @@ okresu).
   na początku tygodnia jest widoczna, bo poprzednie wywołanie bierze się z całej rozmowy (`Call.prev`). Obszary wymagające pełnej
   analizy (`NEEDS_HOTSPOTS`: szum Bash, skille, mapa projektu) są pominięte (`skipped`), więc wynik tygodnia
   może się różnić od wyniku z `/api/habits`.
-- Tygodnie niepełne (dane zaczynają się albo kończą w ich środku) są oznaczone `partial`/`days` i nie wchodzą do okien porównania.
+- Tygodnie niepełne (zakres okresu zaczyna się albo kończy w ich środku — nie dane po filtrze; `partial_weeks(weeks, start, end)`, zakres z `DataStore.period_span()`) są oznaczone `partial`/`days` i nie wchodzą do okien porównania.
 - Tydzień z mniej niż `FEW_CALLS` (30) wywołaniami ma `uncertain: true` (karta jest oceniona, ale jedno zdarzenie waży w niej dużo).
 - Porównanie: ostatnie `k = min(4, n // 2)` tygodni z `k` tygodniami przed nimi (`compare_windows()`); karta
   każdego okna liczona na wszystkich jego wywołaniach razem. Przy `n < 2` tygodniach `enough_history: false`,
@@ -468,7 +474,7 @@ czy po prostu mniej pracy.
 
 Gdy prośba zlecona jest subagentom (koordynator z wykonawcami), zadaniem jest każdy przebieg subagenta z edycją, nie cała prośba. `commit_warning` w `/api/work` (i w częściach porównania) ostrzega, gdy commitów jest mniej niż 1/4 liczby sesji z edycjami (`COMMIT_RATIO_WARN`); druga połowa porównania kończy się na ostatnim dniu z danymi (bez dzisiejszego niepełnego dnia).
 
-Tygodnie na osi (`Axis`, `timeline`) mają `days` (dni z danymi) i `partial` (dane zaczynają się albo kończą w środku tygodnia: pierwszy i bieżący); wykres opisuje je „tydzień niepełny”, a `/api/trends` pomija je w oknach porównania (`partial_weeks()`).
+Tygodnie na osi (`Axis`, `timeline`) mają `days` (dni z danymi) i `partial` (dane zaczynają się albo kończą w środku tygodnia: pierwszy i bieżący); wykres opisuje je „tydzień niepełny”, a `/api/trends` pomija je w oknach porównania (`partial_weeks()`); definicja tygodnia niepełnego — w „Oś czasu (przegląd)”.
 
 **Ograniczenia** (`work.limits()`, pokazywane na stronie): liczy się tylko praca widoczna w transkryptach Claude
 Code (praca ręczna i poza Claude nie wchodzi); duże i małe zadanie liczą się tak samo; linie to zapisany tekst,
@@ -490,8 +496,7 @@ albo nieznany parametr → 400). Odpowiedź (cache na filtr i `split` do `reload
  "filters", "empty"}
 ```
 
-Oś serii jest ta sama co w Przeglądzie (`Axis`: dni albo tygodnie). Okres porównania: od `from` (albo początku
-danych) do `to` (albo ostatniego dnia z danymi, bez dzisiejszego niepełnego dnia); bez `split` dzielony na połowy (druga o dzień dłuższa przy nieparzystej liczbie dni),
+Oś serii jest ta sama co w Przeglądzie (`Axis`: dni albo tygodnie). Okres porównania: od `from` (albo pierwszego wywołania **po filtrze**, nie wcześniej niż początek danych magazynu) do `to` (albo ostatniego dnia z danymi); dzisiejszy niepełny dzień jest ucięty także wtedy, gdy `to` ≥ dziś (klucz cache zawiera dzisiejszą datę); bez `split` dzielony na połowy (druga o dzień dłuższa przy nieparzystej liczbie dni),
 `auto: true`. „Przed” to dni < `split`, „po” — od `split`. Średnie dzienne liczone na dni kalendarzowe części
 (`active_days` dla informacji); tokeny części to wszystkie wywołania części, także bez efektu. `outside: true`, gdy
 `split` leży poza okresem (jedna część pusta). Odpowiedź nie zawiera ścieżek plików ani treści poleceń, więc

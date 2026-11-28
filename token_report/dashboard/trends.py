@@ -3,8 +3,9 @@ weeks compared with the weeks before them.
 
 A week's card comes from `aggregate(..., hotspots=False)` (fast), so the areas that need the
 project map and the waste analysis (`NEEDS_HOTSPOTS`) are left out of the trend. The weeks are
-local calendar weeks (Monday to Sunday); a rebuild whose previous call is in the week before is
-not seen, because every week is aggregated on its own calls only.
+local calendar weeks (Monday to Sunday); a week is aggregated on its own calls, but every call
+knows its predecessor from the whole conversation (`Call.prev`), so a rebuild whose previous call
+is in the week before is seen (the reports and the store load the period before the selected one).
 """
 from __future__ import annotations
 
@@ -129,18 +130,21 @@ def compare_windows(mondays: Sequence[datetime.date], split: Optional[datetime.d
     return list(mondays[n - 2 * k:n - k]), list(mondays[n - k:])
 
 
-def partial_weeks(weeks: Mapping[datetime.date, Sequence["Call"]]
+def partial_weeks(weeks: Mapping[datetime.date, Sequence["Call"]],
+                  start: Optional[datetime.date] = None, end: Optional[datetime.date] = None
                   ) -> Dict[datetime.date, Tuple[int, bool]]:
-    """Monday -> (days with data, partial): a week is partial when the data begins or ends inside
-    it (the first week, and the current one). Such weeks are drawn marked and left out of the
-    comparison windows, so they do not look like a drop."""
+    """Monday -> (days with data, partial): a week is partial when the period (`start`..`end`)
+    begins or ends inside it, so a project first used on a Friday is not a short week. Such weeks
+    are drawn marked and left out of the comparison windows, so they do not look like a drop.
+    Without a period it is the first and last day with data."""
     days = {m: len({local_day(c.time) for c in calls}) for m, calls in weeks.items()}
-    seen = [d for m, calls in weeks.items() for d in {local_day(c.time) for c in calls}]
-    if not seen:
-        return {m: (0, False) for m in weeks}
-    first, last = min(seen), max(seen)
+    if start is None or end is None:
+        seen = [d for calls in weeks.values() for d in {local_day(c.time) for c in calls}]
+        if not seen:
+            return {m: (0, False) for m in weeks}
+        start, end = min(seen), max(seen)
     week = datetime.timedelta(days=6)
-    return {m: (days[m], m < first or m + week > last) for m in weeks}
+    return {m: (days[m], m < start or m + week > end) for m in weeks}
 
 
 def trends_json(weeks: Sequence[Tuple[datetime.date, WeekCard]],

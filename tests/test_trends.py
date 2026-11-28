@@ -60,7 +60,8 @@ class TrendsStoreTest(unittest.TestCase):
 
     def test_partial_weeks_are_marked_and_left_out_of_the_comparison(self):
         data = self.store.trends({"from": ["2026-09-01"]})
-        self.assertTrue(all(w["partial"] for w in data["weeks"]))  # the data begins / ends inside
+        # the period begins inside the first week; the second one is whole (it has ended)
+        self.assertEqual([w["partial"] for w in data["weeks"]], [True, False])
         self.assertEqual(data["weeks"][0]["days"], 1)
         self.assertFalse(data["enough_history"])
         self.assertIsNone(data["compare"])
@@ -74,9 +75,64 @@ class TrendsStoreTest(unittest.TestCase):
         self.assertTrue(cover[days[0]][1] or cover[days[2]][1])
         self.assertEqual(cover[days[2]], (3, True))
 
+    def test_partial_weeks_follow_the_period_range(self):
+        days = [datetime.date(2026, 9, 7)]
+        weeks = {days[0]: [mock.Mock(time=datetime.datetime(2026, 9, 11, 12))]}  # only a Friday
+        self.assertEqual(trends.partial_weeks(weeks)[days[0]], (1, True))  # data range alone
+        # the period covers the whole week
+        self.assertEqual(trends.partial_weeks(weeks, datetime.date(2026, 9, 7),
+                                              datetime.date(2026, 9, 20))[days[0]], (1, False))
+        # begins on a Wednesday / ends on a Wednesday
+        self.assertTrue(trends.partial_weeks(weeks, datetime.date(2026, 9, 9),
+                                             datetime.date(2026, 9, 20))[days[0]][1])
+        self.assertTrue(trends.partial_weeks(weeks, datetime.date(2026, 9, 7),
+                                             datetime.date(2026, 9, 9))[days[0]][1])
+
+    def _model_store(self, sonnet_days):
+        """opus on Monday 2026-08-31 (so the store starts there), sonnet on the given days"""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        day = 24 * 60
+        records = [_user(-day, "a")]
+        records.append(_assistant(-day + 1, "o1", _usage(write=1000)))
+        for d in sonnet_days:
+            records.append(_user(d * day, "b"))
+            records.append(_assistant(d * day + 1, f"s{d}", _usage(write=1000),
+                                      model="claude-sonnet-5"))
+        _write_jsonl(os.path.join(tmp.name, "projects", PROJECT, "s1.jsonl"), records)
+        return api.DataStore(os.path.join(tmp.name, "projects"))
+
+    def test_week_is_whole_when_the_period_covers_it(self):
+        # (a) the model is first used on a Friday, the period starts on the Monday before
+        store = self._model_store([4])
+        data = store.trends({"from": ["2026-08-31"], "model": ["claude-sonnet-5"]})
+        self.assertEqual([(w["start"], w["partial"]) for w in data["weeks"]],
+                         [("2026-08-31", False)])
+        # (b) the data of the filter ends on a Wednesday of a finished week
+        store = self._model_store([1, 2])
+        data = store.trends({"from": ["2026-08-31"], "model": ["claude-sonnet-5"]})
+        self.assertFalse(data["weeks"][0]["partial"])
+        self.assertEqual(data["weeks"][0]["days"], 2)
+
+    def test_week_is_partial_when_the_period_starts_inside_it(self):
+        # (c) the period starts on a Wednesday
+        store = self._model_store([2, 4])
+        data = store.trends({"from": ["2026-09-02"], "model": ["claude-sonnet-5"]})
+        self.assertTrue(data["weeks"][0]["partial"])
+
+    def test_timeline_weeks_follow_the_period_range(self):
+        store = self._model_store([4])
+        store.days = None
+        f = api.Filters(datetime.date(2026, 8, 31), None, None, "claude-sonnet-5")
+        span = store.period_span(f)
+        self.assertEqual(span[0], datetime.date(2026, 8, 31))
+        stats = store.stats(f)
+        weeks = api.week_coverage(stats, [p for _, p in api.filled_periods(stats, "week")], span)
+        self.assertEqual(weeks, [{"days": 1, "partial": False}])
+
     def test_two_weeks_with_different_rebuild_cost(self):
         with mock.patch.object(trends, "partial_weeks",
-                               lambda weeks: {m: (7, False) for m in weeks}):
+                               lambda weeks, *a: {m: (7, False) for m in weeks}):
             self._two_weeks(api.DataStore(self.root).trends({}))
 
     def _two_weeks(self, data):
@@ -100,7 +156,7 @@ class TrendsStoreTest(unittest.TestCase):
         self.assertEqual(len(data["weeks"][0]["counts"]), 5)
 
     def test_own_split_date(self):
-        full = lambda weeks: {m: (7, False) for m in weeks}  # noqa: E731
+        full = lambda weeks, *a: {m: (7, False) for m in weeks}  # noqa: E731
         with mock.patch.object(trends, "partial_weeks", full):
             store = api.DataStore(self.root)
             data = store.trends({"split": ["2026-09-07"]})

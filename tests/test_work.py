@@ -131,6 +131,40 @@ class WorkTest(unittest.TestCase):
         out = api.DataStore(self.root).work({})["compare"]
         self.assertEqual(out["after"]["to"], "2026-09-04")  # not today, not the idle days after
 
+    def _store(self, records):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        _write_jsonl(os.path.join(tmp.name, "projects", PROJECT, "s1.jsonl"), records)
+        return api.DataStore(os.path.join(tmp.name, "projects"))
+
+    def test_before_part_starts_at_first_call_of_the_filter(self):
+        # (d) opus from day 0, sonnet only from day 2: "before" does not begin at the store's start
+        store = self._store([
+            _user(0, "a"), _assistant(1, "o1", _usage(write=1000)),
+            _user(2 * DAY, "b"), _assistant(2 * DAY + 1, "s1", _usage(write=1000),
+                                            model="claude-sonnet-5"),
+            _user(4 * DAY, "c"), _assistant(4 * DAY + 1, "s2", _usage(write=1000),
+                                            model="claude-sonnet-5")])
+        out = store.work({"model": ["claude-sonnet-5"]})["compare"]
+        self.assertEqual(out["before"]["from"], "2026-09-03")
+        self.assertEqual(out["after"]["to"], "2026-09-05")
+
+    def test_today_is_left_out_when_the_period_reaches_it(self):
+        # (e) `to` = today: today's partial day is not part of the comparison, as without `to`
+        now = datetime.datetime.now(datetime.timezone.utc)
+        old = now - datetime.timedelta(days=3)
+
+        def call(when, msg_id):
+            rec = _assistant(0, msg_id, _usage(write=1000))
+            rec["timestamp"] = when.isoformat().replace("+00:00", "Z")
+            return rec
+        store = self._store([call(old, "a1"), call(now, "a2")])
+        today = datetime.date.today()
+        for query in ({}, {"to": [today.isoformat()]}):
+            out = store.work(query)["compare"]
+            self.assertEqual(out["after"]["to"], (today - datetime.timedelta(days=1)).isoformat())
+        self.assertTrue(any(k[2] == today for k in store._work))  # the day is part of the cache key
+
     def test_api_errors_and_private(self):
         store = api.DataStore(self.root, private=True)
         with self.assertRaises(api.FilterError):

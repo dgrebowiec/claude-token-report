@@ -122,7 +122,7 @@ class DataStore:
             self._session_json: Dict[Tuple[SessionKey, Optional[Tuple[int, int]]], Dict[str, Any]] = {}
             self._trends: Dict[tuple, Dict[str, Any]] = {}
             self._series: Dict[Tuple[str, Filters], Dict[str, Any]] = {}
-            self._work: Dict[Tuple[Filters, Optional[datetime.date]], Dict[str, Any]] = {}
+            self._work: Dict[Tuple[Filters, Optional[datetime.date], datetime.date], Dict[str, Any]] = {}
             # cards of finished weeks survive a reload: their calls do not change any more
             self._weeks: Dict[tuple, _trends.WeekCard] = getattr(self, "_weeks", {})
             self.models = collections.Counter(c.model for c in calls)
@@ -382,7 +382,8 @@ class DataStore:
             cards = []
             for monday, calls in weeks.items():
                 cards.append((monday, self._week_card(f, monday, calls, monday < this_week)))
-            coverage = _trends.partial_weeks(weeks)
+            span = self.period_span(f)
+            coverage = _trends.partial_weeks(weeks, *span) if span else _trends.partial_weeks(weeks)
             # partial weeks (the first, the current) would skew a comparison: only full weeks
             windows = _trends.compare_windows([m for m in weeks if not coverage[m][1]], split)
             earlier = recent = None
@@ -396,6 +397,16 @@ class DataStore:
             out["empty"] = not any(weeks.values())
             self._trends[(f, split)] = out
             return out
+
+    def period_span(self, f: Filters) -> Optional[Tuple[datetime.date, datetime.date]]:
+        """the days the period covers: from the filter's start (not before the first call of the
+        store) to its end (not after today); None for an empty store"""
+        with self._lock:
+            data_start = self.load_start or (local_day(self.calls[0].time) if self.calls else None)
+        if data_start is None:
+            return None
+        today = datetime.date.today()
+        return max(f.from_ or data_start, data_start), min(f.to or today, today)
 
     def _week_card(self, f: Filters, monday: datetime.date, calls: List[Call],
                    finished: bool) -> "_trends.WeekCard":
@@ -426,7 +437,8 @@ class DataStore:
     def work_of(self, f: Filters, split: Optional[datetime.date] = None) -> Dict[str, Any]:
         stats = self.stats(f)
         with self._lock:
-            cached = self._work.get((f, split))
+            key = (f, split, datetime.date.today())  # today's day is cut off, so the day is a key
+            cached = self._work.get(key)
             if cached is not None:
                 return cached
             sessions, first = self.sessions, local_day(self.calls[0].time) if self.calls else None
@@ -435,7 +447,7 @@ class DataStore:
         out["filters"] = _filters_json(f)
         out["empty"] = stats.n_calls == 0
         with self._lock:
-            self._work[(f, split)] = out
+            self._work[key] = out
         return out
 
     # ------------------------------------------------------------------ endpoints
@@ -554,13 +566,15 @@ def tokens_json(stats: Stats) -> List[Dict[str, Any]]:
             for t in TOKEN_TYPES]
 
 
-def week_coverage(stats: Stats, periods: Sequence[Period]) -> List[Dict[str, Any]]:
+def week_coverage(stats: Stats, periods: Sequence[Period],
+                  span: Optional[Tuple[datetime.date, datetime.date]] = None) -> List[Dict[str, Any]]:
     """for each week of the timeline: the days with data in it and whether it is partial (the
-    period or the data starts or ends inside it), so a short week is not read as a drop"""
+    period `span` starts or ends inside it; without a span, the data does), so a short week is
+    not read as a drop"""
     days = [p.date for _, p in stats.periods("day") if p.date]
     if not days:
         return [{"days": 0, "partial": False} for _ in periods]
-    first, last = min(days), max(days)
+    first, last = span or (min(days), max(days))
     active: Dict[datetime.date, int] = collections.Counter(d - datetime.timedelta(days=d.weekday()) for d in days)
     week = datetime.timedelta(days=6)
     return [{"days": active[p.date], "partial": bool(p.date and (p.date < first or p.date + week > last))}
@@ -573,11 +587,12 @@ def dashboard_kind(stats: Stats) -> str:
     return "week" if rng and (rng[1] - rng[0]).days + 1 > MAX_TIMELINE_DAYS else "day"
 
 
-def timeline_json(stats: Stats) -> Dict[str, Any]:
+def timeline_json(stats: Stats, span: Optional[Tuple[datetime.date, datetime.date]] = None
+                  ) -> Dict[str, Any]:
     kind = dashboard_kind(stats)
     periods = []
     shown = filled_periods(stats, kind)
-    cover = week_coverage(stats, [p for _, p in shown]) if kind == "week" else None
+    cover = week_coverage(stats, [p for _, p in shown], span) if kind == "week" else None
     for i, (label, p) in enumerate(shown):
         periods.append({"key": p.date.isoformat() if p.date else label, "label": label,
                         **({"days": cover[i]["days"], "partial": cover[i]["partial"]} if cover else {}),
@@ -777,13 +792,13 @@ def work_json(stats: Stats, calls: List[Call], sessions: Mapping[SessionKey, Ses
     if calls:
         today = datetime.date.today()
         last_call = local_day(calls[-1].time)
-        first = f.from_ or data_start or local_day(calls[0].time)
+        first = f.from_ or local_day(calls[0].time)  # of the filtered calls
         if data_start and first < data_start:
             first = data_start  # no days before the data begins
         # the later part ends at the last day with data: idle days after it, and today's partial
         # day, would only lower its per-day values
         last = f.to
-        if last is None:
+        if last is None or last >= today:  # a period that reaches today
             last = last_call
             if last == today and last > first:
                 last -= datetime.timedelta(days=1)
@@ -843,7 +858,7 @@ def overview_json(stats: Stats, store: Optional[DataStore] = None,
         "work": work,
         "summary": summary_json(stats),
         "tokens": tokens_json(stats),
-        "timeline": timeline_json(stats),
+        "timeline": timeline_json(stats, store.period_span(f or Filters()) if store else None),
         "activities": _ranked(stats.by_activity, total, activity_name),
         "models": [dict(row, weight=model_weight(row["key"])) for row in _ranked(stats.by_model, total)],
         "unknown_models": sorted(m for m in unknown_models() if m in stats.by_model),
