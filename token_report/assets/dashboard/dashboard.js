@@ -95,11 +95,13 @@
     return e;
   }
 
+  function dec(s) { return lang === 'pl' ? s.replace('.', ',') : s; } // decimal comma in Polish
+
   var fmt = {
     tok: function (n) { return Charts.fmtTok(n); },
     int: function (n) { return String(Math.round(+n || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ' '); },
-    pct: function (n, d) { return n == null ? '—' : (+n).toFixed(d == null ? 1 : d) + '%'; },
-    num: function (n, d) { return (+n || 0).toFixed(d == null ? 1 : d); },
+    pct: function (n, d) { return n == null ? '—' : dec((+n).toFixed(d == null ? 1 : d)) + '%'; },
+    num: function (n, d) { return dec((+n || 0).toFixed(d == null ? 1 : d)); },
     date: function (iso, opt) {
       if (!iso) return '—';
       var p = String(iso).slice(0, 10).split('-');

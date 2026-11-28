@@ -73,3 +73,8 @@ Plan: [dashboard-review-fixes.md](dashboard-review-fixes.md)
 - `pricing.long_prompt_weight(model)` → `(próg, waga)` albo `None`; `overview_json` dodaje do wierszy modeli `weight_long` i `long_from`.
 - Kolumna wagi: „x0,02 (x0,1 > 100k)”; karta próśb przy filtrze modelu: „Prośby w sesjach z tym modelem” bez „wywołań na prośbę” (klucz `c_turns_model`, pl/en).
 - Test `test_model_rows_carry_the_long_prompt_weight`; `tests.test_dashboard_api` 30 OK. Widok z filtrem — do sprawdzenia w kroku 28.
+
+## 2026-11-28 — krok 7 DONE
+- `fmt_tok` (Python) i `Charts.fmtTok` (JS): zaokrąglenie do dokładności jednostki przed wyborem jednostki (999 600 → „1.0M”, 999 960 000 → „1.00B”, 999,6 → „1k”).
+- Po polsku `fmtTok`, `fmt.num`, `fmt.pct` dają przecinek (`dec()` w dashboard.js); sprawdzono grepem — wyniki nie wracają do obliczeń ani do `input`.
+- Nowy `tests/test_dashboard_js.py` (node z atrapą `window`/`document`/`addEventListener`, pomijany bez node); `tests.test_units` + `tests.test_dashboard_js` 20 OK.

@@ -10,7 +10,7 @@
 | 4 | Trend: „teraz” z ostatniego pełnego tygodnia i podpis wyniku tygodniowego | DONE |
 | 5 | Drobne błędy liczenia: wzrost kontekstu, `skill-data -l`, commity | DONE |
 | 6 | Przegląd i Modele: prompty przy filtrze modelu, waga modelu powyżej progu | DONE |
-| 7 | Liczby na granicy jednostek i przecinek dziesiętny po polsku | TODO |
+| 7 | Liczby na granicy jednostek i przecinek dziesiętny po polsku | DONE |
 | 8 | Polska odmiana w dashboardzie i przecinek w werdyktach nawyków | TODO |
 | 9 | Sesje: rozpiętość i czas aktywny, prawdziwy start, pager | TODO |
 | 10 | Narzędzia: nazwa udziału, reszta „bez narzędzi”, subagenci, sortowanie po koszcie | TODO |

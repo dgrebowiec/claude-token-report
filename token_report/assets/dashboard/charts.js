@@ -25,13 +25,17 @@
 
   function color(i) { return COLORS[i % COLORS.length]; }
 
+
+  // rounds to the precision of the unit first, then picks the unit (999 600 -> 1.0M, not 1000k);
+  // the Polish interface uses a decimal comma
   function fmtTok(n) {
     n = +n || 0;
-    var a = Math.abs(n);
-    if (a >= 1e9) return (n / 1e9).toFixed(2) + 'B';
-    if (a >= 1e6) return (n / 1e6).toFixed(1) + 'M';
-    if (a >= 1e3) return (n / 1e3).toFixed(0) + 'k';
-    return n.toFixed(0);
+    var a = Math.abs(n), s;
+    if (a >= 1e9 || +(a / 1e6).toFixed(1) >= 1000) s = (n / 1e9).toFixed(2) + 'B';
+    else if (a >= 1e6 || +(a / 1e3).toFixed(0) >= 1000) s = (n / 1e6).toFixed(1) + 'M';
+    else if (+a.toFixed(0) >= 1000) s = (n / 1e3).toFixed(0) + 'k';
+    else s = n.toFixed(0);
+    return pl() ? s.replace('.', ',') : s;
   }
 
   function svg(tag, attrs, parent) {

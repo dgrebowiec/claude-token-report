@@ -531,6 +531,12 @@ historii ~1,5 s ponad gotowe `aggregate()` filtra.
 
 ## Strona
 
+**Formatowanie liczb:** tokeny (`Charts.fmtTok`, w CLI `fmt_tok`) to `k` / `M` / `B`; liczba jest najpierw
+zaokrąglana do dokładności jednostki, dopiero potem wybierana jednostka (999 600 → „1.0M”, 999 960 000 → „1.00B”,
+nigdy „1000k”). W interfejsie po polsku `fmtTok`, `fmt.num` i `fmt.pct` dają przecinek dziesiętny („1,0M”, „12,5%”);
+CLI zostaje z kropką. Wyniki `fmt.num`/`fmt.pct` są tylko tekstem do wyświetlenia — nie wracają do obliczeń.
+Test: `tests/test_dashboard_js.py` (wymaga `node`, bez niego jest pomijany).
+
 Pliki w `token_report/assets/dashboard/` (wszystkie na białej liście `ASSET_TYPES`, bez CDN i bibliotek):
 
 | plik | zawartość |

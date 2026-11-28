@@ -109,6 +109,10 @@ class FormattingTest(unittest.TestCase):
         self.assertEqual(fmt_tok(12_345), "12k")
         self.assertEqual(fmt_tok(3_400_000), "3.4M")
         self.assertEqual(fmt_tok(2_500_000_000), "2.50B")
+        # unit boundaries: round first, then pick the unit
+        self.assertEqual(fmt_tok(999.6), "1k")
+        self.assertEqual(fmt_tok(999_600), "1.0M")
+        self.assertEqual(fmt_tok(999_960_000), "1.00B")
 
     def test_change_and_arrow(self):
         self.assertEqual(fmt_change(150, 100), "+50%")
