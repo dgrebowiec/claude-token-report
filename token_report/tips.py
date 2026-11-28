@@ -31,6 +31,9 @@ REREAD_MIN_READS, REREAD_PCT = 20, 20
 # three of the four full weeks. Re-measure with the script in docs/references/dashboard.md.
 OUTPUT_GOOD_TOKENS, OUTPUT_BAD_TOKENS = 100_000, 150_000
 TOP_MODEL_PCT, EXPENSIVE_MODEL_WEIGHT = 80, 0.8
+CHEAP_MODEL = "claude-sonnet-5-5"  # what "a cheaper model" is priced as (the latest Sonnet)
+CHEAP_MODEL_NAME = "Sonnet 5.5"
+EXPENSIVE_MODEL = "claude-opus-5-5"  # the reference expensive model for the "×" ratio
 HOTSPOT_TIP_PROJECTS = 2
 NOISE_PCT = 1  # weighted percent of usage in long unlimited shell results
 UNUSED_SKILLS_MIN, UNUSED_SKILL_SHARE = 5, 0.5  # skills listed / share of them never used
@@ -89,11 +92,17 @@ def action_output() -> str:
              "scripts kept in files reduce it. Visible text alone is usually a few percent.")
 
 
+def cheaper_ratio() -> float:
+    """how many times more an expensive model weighs than CHEAP_MODEL"""
+    return model_weight(EXPENSIVE_MODEL) / model_weight(CHEAP_MODEL)
+
+
 def action_model() -> str:
-    return L("Tańszy model (np. Sonnet) obciąża limit kilka razy słabiej, więc do prostych zadań "
-             "warto go wybrać przez /model.",
-             "A cheaper model (e.g. Sonnet) uses the limit several times slower, so pick it via "
-             "/model for simple tasks.")
+    r = cheaper_ratio()
+    return L(f"Tańszy model (Sonnet) obciąża limit ok. {r:.0f}× słabiej, dużo więcej przy Haiku, "
+             f"więc do prostych zadań warto go wybrać przez /model.",
+             f"A cheaper model (Sonnet) uses the limit about {r:.0f}× slower, much more with "
+             f"Haiku, so pick it via /model for simple tasks.")
 
 
 def action_bash_rule() -> str:

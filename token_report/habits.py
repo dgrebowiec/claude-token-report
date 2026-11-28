@@ -30,7 +30,7 @@ from .i18n import L
 from .pricing import model_weight, weighted_by_type
 from .report_text import cause_name
 from .stats import CAUSE_COMPACT, CAUSE_EXPIRED, CAUSE_MODEL, FEW_CALLS, LONG_CONTEXT, Stats
-from .tips import (COST_GOOD_PCT, EXPENSIVE_MODEL_WEIGHT, EXPLORE_GOOD_PCT, HOTSPOT_TIP_PROJECTS,
+from .tips import (CHEAP_MODEL, CHEAP_MODEL_NAME, cheaper_ratio, COST_GOOD_PCT, EXPENSIVE_MODEL_WEIGHT, EXPLORE_GOOD_PCT, HOTSPOT_TIP_PROJECTS,
                    OUTPUT_GOOD_TOKENS, REREAD_MIN_READS, SUB_GOOD_PCT, UNUSED_SKILLS_MIN,
                    action_bash_rule, action_cache, avoidable_count, avoidable_waste, action_explore,
                    action_large_file, action_long_context,
@@ -62,8 +62,6 @@ SUB_SAVING = 0.5  # assumption: a subagent's search costs about half of the same
 SIMPLE_AGENT_SHARE = 0.8  # an agent is "simple" when this share of its usage is simple activities
 SIMPLE_ACTIVITIES = frozenset(EXPLORE_KEYS | {"bash_git", "bash_fileops", "bash_wait", "bg",
                                               "todo"})
-CHEAP_MODEL = "claude-sonnet-5-5"  # what "a cheaper model" is priced as (the latest Sonnet)
-CHEAP_MODEL_NAME = "Sonnet 5.5"
 
 # the status of every rated area comes from its cost as a share of the total usage
 MINOR_MIN_PCT = 0.1  # below: good (the habit costs next to nothing); from here: minor
@@ -249,7 +247,8 @@ def output_parts(call: "Call") -> Dict[str, float]:
 
 
 def _collect(calls: Sequence["Call"],
-             sessions: Optional[Mapping["SessionKey", "SessionMeta"]]) -> _Facts:
+             sessions: Optional[Mapping["SessionKey", "SessionMeta"]],
+             namer: Optional["Namer"] = None) -> _Facts:
     facts = _Facts()
     # per agent (the conversation or one subagent run): its weighted tokens, those of simple
     # activities and the saving a cheaper model would give on them. The model is chosen per
@@ -306,7 +305,7 @@ def _collect(calls: Sequence["Call"],
         cost = result_weight(res.tokens - BIG_RESULT_TOKENS, res)
         facts.big_count += 1
         facts.big_cost += cost
-        facts.big_tools[tool_key(res.name)[1]] += 1
+        facts.big_tools[tool_key(res.name, namer)[1]] += 1
         facts.big_by_session[call.session_key] += cost
     return facts
 
@@ -493,6 +492,9 @@ def _bash_noise(c: _Ctx) -> Habit:
             actions.append(f"{top.name}: {advice(top.name)}.")
     actions.append(action_bash_rule())
     cost = w.noisy_excess_weighted
+    excess = fmt_num(pct(cost, c.total))
+    verdict += L(f" Z czego ponad próg {NOISY_TOKENS // 1000}k: {excess}%.",
+                 f" Of which above the {NOISY_TOKENS // 1000}k threshold: {excess}%.")
     return _rated(c, key, title, _cost_status(cost, c.total), cost,
                   _detail(value, "%", L("zużycia w długich wynikach Bash bez ograniczenia wyjścia",
                                         "of usage in long Bash results with no output limit")),
@@ -501,11 +503,13 @@ def _bash_noise(c: _Ctx) -> Habit:
 
 def _model(c: _Ctx) -> Habit:
     key, title = "model", L("Wybór modelu", "Model choice")
-    why = L("Drogi model obciąża limit kilka razy szybciej. Agent, który tylko czyta pliki, szuka "
+    why = L(f"Drogi model obciąża limit ok. {cheaper_ratio():.0f}× szybciej niż {CHEAP_MODEL_NAME} "
+            "(dużo więcej niż Haiku). Agent, który tylko czyta pliki, szuka "
             "albo robi git, zrobi to równie dobrze na tańszym modelu. Oceniamy cały przebieg "
             "agenta (rozmowę lub subagenta), nie pojedyncze wywołania: model zmienia się raz, "
             "na początku, bo zmiana w trakcie przebudowuje cache.",
-            "An expensive model uses the limit several times faster. An agent that only reads "
+            f"An expensive model uses the limit about {cheaper_ratio():.0f}× faster than "
+            f"{CHEAP_MODEL_NAME} (much more than Haiku). An agent that only reads "
             "files, searches or runs git does it just as well on a cheaper model. We judge a whole "
             "agent run (a conversation or a subagent), not single calls: the model is chosen once, "
             "at the start, because switching midway rebuilds the cache.")
@@ -1012,9 +1016,9 @@ def cost_rule(key: str) -> str:
                          f"the part of results above {big}k tokens, with the re-reading until "
                          f"/compact"),
         "subagents": L(f"połowa szukania, które mogło pójść do subagentów (do {SUB_GOOD_PCT}% "
-                       f"całego szukania)",
+                       f"całego szukania; założenie: szukanie w subagencie kosztuje ok. połowę)",
                        f"half of the searching that could go to subagents (up to {SUB_GOOD_PCT}% "
-                       f"of all searching)"),
+                       f"of all searching; assumption: searching in a subagent costs about half)"),
     }
     return rules[key]
 
@@ -1033,7 +1037,7 @@ def habits(stats: Stats, calls: Sequence["Call"],
     calls; `hotspots` says whether it ran with the project map and the waste analysis."""
     cwds = sorted({sessions[k].cwd for k in {c.session_key for c in calls} if sessions and k in sessions
                    and sessions[k].cwd})
-    ctx = _Ctx(stats, _collect(calls, sessions), namer, hotspots, cwds)
+    ctx = _Ctx(stats, _collect(calls, sessions, namer), namer, hotspots, cwds)
     out = [area(ctx) for area in AREAS]
     for h in out:
         h.cost_rule = cost_rule(h.key)

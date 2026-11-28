@@ -140,3 +140,9 @@ Plan: [dashboard-review-fixes.md](dashboard-review-fixes.md)
 - `conclusion_text(..., few_calls=None)`: przy `stats.n_calls < FEW_CALLS` teksty „źle”/„do poprawy” bez „zacznij od tego”, z „mała próbka (N wywołań), ocena orientacyjna”; „od {COST_GOOD_PCT}%” z stałej. Minimalna próbka per obszar (H2 pełne) poza planem (decyzja właściciela).
 - Strona Nawyki: `s_hints_uncertain` gdy `hb.few`; pomoc (`h_first_hint`, `h_score_hint` pl/en): koszty kart się pokrywają, progi to heurystyki.
 - Testy: `tests.test_habits tests.test_dashboard_api` 86 OK.
+
+## 2026-11-28 — krok 21 DONE
+- `CHEAP_MODEL`, `CHEAP_MODEL_NAME`, `EXPENSIVE_MODEL` i `cheaper_ratio()` (opus-5-5 / sonnet-5-5 = 2×) w `tips.py`; `action_model()` i `why` karty `model`: „ok. 2× słabiej/szybciej, dużo więcej przy Haiku”.
+- `cost_rule("subagents")`: założenie „szukanie w subagencie kosztuje ok. połowę”. Werdykt `bash_noise`: „z czego ponad próg 2k: X%”.
+- `_collect(calls, sessions, namer)` → `tool_key(res.name, namer)`: `big_results` przy `--private` pokazuje `mcp-N`. Przegląd habits.py: inne przecieki nazwy serwera MCP nie znalezione.
+- Testy: `tests.test_habits tests.test_dashboard_api` 87 OK.

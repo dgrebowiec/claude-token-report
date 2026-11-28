@@ -222,6 +222,9 @@ class AreaTest(_Case):
         self.assertStatus(h, BAD)
         self.assertIn("git diff", h.verdict)
         self.assertIn("--stat", h.actions[0])
+        self.assertIn("9.0%", h.verdict)  # all noisy results ...
+        self.assertIn("above the", h.verdict)
+        self.assertIn("6.0%", h.verdict)  # ... and the part above the threshold
         s.waste.families = [Family("./deploy_secret.sh", unlimited=3)]
         private = area("bash_noise", s, namer=Namer(True))
         self.assertNotIn("deploy_secret", private.verdict + " ".join(private.actions))
@@ -243,6 +246,18 @@ class AreaTest(_Case):
         self.assertEqual(h.cost_weighted, 0.0)
         calls = calls_of()  # text replies only: no simple activity
         self.assertStatus(area("model", aggregated(calls), calls), NA)
+        calls = calls_of(tools=[READ], model="claude-opus-5-5")
+        h = area("model", aggregated(calls), calls)
+        self.assertIn("2×", " ".join(h.actions) + h.why)
+
+    def test_big_results_private_mcp(self):
+        mcp = ("mcp__secretsrv__dump", {})
+        calls = [make_call(0, tools=[mcp], result_tokens=10_000)] + calls_of()[1:]
+        h = area("big_results", aggregated(calls), calls)
+        self.assertIn("secretsrv", h.verdict)
+        h = area("big_results", aggregated(calls), calls, namer=Namer(True))
+        self.assertNotIn("secretsrv", h.verdict)
+        self.assertIn("mcp-1", h.verdict)
 
     def test_model_judges_whole_agents(self):
         mixed = calls_of(tools=[READ])  # a conversation that also does real work is not judged
@@ -713,8 +728,8 @@ class TipsTextTest(_Case):
             "request, describe the project layout in CLAUDE.md, and hand broad searches to a "
             "subagent (e.g. \"use a subagent to find…\"). Its working reads stay out of the main "
             "conversation; only the result comes back.",
-            "90% of usage is claude-opus-5. A cheaper model (e.g. Sonnet) uses the limit several "
-            "times slower, so pick it via /model for simple tasks."])
+            "90% of usage is claude-opus-5. A cheaper model (Sonnet) uses the limit about 2× "
+            "slower, much more with Haiku, so pick it via /model for simple tasks."])
 
     def test_polish(self):
         i18n.set_lang("pl")

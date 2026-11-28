@@ -24,7 +24,7 @@
 | 18 | Szukanie: jedna definicja w terminalu i w dashboardzie | DONE |
 | 19 | Długość odpowiedzi: szacunek myślenia, reguła zwięzłości, opis skilla dashboard | DONE |
 | 20 | Nawyki: mała próbka, nakładanie się kosztów, progi jako heurystyki | DONE |
-| 21 | Teksty kart: założenie subagentów, „ok. 2×” dla modelu, dwie liczby szumu Bash | TODO |
+| 21 | Teksty kart: założenie subagentów, „ok. 2×” dla modelu, dwie liczby szumu Bash | DONE |
 | 22 | Ponowne odczyty: koszt z rzeczywistych powtórzonych wyników | TODO |
 | 23 | Nieużywane skille: koszt z listy skilli każdej rozmowy | TODO |
 | 24 | Niepełne tygodnie na wykresach i jedna zasada zapamiętania daty podziału | TODO |
