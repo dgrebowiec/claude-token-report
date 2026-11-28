@@ -121,9 +121,17 @@ def _cost_status(cost: float, total: float) -> str:
             else BAD if share > COST_BAD_PCT else WARN)
 
 
-def conclusion_text(status: str, cost_pct: Optional[float], has_cost: bool = True) -> str:
-    """the one-sentence conclusion of an area by its status (cost_pct: its share of usage)"""
+def conclusion_text(status: str, cost_pct: Optional[float], has_cost: bool = True,
+                    few_calls: Optional[int] = None) -> str:
+    """the one-sentence conclusion of an area by its status (cost_pct: its share of usage).
+    few_calls: the number of calls when the sample is small (< FEW_CALLS): a bad or warn rating
+    then does not say "start here" and is marked as indicative"""
     p = fmt_num(cost_pct or 0.0)
+    if few_calls is not None and status in (WARN, BAD):
+        head = L("Do poprawy" if status == WARN else "Źle", "Needs work" if status == WARN else "Bad")
+        return L(f"{head}: kosztuje {p}% zużycia — mała próbka ({few_calls} wywołań), ocena orientacyjna.",
+                 f"{head}: it costs {p}% of usage — small sample ({few_calls} calls), "
+                 f"the rating is indicative.")
     if status == GOOD:
         return L("W porządku: nic tu nie trzeba zmieniać.", "Fine: nothing to change here.")
     if status == MINOR:
@@ -137,7 +145,7 @@ def conclusion_text(status: str, cost_pct: Optional[float], has_cost: bool = Tru
                  f"Minor fix: the habit is not perfect, but it costs only {p}% of usage. "
                  f"Fix it along the way, not first.")
     if status == WARN:
-        return L(f"Do poprawy: kosztuje {p}% zużycia (od 2% warto się tym zająć).",
+        return L(f"Do poprawy: kosztuje {p}% zużycia (od {COST_GOOD_PCT}% warto się tym zająć).",
                  f"Needs work: it costs {p}% of usage (from 2% it is worth your time).")
     if status == BAD:
         return L(f"Źle: kosztuje {p}% zużycia. To jedno z miejsc, gdzie tracisz najwięcej; "
@@ -1030,7 +1038,8 @@ def habits(stats: Stats, calls: Sequence["Call"],
     for h in out:
         h.cost_rule = cost_rule(h.key)
         h.conclusion = conclusion_text(h.status, pct(h.cost_weighted, ctx.total),
-                                       h.thresholds.get("rating") != "ratio")
+                                       h.thresholds.get("rating") != "ratio",
+                                       stats.n_calls if stats.n_calls < FEW_CALLS else None)
     return out
 
 

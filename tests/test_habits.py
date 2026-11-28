@@ -10,6 +10,7 @@ from token_report.habits import (AREA_KEYS, BAD, DO_FIRST, GOOD, MINOR, NA, NEED
                                  Habit, _cost_status, conclusion_text, habit_score, habits,
                                  habits_json, status_name)
 from token_report.hotspots import InstructionFile, Item, ProjectHotspots
+from token_report.tips import COST_GOOD_PCT
 from token_report.naming import Namer
 from token_report.pricing import price_for
 from token_report.waste import (CHARS_PER_TOKEN, NOISY_TOKENS, ToolResult, Waste, find_waste,
@@ -620,6 +621,26 @@ class ScoreTest(_Case):
             self.assertEqual(_cost_status(share, 100.0), status, share)
         self.assertEqual(_cost_status(0.1, 100.0), MINOR)  # exactly MINOR_MIN_PCT
         self.assertEqual(_cost_status(0.0, 0.0), GOOD)
+
+    def test_small_sample_conclusion_is_indicative(self):
+        s = stats_of(n=13)
+        s.by_activity["read"].weighted = 900
+        s.weighted_by_type["output"] = 900
+        out = habits(s, calls_of(13, tools=[READ]))
+        bad = [h for h in out if h.status == BAD]
+        self.assertTrue(bad)
+        for h in bad:
+            self.assertNotIn("start here", h.conclusion)
+            self.assertIn("small sample (13 calls)", h.conclusion)
+        self.assertNotIn("start here", conclusion_text(BAD, 6.0, few_calls=13))
+        self.assertIn("small sample", conclusion_text(WARN, 3.0, few_calls=13))
+        # enough calls: the text as before
+        self.assertIn("start here", conclusion_text(BAD, 6.0, few_calls=None))
+        for h in habits(stats_of(n=FEW_CALLS), calls_of(FEW_CALLS, tools=[READ])):
+            self.assertNotIn("small sample", h.conclusion)
+
+    def test_warn_conclusion_shows_cost_good_pct(self):
+        self.assertIn(f"from {COST_GOOD_PCT}% it is", conclusion_text(WARN, 3.0))
 
     def test_conclusion_by_status(self):
         self.assertEqual(conclusion_text(NA, 0.0), "")

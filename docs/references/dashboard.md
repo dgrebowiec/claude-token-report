@@ -686,7 +686,9 @@ Dane: `/api/habits` (karta z `habits.py`, patrz „Karta nawyków”). Układ od
 - **Wynik ogólny** — wskaźnik kołowy 0–100 (`Charts.donut` z `total: 100`), opis pasma (≥ 75 „dobre nawyki”,
   ≥ 40 „jest co poprawić”, niżej „dużo do zyskania” — tylko podpis na stronie, nie próg z `habits.py`), liczba
   ocenionych obszarów i liczniki statusów (`statuses`; „brak oceny” tylko gdy > 0). Przy `score: null` — „za mało
-  danych”.
+  danych”. Pomoc panelu mówi, że koszty kart częściowo się pokrywają (nie sumować) i że progi ocen to heurystyki
+  dobrane na danych autora. Gdy `few` (< `FEW_CALLS` wywołań), pod wynikiem jest komunikat `s_hints_uncertain` jak na
+  stronie sesji.
 - **Zrób najpierw** — `do_first` (do 3): tytuł (klik przewija do karty obszaru i ją podświetla), status, pierwsze
   działanie, szacowana oszczędność w tokenach ważonych i jako % zużycia (`cost_pct`).
 - **Robisz dobrze** — obszary `good` z wartością metryki i werdyktem; gdy żadnego nie ma, zachęta do „Zrób najpierw”.
@@ -771,5 +773,7 @@ Z weryfikacji końcowej na prawdziwych danych (ok. 24 tys. wywołań, 35 dni):
 
 
 ### Procenty nawyków
+
+Mała próbka: gdy zakres ma mniej niż `FEW_CALLS` wywołań, wnioski „źle” i „do poprawy” (`conclusion_text`) nie mówią „zacznij od tego”, tylko „mała próbka (N wywołań), ocena orientacyjna”. Próg „od …%” w „do poprawy” pochodzi z `COST_GOOD_PCT`. Progi są heurystykami, a koszty obszarów częściowo się pokrywają.
 
 Każdy ekran z procentami albo statusami nawyków (Przegląd, Nawyki, Wnioski dla tej sesji, Trend) ma tę samą krótką notkę (`pctNote` w `views.js`): procent to część całego zużycia (tokenów ważonych) w zakresie / sesji (lub fragmencie) / tygodniu, która poszła na nawyk ponad normę; progi (dobrze / drobne / do poprawy / źle) pochodzą z `thresholds` w API.

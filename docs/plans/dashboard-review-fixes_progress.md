@@ -135,3 +135,8 @@ Plan: [dashboard-review-fixes.md](dashboard-review-fixes.md)
 - `concise_rule_found(paths=None, cwds=())` sprawdza też `CLAUDE.md` i `.claude/CLAUDE.md` katalogów `cwd` sesji (`_Ctx.cwds` z `habits()`); regex tylko frazy o odpowiedziach.
 - Opis skilla dashboard (oba SKILL.md) bez „uses no model tokens”.
 - Testy: pełny zestaw 324 OK.
+
+## 2026-11-28 — krok 20 DONE
+- `conclusion_text(..., few_calls=None)`: przy `stats.n_calls < FEW_CALLS` teksty „źle”/„do poprawy” bez „zacznij od tego”, z „mała próbka (N wywołań), ocena orientacyjna”; „od {COST_GOOD_PCT}%” z stałej. Minimalna próbka per obszar (H2 pełne) poza planem (decyzja właściciela).
+- Strona Nawyki: `s_hints_uncertain` gdy `hb.few`; pomoc (`h_first_hint`, `h_score_hint` pl/en): koszty kart się pokrywają, progi to heurystyki.
+- Testy: `tests.test_habits tests.test_dashboard_api` 86 OK.
