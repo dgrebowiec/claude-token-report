@@ -206,3 +206,37 @@ Plan: [dashboard-review-fixes.md](dashboard-review-fixes.md)
   C1–C14 ✓ (C3 wersja audytu, C10b, C12c, C14 poza zakresem; C13 poprawność cen → „Otwarte pytania” 2),
   weryfikacje dopisane (Narzędzia `later`, `result_weight`) ✓, weryfikacja końcowa ✓. Każda pozycja ma krok DONE
   albo powód w „Poza zakresem” / „Otwarte pytania”.
+
+## 2026-11-28 — krok 29 DONE (minimalna próbka per obszar, H2 pełna wersja)
+
+- `habits.MIN_SAMPLE` (obszar → ((jednostka, liczba), …), wszystkie wymagane; `MIN_CONVERSATIONS` = 3,
+  `MIN_RESULTS` = 20): rozmowy główne ≥ 3 — cache, long_context, model, explore, output, overhead, subagents,
+  project_map; rozmowy z listą skilli ≥ 3 — skills; rozmowy ≥ 3 **i** wyniki Bash ≥ 20 — bash_noise; rozmowy ≥ 3
+  i wyniki narzędzi innych niż Bash ≥ 20 — big_results; rozmowy ≥ 3 i odczyty plików ≥ 20 (`REREAD_MIN_READS`) — rereads.
+- Uzasadnienia: cache — rozmowy, nie liczba przebudów/przerw (zero przebudów to też informacja, przerw stats nie
+  liczą); model — wybierany per rozmowa / definicja agenta; project_map dołączony, bo „szukał w kilku rozmowach”
+  z jednej rozmowy dawał „dobrze” z niczego; overhead — rozmowy (koszt to ponowne czytanie we wszystkich wywołaniach).
+- Wariant odrzucony: same wyniki narzędzi ≥ 20 dla bash_noise / big_results / rereads. Na danych właściciela
+  dzień 2026-11-26 (1 rozmowa, 325 wywołań) dawał wtedy wynik 21/100 z 3 obszarów, z „duże wyniki: źle 6,4%” —
+  ten sam błąd co w audycie (koszt wyniku rośnie z tym, jak długo zostaje w jednej rozmowie). Teraz wynik `null`.
+- Karta sesji (`habits(..., min_sample=False)`) pomija minimum rozmów (opisuje jedną rozmowę); minima wyników
+  i odczytów obowiązują.
+- Krok 20 (decyzja): ostrzeżenie `FEW_CALLS` (komunikat `s_hints_uncertain` i „mała próbka (N wywołań)” we
+  wnioskach) zostaje **tylko na karcie sesji**, bo tam nie ma minimum rozmów. Z Nawyków (zakres) usunięte — dublowało
+  nowy mechanizm, a obszary poniżej próbki same mówią „Za mało danych: N rozmów (potrzeba ≥ 3)”. Trend zachowuje
+  `uncertain` tygodnia (< 30 wywołań) jako dopisek w podpowiedzi.
+- Widać, z ilu obszarów jest wynik: `/api/habits` ma `rated` / `areas` („ocenione: X z Y obszarów” pod wynikiem),
+  `/api/trends` `weeks[].rated` / `weeks[].areas` w podpowiedzi punktu; `skill-data optimize` podaje „(X of 12 areas
+  rated)”, a bez ocen „za mało danych, by oceniać nawyki”.
+- Pomiar na danych właściciela (2026-10-28..11-28): cały okres 12/12 ocenionych, wynik 41 (bez zmian); tygodnie
+  Trendu 9/9; dni 11-20 (2 rozmowy) i 11-26 (1 rozmowa) — wynik `null`, 0/12; tydzień 2026-W47 — statusy Trendu
+  i Nawyków identyczne w 9 obszarach.
+- Testy: `MinSampleTest` (10 przypadków: każda jednostka poniżej/powyżej progu, przypadek z audytu, karta sesji,
+  odmiana PL, Trend = Nawyki dla 1 i 3 rozmów); testy reguł obszarów działają z wyłączonym `MIN_SAMPLE`
+  (`_Case.MIN_SAMPLE_OFF`); fixture Trendu ma 3 rozmowy na tydzień. `python3 -m unittest discover -s tests` → 347 OK.
+- Przeglądarka (`agent-browser`, porty 8793 EN / 8794 PL, dane właściciela): Nawyki 2026-11-26 i 2026-11-20 —
+  „za mało danych”, „ocenione: 0 z 12 obszarów”, karty „Za mało danych: 1 rozmowa / 2 rozmowy (potrzeba ≥ 3)”,
+  bez „Mało wywołań” i bez „Co zrobić”; cały okres 41/100, „12 z 12”; Trend — podpowiedź tygodnia „ocenione: 9 z
+  9 obszarów”; jeden dzień — „Za mało historii”; konsola bez błędów. Otwarta wcześniej strona wymaga odświeżenia
+  (stary `views.js` z cache). Drobiazg poza zakresem: w podpowiedzi Trendu „8 125 wywołania” (stałe `tr_calls`
+  bez odmiany).

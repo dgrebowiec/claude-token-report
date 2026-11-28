@@ -5,9 +5,10 @@ The status of an area comes from its cost as a share of the total usage (COST_GO
 COST_BAD_PCT), and that cost is also the headline `metric` (percent of usage); the old ratio of the
 area (share of unused skills, tokens of overhead ...) is `detail`, and `cost_rule` says in one
 sentence how the cost is counted. Only the project map has no cost (a count, rated by its own
-rule). An area without enough data is "na", never "good". `habits()` works on any set of calls: the whole period, one session or one week
-(`hotspots=False` when `aggregate()` ran without the project map and the shell / skill analysis:
-those areas are then "na").
+rule). An area without enough data is "na", never "good": also when its own sample (MIN_SAMPLE:
+main conversations, tool results or file reads) is below the minimum. `habits()` works on any set
+of calls: the whole period, one session or one week (`hotspots=False` when `aggregate()` ran
+without the project map and the shell / skill analysis: those areas are then "na").
 
 `cost_weighted` is in weighted tokens and counts only the avoidable part: what the expired cache
 cost over a live one, the part of a result above its limit (with its re-reads), the part of the
@@ -21,7 +22,7 @@ import os
 import re
 from dataclasses import dataclass, field
 from typing import (TYPE_CHECKING, Any, Collection, Counter, DefaultDict, Dict, Iterable, List, Mapping,
-                    Optional, Sequence)
+                    Optional, Sequence, Set, Tuple)
 
 from .classify import EXPLORE_KEYS, activity_name, call_activities
 from .formatting import fmt_num, fmt_tok, home_relative, pct
@@ -66,6 +67,35 @@ SIMPLE_ACTIVITIES = frozenset(EXPLORE_KEYS | {"bash_git", "bash_fileops", "bash_
 # the status of every rated area comes from its cost as a share of the total usage
 MINOR_MIN_PCT = 0.1  # below: good (the habit costs next to nothing); from here: minor
 COST_BAD_PCT = 5  # above: bad; in between: needs work
+
+# the minimum sample of every area: ((unit, count), ...), all of them needed, checked in order. A
+# heuristic like the rating limits, not a measurement: below it the area is "na" (no cost in the
+# score, no advice), because one long conversation or a handful of tool results says little about
+# a habit. The units are what the rating really comes from: the main conversations with calls in
+# the range (how conversations go: their length, pauses, model, searching), the tool results /
+# file reads (areas made of single results; they also need the conversations: a result's cost
+# grows with how long it stays in its conversation, so one conversation still decides), the
+# conversations with a skill listing. The card of one session (`habits(min_sample=False)`) skips
+# the CONVERSATIONS minimum: it describes that conversation.
+CONVERSATIONS, SKILL_CONVERSATIONS = "conversations", "skill_conversations"
+BASH_RESULTS, TOOL_RESULTS, FILE_READS = "bash_results", "tool_results", "file_reads"
+MIN_CONVERSATIONS = 3
+MIN_RESULTS = 20
+_CONV = (CONVERSATIONS, MIN_CONVERSATIONS)
+MIN_SAMPLE: Dict[str, Tuple[Tuple[str, int], ...]] = {
+    "cache": (_CONV,),  # a pause in one conversation is not a habit
+    "long_context": (_CONV,),  # one long conversation is not a habit
+    "bash_noise": (_CONV, (BASH_RESULTS, MIN_RESULTS)),
+    "model": (_CONV,),  # the model is chosen per conversation / agent definition
+    "skills": ((SKILL_CONVERSATIONS, MIN_CONVERSATIONS),),  # each conversation's own listing
+    "project_map": (_CONV,),  # "looked up again" needs several conversations
+    "rereads": (_CONV, (FILE_READS, REREAD_MIN_READS)),  # the same limit as the terminal tip
+    "explore": (_CONV,),
+    "output": (_CONV,),
+    "overhead": (_CONV,),
+    "big_results": (_CONV, (TOOL_RESULTS, MIN_RESULTS)),  # results other than Bash, known size
+    "subagents": (_CONV,),
+}
 
 SCORE_POINTS = {GOOD: 100, MINOR: 90, WARN: 50, BAD: 0}
 SCORE_FLOOR = 0.1  # every rated area weighs at least this share of the most expensive one
@@ -189,6 +219,8 @@ class _Facts:
     model_saving: float = 0.0  # what those would weigh less on CHEAP_MODEL
     simple_agents: int = 0  # how many such agents (a conversation or a subagent run)
     known_results: int = 0  # tool results of a known size
+    other_results: int = 0  # ... of them not from Bash (the large results area)
+    conversations: Set["SessionKey"] = field(default_factory=set)  # with a main-conversation call
     reread_cost: float = 0.0  # result cost of the repeated Read results (Rereads.repeat_ids)
     out_main: float = 0.0  # weighted output tokens: main conversation
     out_sub: float = 0.0  # ... subagents
@@ -260,6 +292,7 @@ def _collect(calls: Sequence["Call"],
         if call.is_subagent:
             facts.out_sub += ow
         else:
+            facts.conversations.add(call.session_key)
             facts.out_main += ow
             if call.context:
                 facts.main_reads.append((call.context, call.weighted_by_type.get("cache_read", 0.0),
@@ -302,7 +335,10 @@ def _collect(calls: Sequence["Call"],
         call = res.call
         if res.name == "Read" and res.tool_id in repeat_ids:
             facts.reread_cost += result_weight(res.tokens, res)
-        if res.name == "Bash" or res.tokens < BIG_RESULT_TOKENS:
+        if res.name == "Bash":
+            continue
+        facts.other_results += 1
+        if res.tokens < BIG_RESULT_TOKENS:
             continue
         cost = result_weight(res.tokens - BIG_RESULT_TOKENS, res)
         facts.big_count += 1
@@ -316,8 +352,9 @@ def _collect(calls: Sequence["Call"],
 
 class _Ctx:
     def __init__(self, stats: Stats, facts: _Facts, namer: Optional["Namer"], hotspots: bool,
-                 cwds: Sequence[str] = ()):
+                 cwds: Sequence[str] = (), min_sample: bool = True):
         self.stats, self.facts, self.namer, self.hotspots = stats, facts, namer, hotspots
+        self.min_sample = min_sample  # False for the card of one session (see MIN_SAMPLE)
         self.cwds = cwds  # directories of the sessions in range (project CLAUDE.md lookup)
         self.total = stats.weighted
         # the status is the cost share of this usage, exact at any size: only no data is "na"
@@ -683,11 +720,9 @@ def _rereads(c: _Ctx) -> Habit:
     rr = c.stats.rereads
     if c.few:
         return _na(key, title, why, _few(c), limits, "%")
-    if rr.reads < REREAD_MIN_READS:
-        return _na(key, title, why, L(f"Za mało danych: {rr.reads} odczytów plików (ocena od "
-                                      f"{REREAD_MIN_READS}).",
-                                      f"Too little data: {rr.reads} file reads (rated from "
-                                      f"{REREAD_MIN_READS})."), limits, "%")
+    if not rr.reads:
+        return _na(key, title, why, L("Za mało danych: brak odczytów plików.",
+                                      "Too little data: no file reads."), limits, "%")
     value = pct(rr.repeats, rr.reads)
     verdict = L(f"{value:.0f}% odczytów plików ({rr.repeats} z {rr.reads}) dotyczyło fragmentów, "
                 f"które już były w rozmowie (bez zmian pomiędzy).",
@@ -1043,20 +1078,77 @@ AREA_KEYS = ("cache", "long_context", "bash_noise", "model", "skills", "project_
 NEEDS_HOTSPOTS = ("bash_noise", "skills", "project_map")  # "na" without the full aggregate()
 
 
+def _sample_units() -> Dict[str, Tuple[Tuple[str, ...], Tuple[str, ...]]]:
+    """the word forms (pl 1 / 2-4 / 5+, en 1 / more) of every MIN_SAMPLE unit"""
+    return {
+        CONVERSATIONS: (("rozmowa", "rozmowy", "rozmów"), ("conversation", "conversations")),
+        SKILL_CONVERSATIONS: (("rozmowa z listą skilli", "rozmowy z listą skilli", "rozmów z listą skilli"),
+                              ("conversation with a skill listing", "conversations with a skill listing")),
+        BASH_RESULTS: (("wynik polecenia Bash", "wyniki poleceń Bash", "wyników poleceń Bash"),
+                       ("Bash result", "Bash results")),
+        TOOL_RESULTS: (("wynik narzędzia innego niż Bash", "wyniki narzędzi innych niż Bash",
+                        "wyników narzędzi innych niż Bash"),
+                       ("non-Bash tool result", "non-Bash tool results")),
+        FILE_READS: (("odczyt pliku", "odczyty plików", "odczytów plików"), ("file read", "file reads")),
+    }
+
+
+def sample_of(c: _Ctx, unit: str) -> int:
+    """how many of a MIN_SAMPLE unit these calls have"""
+    s, f = c.stats, c.facts
+    return {CONVERSATIONS: len(f.conversations), SKILL_CONVERSATIONS: s.waste.skills.conversations,
+            BASH_RESULTS: s.waste.bash_results, TOOL_RESULTS: f.other_results,
+            FILE_READS: s.rereads.reads}[unit]
+
+
+def sample_text(unit: str, n: int, need: int) -> str:
+    """'not enough data: 2 conversations (needs ≥ 3).'"""
+    pl, en = _sample_units()[unit]
+    return L(f"Za mało danych: {n} {plural(n, pl, en)} (potrzeba ≥ {need}).",
+             f"Not enough data: {n} {plural(n, pl, en)} (needs ≥ {need}).")
+
+
+def _below_sample(c: _Ctx, h: Habit) -> Habit:
+    """a rated area whose sample is below MIN_SAMPLE becomes "na": no cost, no advice; the
+    card says how much data there is and how much is needed. An area that is already "na" keeps
+    its own reason (no calls, not computed in this view ...)"""
+    if h.status == NA:
+        return h
+    short = next(((unit, n, need) for unit, need in MIN_SAMPLE.get(h.key, ())
+                  if (c.min_sample or unit != CONVERSATIONS)
+                  for n in (sample_of(c, unit),) if n < need), None)
+    if short is None:
+        return h
+    text = sample_text(*short)
+    out = _na(h.key, h.title, h.why, text + L(
+        " Ocena z tak małej próbki byłaby przypadkowa: jedna rozmowa albo jeden wynik waży tu za dużo.",
+        " A rating from so small a sample would be chance: one conversation or one result weighs too "
+        "much here."), h.thresholds, h.metric.get("unit", "%"))
+    out.conclusion = text
+    return out
+
+
 def habits(stats: Stats, calls: Sequence["Call"],
            sessions: Optional[Mapping["SessionKey", "SessionMeta"]] = None,
-           namer: Optional["Namer"] = None, hotspots: bool = True) -> List[Habit]:
+           namer: Optional["Namer"] = None, hotspots: bool = True,
+           min_sample: bool = True) -> List[Habit]:
     """the habit card of these calls, in AREA_KEYS order. `stats` is aggregate() of the same
-    calls; `hotspots` says whether it ran with the project map and the waste analysis."""
+    calls; `hotspots` says whether it ran with the project map and the waste analysis.
+    `min_sample=False`: the card of one session — the minimum number of conversations
+    (MIN_SAMPLE) does not apply, and a card from fewer than FEW_CALLS calls is marked as
+    indicative instead."""
     cwds = sorted({sessions[k].cwd for k in {c.session_key for c in calls} if sessions and k in sessions
                    and sessions[k].cwd})
-    ctx = _Ctx(stats, _collect(calls, sessions, namer, stats.rereads.repeat_ids), namer, hotspots, cwds)
-    out = [area(ctx) for area in AREAS]
-    for h in out:
+    ctx = _Ctx(stats, _collect(calls, sessions, namer, stats.rereads.repeat_ids), namer, hotspots, cwds,
+               min_sample)
+    few = stats.n_calls if not min_sample and stats.n_calls < FEW_CALLS else None
+    out = []
+    for area in AREAS:
+        h = area(ctx)
         h.cost_rule = cost_rule(h.key)
         h.conclusion = conclusion_text(h.status, pct(h.cost_weighted, ctx.total),
-                                       h.thresholds.get("rating") != "ratio",
-                                       stats.n_calls if stats.n_calls < FEW_CALLS else None)
+                                       h.thresholds.get("rating") != "ratio", few)
+        out.append(_below_sample(ctx, h))
     return out
 
 
@@ -1091,8 +1183,10 @@ def habit_score(items: Sequence[Habit]) -> HabitScore:
 
 def habits_json(items: Sequence[Habit], total: float, n_calls: Optional[int] = None
                 ) -> Dict[str, Any]:
-    """the card as plain JSON types (the /api/habits answer without its filters); `few` marks a
-    card from fewer than FEW_CALLS calls: rated, but a single event weighs a lot"""
+    """the card as plain JSON types (the /api/habits answer without its filters); `rated` of
+    `areas` were rated (the rest is "na": no data or below MIN_SAMPLE); `few` marks a card from
+    fewer than FEW_CALLS calls (the session card shows it: there MIN_SAMPLE skips the
+    conversations)"""
     sc = habit_score(items)
     statuses = [{"key": s, "name": status_name(s), "count": sc.counts[s]} for s in STATUS_ORDER]
     return {
@@ -1103,6 +1197,8 @@ def habits_json(items: Sequence[Habit], total: float, n_calls: Optional[int] = N
                       "cost_pct": round(pct(h.cost_weighted, total), 2) if total else 0.0,
                       "action": h.actions[0] if h.actions else ""} for h in sc.do_first],
         "habits": [h.to_json(total) for h in items],
+        "rated": sum(1 for h in items if h.status != NA),
+        "areas": len(items),
         "total_weighted": round(total, 1),
         "calls": n_calls,
         "few": n_calls is not None and n_calls < FEW_CALLS,

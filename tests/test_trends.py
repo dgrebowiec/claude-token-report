@@ -33,13 +33,18 @@ def _session(start_min, step_min, expire):
     return records
 
 
+SESSIONS = 3  # conversations a week: the minimum sample of most areas (habits.MIN_SAMPLE)
+
+
 def make_two_weeks(root):
-    """week 1 (2026-09-01): cache read every minute; week 2: an hour between calls, cache expired"""
-    week = 7 * 24 * 60
-    _write_jsonl(os.path.join(root, PROJECT, "aaaaaaaa-0000-0000-0000-000000000001.jsonl"),
-                 _session(0, 1, expire=False))
-    _write_jsonl(os.path.join(root, PROJECT, "aaaaaaaa-0000-0000-0000-000000000002.jsonl"),
-                 _session(week, 60, expire=True))
+    """week 1 (2026-09-01): cache read every minute; week 2: an hour between calls, cache
+    expired. SESSIONS conversations a week (week 2: on 09-08, 09-10, 09-11)"""
+    week, day = 7 * 24 * 60, 24 * 60
+    starts = [(0, 1, False), (100, 1, False), (200, 1, False),
+              (week, 60, True), (week + 2 * day, 60, True), (week + 3 * day, 60, True)]
+    for n, (start, step, expire) in enumerate(starts, 1):
+        _write_jsonl(os.path.join(root, PROJECT, f"aaaaaaaa-0000-0000-0000-{n:012d}.jsonl"),
+                     _session(start, step, expire=expire))
 
 
 class TrendsStoreTest(unittest.TestCase):
@@ -177,7 +182,7 @@ class TrendsStoreTest(unittest.TestCase):
     def _two_weeks(self, data):
         self.assertEqual([w["key"] for w in data["weeks"]], ["2026-W36", "2026-W37"])
         self.assertEqual([w["start"] for w in data["weeks"]], ["2026-08-31", "2026-09-07"])
-        self.assertEqual([w["calls"] for w in data["weeks"]], [CALLS, CALLS])
+        self.assertEqual([w["calls"] for w in data["weeks"]], [SESSIONS * CALLS] * 2)
         self.assertFalse(any(w["uncertain"] for w in data["weeks"]))
         cache = self.area(data, "cache")
         self.assertEqual(cache["statuses"], ["good", "bad"])

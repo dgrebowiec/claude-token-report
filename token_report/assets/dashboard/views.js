@@ -716,10 +716,10 @@
   Object.assign(D.i18n.pl, {
     pn_pct: 'Procent = jaka część całego zużycia (tokenów ważonych) {scope} poszła na ten nawyk ponad normę, czyli ile dało się zaoszczędzić. Poniżej {a}% dobrze, {a}–{b}% drobne, {b}–{c}% do poprawy, powyżej {c}% źle.',
     pn_scope_range: 'w tym zakresie', pn_scope_sess: 'w tej sesji (lub zaznaczonym fragmencie)', pn_scope_week: 'w danym tygodniu',
-    h_score: 'Wynik ogólny', h_score_hint: 'Średnia ocen obszarów (dobrze = 100, drobne = 90, do poprawy = 50, źle = 0) ważona tym, ile każdy obszar kosztuje. Obszary bez oceny się nie liczą. Koszty kart częściowo się pokrywają — nie sumuj ich. Progi ocen to heurystyki dobrane na danych autora, nie pomiar.',
+    h_score: 'Wynik ogólny', h_score_hint: 'Średnia ocen obszarów (dobrze = 100, drobne = 90, do poprawy = 50, źle = 0) ważona tym, ile każdy obszar kosztuje. Obszary bez oceny się nie liczą — także te bez minimalnej próbki (np. mniej niż 3 rozmowy w zakresie; progi w karcie obszaru). Koszty kart częściowo się pokrywają — nie sumuj ich. Progi ocen to heurystyki dobrane na danych autora, nie pomiar.',
     h_score_na: 'Za mało danych, żeby policzyć wynik w tym okresie.',
     h_band_good: 'dobre nawyki', h_band_warn: 'jest co poprawić', h_band_bad: 'dużo do zyskania',
-    h_areas: '{n} {n|obszar oceniony|obszary ocenione|obszarów ocenionych}', h_first: 'Zrób najpierw',
+    h_areas: 'ocenione: {n} z {m} {m|obszaru|obszarów|obszarów}', h_first: 'Zrób najpierw',
     h_first_hint: 'Trzy obszary, w których zmiana nawyku da największą oszczędność. Koszty kart częściowo się pokrywają — nie sumuj ich.',
     h_first_none: 'Nic pilnego: żaden obszar nie jest oceniony jako „źle”, „do poprawy” ani „drobne”.',
     h_saving: '≈ {v} ważonych · {p} zużycia', h_goto: 'Pokaż kartę',
@@ -738,10 +738,10 @@
   Object.assign(D.i18n.en, {
     pn_pct: 'Percent = the share of all usage (weighted tokens) {scope} that went on this habit above its norm, i.e. how much could be saved. Below {a}% good, {a}–{b}% minor, {b}–{c}% needs work, above {c}% bad.',
     pn_scope_range: 'in this range', pn_scope_sess: 'in this session (or the selected part)', pn_scope_week: 'in that week',
-    h_score: 'Overall score', h_score_hint: 'The average rating of the areas (good = 100, minor = 90, needs work = 50, bad = 0) weighted by what each area costs. Areas without a rating do not count. The costs of the cards partly overlap — do not add them up. The rating thresholds are heuristics tuned on the author’s data, not a measurement.',
+    h_score: 'Overall score', h_score_hint: 'The average rating of the areas (good = 100, minor = 90, needs work = 50, bad = 0) weighted by what each area costs. Areas without a rating do not count — also those below their minimum sample (e.g. fewer than 3 conversations in the range; the card of the area says how much is needed). The costs of the cards partly overlap — do not add them up. The rating thresholds are heuristics tuned on the author’s data, not a measurement.',
     h_score_na: 'Too little data to compute the score in this period.',
     h_band_good: 'good habits', h_band_warn: 'room to improve', h_band_bad: 'a lot to gain',
-    h_areas: '{n} {n|area|areas} rated', h_first: 'Do first',
+    h_areas: '{n} of {m} {m|area|areas} rated', h_first: 'Do first',
     h_first_hint: 'The three areas where changing a habit saves the most. The costs of the cards partly overlap — do not add them up.',
     h_first_none: 'Nothing urgent: no area is rated “bad”, “needs work” or “minor”.',
     h_saving: '≈ {v} weighted · {p} of usage', h_goto: 'Show the card',
@@ -963,14 +963,14 @@
       var scorePanel = D.panel(t('h_score'), { hint: t('h_score_hint') });
       scorePanel.classList.add('h-score');
       scorePanel.appendChild(pctNote(list, 'pn_scope_range'));
-      if (hb.few) scorePanel.appendChild(muted(t('s_hints_uncertain', { n: hb.calls, m: hb.few_calls })));
+      // a small sample: the areas below their minimum (MIN_SAMPLE) are "na" and say so on their card
       var chips = h('div.h-counts', GROUPS.filter(function (s) { return s !== 'na' || counts.na; }).map(function (s) {
         return h('span.h-count', [D.status(s), h('b', fmt.int(counts[s] || 0))]);
       }));
       scorePanel.appendChild(h('div.h-gauge', [gauge, h('div', [
         hb.score == null ? muted(t('h_score_na'))
           : h('div.h-band.st-' + scoreBand(hb.score), t('h_band_' + scoreBand(hb.score))),
-        h('div.muted', t('h_areas', { n: fmt.int(rated) })), chips])]));
+        h('div.muted', t('h_areas', { n: fmt.int(rated), m: fmt.int(list.length) })), chips])]));
 
       var first = D.panel(t('h_first'), { hint: t('h_first_hint') });
       first.classList.add('h-first');
@@ -1619,7 +1619,8 @@
       var labels = weeks.map(function (w) { return fmt.date(w.start); });
       var titles = weeks.map(function (w) {
         return t('tr_week', { v: w.key }) + ' · ' + fmt.date(w.start) + ' – ' + fmt.date(w.end) +
-          ' · ' + fmt.int(w.calls) + ' ' + t('tr_calls') + (w.partial ? ' · ' + t('ot_partial', { n: w.days }) : '') + (w.uncertain ? ' · ' + t('tr_uncertain') : '');
+          ' · ' + fmt.int(w.calls) + ' ' + t('tr_calls') + (w.partial ? ' · ' + t('ot_partial', { n: w.days }) : '') + (w.uncertain ? ' · ' + t('tr_uncertain') : '') +
+          (w.areas ? ' · ' + t('h_areas', { n: w.rated, m: w.areas }) : '');
       });
       var weekPartial = weeks.map(function (w) { return !!w.partial; });
       var stack = h('div.stack.flat');

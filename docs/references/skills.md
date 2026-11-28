@@ -47,7 +47,10 @@ wymagane bez terminala), `--uninstall`, `-l pl|en`.
 
 Wszystkie trzy mają `disable-model-invocation: true`: opis nie trafia do kontekstu modelu, więc stały koszt to 0
 tokenów; treść ładuje się dopiero po wpisaniu polecenia. `skill-data` (przyjmuje `-l en` i `-l=en`) drukuje kilka linii zamiast dużego JSON-a
-dashboardu. Dane tylko lokalne (`~/.claude/projects`), nic nie jest wysyłane; `/token:optimize` niczego nie zmienia
+dashboardu. `skill-data optimize` podaje wynik nawyków projektu z liczbą ocenionych obszarów („ocenione X z Y
+obszarów”); obszary poniżej minimalnej próbki (`habits.MIN_SAMPLE`, np. mniej niż 3 rozmowy) nie są oceniane, a bez
+żadnego ocenionego obszaru drukuje „za mało danych, by oceniać nawyki”. `skill-data session` ocenia jedną sesję bez
+minimum rozmów; przy mniej niż 30 wywołaniach drukuje „za mało wywołań, by oceniać nawyki”. Dane tylko lokalne (`~/.claude/projects`), nic nie jest wysyłane; `/token:optimize` niczego nie zmienia
 bez wyraźnej zgody na każdą zmianę.
 
 ## Powiadomienie

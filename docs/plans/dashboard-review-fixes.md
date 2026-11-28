@@ -32,6 +32,7 @@
 | 26 | Ceny: ostrzeżenie o modelach rozpoznanych tylko po rodzinie, także na Cache i Kontekście | DONE |
 | 27 | Wyszukiwanie sesji po id bez przypadkowych dopasowań | DONE |
 | 28 | Weryfikacja końcowa | DONE |
+| 29 | Nawyki: minimalna próbka liczona osobno dla każdego nawyku | DONE |
 
 Statusy: `TODO` — nie zaczęty, `IN_PROGRESS` — w trakcie (może być tylko jeden), `DONE` — ukończony i zweryfikowany.
 
@@ -958,9 +959,35 @@ Plan jest skończony, gdy:
 - **Weryfikacja:** urządzenie (przeglądarka przez `agent-browser`) + pełne testy.
 - **Dokumentacja:** `docs/references/dashboard.md` — „Ograniczenia” uzupełnione o to, co wyszło w sprawdzeniu.
 
+### Krok 29: Nawyki: minimalna próbka liczona osobno dla każdego nawyku
+
+- **Po co:** jedyny próg próbki to `FEW_CALLS = 30` wywołań dla całego zbioru; dzień z 77 wywołaniami może mieć
+  „długi kontekst: źle 22%” albo „model: źle 24%” z jednej rozmowy (H2, pełna wersja).
+- **Zależy od:** 20, 23, 28
+- **Wejście (wiążące):** `token_report/habits.py` (obszary, `_na`, `_few`, `habits`, `habit_score`, `habits_json`),
+  `token_report/dashboard/trends.py` (`card_of`), `token_report/skill_data.py` (`card["few"]`),
+  `token_report/assets/dashboard/views.js` (widok Nawyki, `s_hints_uncertain`), `tests/test_habits.py`.
+- **Model:** opus
+- **Effort:** high
+- **Co zrobić:**
+  1. Dla każdego obszaru ustal jednostkę, z której wynika ocena, i minimalną próbkę (rozmowy główne, przerwy cache,
+     wyniki narzędzi); obszary, które już same dają `na`, bez zmian.
+  2. Progi w jednym miejscu (`MIN_SAMPLE` w `habits.py`: jednostka + liczba), opisane jako heurystyka.
+  3. Poniżej progu: status `na`, bez kosztu w wyniku, bez rady; w karcie „za mało danych: N rozmów (potrzeba ≥ 3)” /
+     „not enough data: N conversations (needs ≥ 3)” z polską odmianą.
+  4. Wynik i Trend (`card_of`) według tej samej reguły; widać, z ilu obszarów jest ocena.
+  5. Globalne ostrzeżenie z kroku 20 zostawić albo uprościć — decyzja w dzienniku.
+  6. `skill_data.py` i raporty CLI/HTML poprawnie pokazują `na`.
+- **Kryteria akceptacji:** testy: dla każdej jednostki przypadek poniżej i powyżej progu; jedna długa rozmowa w dniu
+  z ≥ 30 wywołaniami → `long_context` = `na`; Trend i Nawyki dla tego samego tygodnia dają ten sam wynik.
+- **Weryfikacja:** pełne testy `python3 -m unittest discover -s tests` + przeglądarka (`agent-browser`): Nawyki
+  i Trend na filtrze jednego dnia i całego okresu, pl i en.
+- **Dokumentacja:** `docs/references/dashboard.md` — sekcja nawyków z tabelą progów; `docs/references/skills.md`,
+  jeśli dotyczy.
+
 ## Zmiany planu
 
-<Puste na starcie.>
+- 2026-11-28 — dodany krok 29 (H2, pełna wersja) na decyzję właściciela: «racja ogarnij te nawyki żeby to miało ręce i nogi»
 
 ## Otwarte pytania
 
@@ -968,7 +995,7 @@ Plan jest skończony, gdy:
    Jeśli właściciel woli 150k, trzeba to ustalić przed krokiem 13 (wtedy hero liczy osobną sumę od 150k zamiast kubełków).
 2. **Ceny opus-5-5 (4/20), sonnet-5-5 (2/10), haiku-5-5 (0,10/0,50) — NIE DA SIĘ USTALIĆ offline (C13):** plan ich nie
    zmienia; właściciel potwierdza je z aktualnym cennikiem Anthropic (dotyczy wszystkich liczb ważonych).
-3. **H2 — minimalna próbka per obszar** (rozmowy / agenci zamiast liczby wywołań): weryfikacja odkłada ją na później;
+3. **[Rozstrzygnięte → krok 29] H2 — minimalna próbka per obszar** (rozmowy / agenci zamiast liczby wywołań): weryfikacja odkłada ją na później;
    wymaga decyzji o progach dla każdego obszaru. Domyślnie nie w tym planie (krok 20 robi wariant tani).
 4. **H11 / S7 — względny próg karty `output`:** wymaga nowej kalibracji progów; domyślnie nie w tym planie.
 5. **`docs/reviews/`** (audyt i weryfikacja, dziś nieśledzone): czy dodać je do repo razem z planem? Do decyzji

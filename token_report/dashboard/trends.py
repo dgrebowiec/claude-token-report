@@ -184,6 +184,8 @@ def trends_json(weeks: Sequence[Tuple[datetime.date, WeekCard]],
             "days": (coverage or {}).get(monday, (7, False))[0],
             "partial": (coverage or {}).get(monday, (7, False))[1],
             "score": w.score,
+            # the score comes from the rated areas only (the rest is "na": no data or below MIN_SAMPLE)
+            "rated": sum(1 for h in w.areas if h.status != NA), "areas": len(w.areas),
             "counts": {s: w.counts.get(s, 0) for s in STATUS_ORDER},
         })
     # titles, units and limits from any week that has the areas (they are the same every week)

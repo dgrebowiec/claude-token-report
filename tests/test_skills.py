@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from token_report import habits as habits_module
 from token_report import install_skills as ins
 from token_report.cli import main
 
@@ -176,8 +177,15 @@ class SkillDataTest(unittest.TestCase):
             self.assertIn(SESSION_PREFIX, self.run_data("session", *opts))
 
     def test_optimize_names_the_project(self):
+        # one conversation: below the minimum sample of every area, so no score
         out = self.run_data("optimize")
+        self.assertIn("project /home/user/myproj", out)
+        self.assertIn("too little data to rate habits", out)
+        self.assertNotIn("habit score None", out)
+        with mock.patch.dict(habits_module.MIN_SAMPLE, clear=True):
+            out = self.run_data("optimize")
         self.assertIn("habit score", out)
+        self.assertRegex(out, r"\(\d+ of 12 areas rated\)")
         self.assertLessEqual(len(out.splitlines()), 14)
 
 

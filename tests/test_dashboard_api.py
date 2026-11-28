@@ -5,11 +5,12 @@ import os
 import tempfile
 import threading
 import unittest
+from unittest import mock
 from urllib.parse import quote
 
 from tests.test_end_to_end import (PROJECT, SESSION, _assistant, _ts, _usage, _user,
                                    _write_jsonl, make_transcripts)
-from token_report import i18n
+from token_report import habits as habits_module, i18n
 from token_report.dashboard import api
 from token_report.dashboard import server as dash
 from token_report.habits import AREA_KEYS
@@ -236,11 +237,16 @@ class ApiTest(_ServerCase):
     def test_habits(self):
         data = self.get_json("/api/habits")
         self.assertEqual([h["key"] for h in data["habits"]], list(AREA_KEYS))
-        # 9 calls are fewer than FEW_CALLS: still rated (a cost share), but marked as few
-        self.assertTrue(data["few"])
+        self.assertTrue(data["few"])  # 9 calls are fewer than FEW_CALLS
         self.assertEqual(data["calls"], 9)
-        self.assertTrue(any(h["status"] != "na" for h in data["habits"]))
-        self.assertIsNotNone(data["score"])
+        # 2 conversations are below every MIN_SAMPLE: nothing rated, no score
+        self.assertEqual((data["rated"], data["areas"]), (0, len(AREA_KEYS)))
+        self.assertTrue(all(h["status"] == "na" for h in data["habits"]))
+        self.assertIsNone(data["score"])
+        card = {h["key"]: h for h in data["habits"]}
+        self.assertEqual(card["long_context"]["conclusion"], "Not enough data: 2 conversations (needs ≥ 3).")
+        self.assertEqual(card["long_context"]["actions"], [])
+        self.assertEqual(card["long_context"]["cost_weighted"], 0.0)
         self.get_json("/api/habits?model=gpt", status=400)
 
     def test_project_and_model_filters_narrow_data(self):
@@ -670,7 +676,9 @@ class WholeConversationTest(unittest.TestCase):
         self.assertEqual(causes["model"], 1)
         self.assertEqual(data["rebuilds"]["count"], 1)
         self.assertEqual(sum(data["series"]["rebuilds"]), 1)  # cache_series
-        card = {h["key"]: h for h in self.store.endpoint("habits", {"model": [SONNET]})["habits"]}
+        # one conversation is below MIN_SAMPLE: the count is checked without the minimum
+        with mock.patch.dict(habits_module.MIN_SAMPLE, clear=True):
+            card = {h["key"]: h for h in self.store.endpoint("habits", {"model": [SONNET]})["habits"]}
         self.assertEqual(card["cache"]["detail"]["value"], 1)
 
     def test_date_filter_keeps_later_reads(self):

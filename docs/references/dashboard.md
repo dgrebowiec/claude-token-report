@@ -253,12 +253,38 @@ Przy `--private` z wejścia zostaje tylko zanonimizowana nazwa pliku (`file-N.ex
 
 ## Karta nawyków
 
-Kod: `token_report/habits.py` — `habits(stats, calls, sessions=None, namer=None, hotspots=True)` zwraca
+Kod: `token_report/habits.py` — `habits(stats, calls, sessions=None, namer=None, hotspots=True, min_sample=True)` zwraca
 listę `Habit` w kolejności `AREA_KEYS`, `habit_score(habits)` → `HabitScore(score, counts, do_first)`,
 `habits_json(habits, total)`; endpoint `GET /api/habits?…` (filtry jak wyżej, wynik cache'owany w
 `DataStore.habits(f)`). `stats` to `aggregate()` tych samych wywołań. Ta sama funkcja liczy kartę dla jednej
 sesji (wywołania sesji) i dla tygodnia (`aggregate(..., hotspots=False)` i `habits(..., hotspots=False)`:
-obszary z `NEEDS_HOTSPOTS` — szum Bash, skille, mapa projektu — mają wtedy `na`).
+obszary z `NEEDS_HOTSPOTS` — szum Bash, skille, mapa projektu — mają wtedy `na`). Karta jednej sesji
+(`DataStore.session`) woła `habits(..., min_sample=False)`.
+
+**Minimalna próbka** (`MIN_SAMPLE` w `habits.py`: obszar → ((jednostka, liczba), …), wszystkie wymagane,
+sprawdzane po kolei; stałe `MIN_CONVERSATIONS` = 3, `MIN_RESULTS` = 20; heurystyka, jak progi ocen). Udział kosztu
+jest dokładny przy każdej liczbie wywołań, ale z jednej długiej rozmowy albo kilku wyników narzędzi nie widać
+nawyku (np. dzień z 77 wywołaniami, w którym „długi kontekst: źle 22%” pochodzi z jednej rozmowy). Dlatego każdy
+obszar ma minimum liczone w jednostkach, z których naprawdę wynika jego ocena (`sample_of()`):
+
+| obszar (`key`) | jednostka i minimum | dlaczego |
+|---|---|---|
+| `cache`, `long_context`, `model`, `explore`, `output`, `overhead`, `subagents`, `project_map` | ≥ 3 rozmowy główne z wywołaniami w zakresie (`CONVERSATIONS`: różne `session_key` wywołań nie-subagentów) | ocena zależy od przebiegu rozmów (przerwy, długość, model, szukanie, początek rozmowy); przerwa czy długi kontekst w jednej rozmowie to nie nawyk; „szukał w kilku rozmowach” wymaga kilku rozmów |
+| `skills` | ≥ 3 rozmowy z listą skilli (`SKILL_CONVERSATIONS`: `Skills.conversations`) | koszt liczony z listy skilli każdej rozmowy |
+| `bash_noise` | ≥ 3 rozmowy główne i ≥ 20 wyników poleceń Bash o znanym rozmiarze (`BASH_RESULTS`: `Waste.bash_results`) | ocena składa się z pojedynczych wyników, a koszt wyniku rośnie z tym, jak długo zostaje w swojej rozmowie — więc i tak decyduje jedna rozmowa, gdy jest tylko jedna |
+| `big_results` | ≥ 3 rozmowy główne i ≥ 20 wyników narzędzi innych niż Bash o znanym rozmiarze (`TOOL_RESULTS`) | j.w. |
+| `rereads` | ≥ 3 rozmowy główne i ≥ 20 odczytów plików (`FILE_READS`: `Rereads.reads`; `REREAD_MIN_READS`, ten sam próg co wskazówka terminalowa) | j.w. |
+
+Dla cache wybrano rozmowy, nie liczbę przebudów/przerw: zero przebudów to też informacja („cache nie wygasł”),
+a liczby przerw stats nie trzymają. Poniżej minimum (`_below_sample()` w `habits()`, po policzeniu obszaru) obszar ma
+`na`: `metric.value: null`, `cost_weighted: 0` (nie wchodzi do wyniku ani do „Zrób najpierw”), bez działań i
+dowodów; `conclusion` = `sample_text()` dla pierwszej niespełnionej jednostki — „Za mało danych: 2 rozmowy
+(potrzeba ≥ 3).” / „Not enough data: 2 conversations (needs ≥ 3).” (odmiana `i18n.plural`), `verdict` = to samo +
+„Ocena z tak małej próbki byłaby przypadkowa…”. Obszar, który już ma `na` z własnego powodu (brak wywołań, brak
+danych, nieliczony w tym widoku), zachowuje swój powód. Karta jednej sesji (`min_sample=False`) pomija minimum
+rozmów (opisuje tę jedną rozmowę), a minima wyników i odczytów obowiązują. Skutek: dzień z jedną rozmową nie ma
+na Nawykach żadnej oceny ani wyniku — ocenę tej rozmowy daje strona sesji. Trend liczy karty tygodni tą samą
+funkcją, więc tydzień ma te same statusy co Nawyki dla tych samych wywołań.
 
 **Koszt nieużywanych skilli** (karta `skills`, odejmowany od „Stałego narzutu rozmowy”): `Skills.listings`
 pamięta listę skilli każdej rozmowy; każde wywołanie główne płaci za nieużywane skille **swojej** rozmowy
@@ -285,10 +311,12 @@ nadwyżką ponad normę, więc koszt > 0 znaczy, że nawyk nie jest idealny: `go
 „nawyk do poprawy, ale tani” (np. 77% nieużywanych skilli przy 0,2% zużycia). Ten sam koszt jest nagłówkiem karty i punktem na wykresie w
 Trendzie (koszt % tygodnia, niżej = lepiej, linia „dobrze” przy 2%). Wyjątek: `project_map` — jego koszt
 jest zawsze 0 (nie da się policzyć), więc `metric` to liczba (`unit: "count"`), a status wynika z dawnej reguły,
-co najwyżej `minor` (gdzie dawniej było `warn`; `thresholds.rating = "ratio"`). Udział kosztu jest dokładny przy każdej liczbie wywołań,
-więc karta jest oceniana także przy mniej niż `FEW_CALLS` (30) wywołaniach (np. zawężony fragment sesji); wtedy
-JSON ma `few: true` (oraz `calls`, `few_calls`), a widok dopisuje, że oceny są orientacyjne. `na` dostaje obszar
-bez wywołań albo bez danych dla niego — nigdy `good`.
+co najwyżej `minor` (gdzie dawniej było `warn`; `thresholds.rating = "ratio"`). `na` dostaje obszar
+bez wywołań, bez danych dla niego albo poniżej minimalnej próbki (wyżej) — nigdy `good`. Przy mniej niż `FEW_CALLS`
+(30) wywołaniach JSON ma `few: true` (oraz `calls`, `few_calls`); pokazuje to tylko karta sesji („Wnioski dla tej
+sesji”: komunikat `s_hints_uncertain`, a wnioski `warn`/`bad` mówią „mała próbka (N wywołań), ocena orientacyjna”),
+bo tam minimum rozmów nie obowiązuje. Karta zakresu (Nawyki, Przegląd, Trend) opiera się na `MIN_SAMPLE` i nie
+dubluje tego ostrzeżenia.
 
 **Wniosek** (`conclusion`): jedno zdanie wg statusu (PL/EN), z % kosztu: `good` „W porządku: nic tu nie trzeba
 zmieniać.”; `minor` „Do drobnej poprawy: … kosztuje tylko X% zużycia. Popraw przy okazji, nie w pierwszej kolejności.”
@@ -339,7 +367,8 @@ drogi problem obniża wynik najbardziej. Obszary `na` się nie liczą; bez oceni
 `bad` przed `warn`); gdy ich nie ma, do 3 obszarów `minor`: `{key, title, status, cost_weighted, cost_pct, action}` (`action` = pierwsze działanie).
 
 Odpowiedź `/api/habits`: `score`, `statuses [{key, name, count}]` (kolejność `bad`, `warn`, `minor`, `good`, `na`),
-`do_first`, `habits [...]` (z `detail` i `cost_rule`), `total_weighted`.
+`do_first`, `habits [...]` (z `detail` i `cost_rule`), `rated` (ile obszarów ocenionych) i `areas` (ile wszystkich),
+`total_weighted`, `calls`, `few`, `few_calls`.
 
 **Teksty.** Zdania porad wspólne z raportem są funkcjami w `tips.py` (`action_cache()`, `action_long_context()`,
 `action_explore()`, `subagent_note()`, `action_model()`, `action_bash_rule()`, `action_unused_skills()`,
@@ -406,7 +435,8 @@ na pierwszym wywołaniu zakresu nie jest widoczna (brak poprzedniego wywołania)
 - `tools` — `tool_usage()` sesji (jak wiersze `/api/tools`), `top_results` — 10 największych wyników z `i`
   (numer wywołania).
 - `habits` — karta nawyków policzona tylko dla tej sesji (`aggregate()` + `habits()` na jej wywołaniach,
-  format `/api/habits`); poniżej `FEW_CALLS` wywołań karta jest oceniana, z `few: true`.
+  format `/api/habits`, `habits(..., min_sample=False)`: bez minimum rozmów); poniżej `FEW_CALLS` wywołań karta jest
+  oceniana, z `few: true`.
 
 Pomiar (prawdziwe dane): sesja z 2 003 wywołaniami — 0,37 s, 1,1 MB JSON.
 
@@ -477,7 +507,10 @@ obszarów dostają `opts.partial` z `weeks[].partial` (rysowanie — „Oś czas
   liczba, status i stopka karty biorą ten sam tydzień. `areas[].current`: ostatni tydzień, gdy jest niepełny
   (bieżący, w toku), inaczej `null`.
 - Tygodnie niepełne (zakres okresu zaczyna się albo kończy w ich środku — nie dane po filtrze; `partial_weeks(weeks, start, end)`, zakres z `DataStore.period_span()`) są oznaczone `partial`/`days` i nie wchodzą do okien porównania.
-- Tydzień z mniej niż `FEW_CALLS` (30) wywołaniami ma `uncertain: true` (karta jest oceniona, ale jedno zdarzenie waży w niej dużo).
+- Tydzień z mniej niż `FEW_CALLS` (30) wywołaniami ma `uncertain: true` (jedno zdarzenie waży w nim dużo). Obszary
+  poniżej minimalnej próbki (`MIN_SAMPLE`, np. tydzień z mniej niż 3 rozmowami) mają w tym tygodniu `na` i nie wchodzą
+  do jego wyniku; `weeks[].rated` / `weeks[].areas` mówią, z ilu obszarów jest wynik (podpowiedź punktu wykresu:
+  „ocenione: 5 z 9 obszarów”).
 - Porównanie: ostatnie `k = min(4, n // 2)` tygodni z `k` tygodniami przed nimi (`compare_windows()`); karta
   każdego okna liczona na wszystkich jego wywołaniach razem. Przy `n < 2` tygodniach `enough_history: false`,
   `compare: null` i `message` („za mało historii”).
@@ -714,10 +747,11 @@ Dane: `/api/habits` (karta z `habits.py`, patrz „Karta nawyków”). Układ od
 
 - **Wynik ogólny** — wskaźnik kołowy 0–100 (`Charts.donut` z `total: 100`), opis pasma (≥ 75 „dobre nawyki”,
   ≥ 40 „jest co poprawić”, niżej „dużo do zyskania” — tylko podpis na stronie, nie próg z `habits.py`), liczba
-  ocenionych obszarów i liczniki statusów (`statuses`; „brak oceny” tylko gdy > 0). Przy `score: null` — „za mało
-  danych”. Pomoc panelu mówi, że koszty kart częściowo się pokrywają (nie sumować) i że progi ocen to heurystyki
-  dobrane na danych autora. Gdy `few` (< `FEW_CALLS` wywołań), pod wynikiem jest komunikat `s_hints_uncertain` jak na
-  stronie sesji.
+  „ocenione: X z Y obszarów” (`rated` z `areas`) i liczniki statusów (`statuses`; „brak oceny” tylko gdy > 0). Przy
+  `score: null` — „za mało danych”. Pomoc panelu mówi, że obszary bez oceny — także poniżej minimalnej próbki — się
+  nie liczą, że koszty kart częściowo się pokrywają (nie sumować) i że progi ocen to heurystyki dobrane na danych
+  autora. Mała próbka widać na kartach obszarów („Za mało danych: N rozmów (potrzeba ≥ 3).”), nie w osobnym
+  komunikacie pod wynikiem.
 - **Zrób najpierw** — `do_first` (do 3): tytuł (klik przewija do karty obszaru i ją podświetla), status, pierwsze
   działanie, szacowana oszczędność w tokenach ważonych i jako % zużycia (`cost_pct`).
 - **Robisz dobrze** — obszary `good` z wartością metryki i werdyktem; gdy żadnego nie ma, zachęta do „Zrób najpierw”.
@@ -803,6 +837,6 @@ Z weryfikacji końcowej na prawdziwych danych (ok. 24 tys. wywołań, 35 dni):
 
 ### Procenty nawyków
 
-Mała próbka: gdy zakres ma mniej niż `FEW_CALLS` wywołań, wnioski „źle” i „do poprawy” (`conclusion_text`) nie mówią „zacznij od tego”, tylko „mała próbka (N wywołań), ocena orientacyjna”. Próg „od …%” w „do poprawy” pochodzi z `COST_GOOD_PCT`. Progi są heurystykami, a koszty obszarów częściowo się pokrywają.
+Mała próbka: obszar poniżej `MIN_SAMPLE` ma `na` z tekstem „Za mało danych: N … (potrzeba ≥ M)” (sekcja „Karta nawyków”). Na karcie sesji, gdy ma mniej niż `FEW_CALLS` wywołań, wnioski „źle” i „do poprawy” (`conclusion_text`) nie mówią „zacznij od tego”, tylko „mała próbka (N wywołań), ocena orientacyjna”. Próg „od …%” w „do poprawy” pochodzi z `COST_GOOD_PCT`. Progi są heurystykami, a koszty obszarów częściowo się pokrywają.
 
 Każdy ekran z procentami albo statusami nawyków (Przegląd, Nawyki, Wnioski dla tej sesji, Trend) ma tę samą krótką notkę (`pctNote` w `views.js`): procent to część całego zużycia (tokenów ważonych) w zakresie / sesji (lub fragmencie) / tygodniu, która poszła na nawyk ponad normę; progi (dobrze / drobne / do poprawy / źle) pochodzą z `thresholds` w API.

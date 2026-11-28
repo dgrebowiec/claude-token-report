@@ -42,13 +42,16 @@ def session_summary(store: DataStore, session_id: str) -> List[str]:
 
 def project_summary(store: DataStore, project: str) -> List[str]:
     card = habits_json(store.stats(Filters(project=project)), store, Filters(project=project))
+    # a range: the areas below their minimum sample (habits.MIN_SAMPLE) are "na" and not in the score
+    if card["score"] is None:
+        return [L(f"projekt {project}: {fmt_tok(card['total_weighted'])} ważonych tokenów, {card['calls']} wywołań",
+                  f"project {project}: {fmt_tok(card['total_weighted'])} weighted tokens, {card['calls']} calls"),
+                L("za mało danych, by oceniać nawyki (żaden obszar nie ma minimalnej próbki)",
+                  "too little data to rate habits (no area has its minimum sample)")]
     lines = [L(f"projekt {project}: {fmt_tok(card['total_weighted'])} ważonych tokenów, {card['calls']} wywołań, "
-               f"wynik nawyków {card['score']}/100",
+               f"wynik nawyków {card['score']}/100 (ocenione {card['rated']} z {card['areas']} obszarów)",
                f"project {project}: {fmt_tok(card['total_weighted'])} weighted tokens, {card['calls']} calls, "
-               f"habit score {card['score']}/100")]
-    if card["few"]:
-        lines.append(L("za mało wywołań, by oceniać nawyki", "too few calls to rate habits"))
-        return lines
+               f"habit score {card['score']}/100 ({card['rated']} of {card['areas']} areas rated)")]
     lines.append(L("zrób najpierw:", "do first:"))
     lines += [_habit_line(h) for h in card["do_first"]] or [L("- brak problemów", "- no problems")]
     rest = [h for h in card["habits"] if h["status"] in ("bad", "warn") and h["key"] not in

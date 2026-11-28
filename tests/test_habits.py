@@ -5,7 +5,7 @@ import json
 import unittest
 from unittest import mock
 
-from token_report import i18n
+from token_report import habits as habits_module, i18n
 from token_report.habits import (AREA_KEYS, BAD, DO_FIRST, GOOD, MINOR, NA, NEEDS_HOTSPOTS, WARN,
                                  Habit, _cost_status, conclusion_text, habit_score, habits,
                                  habits_json, status_name)
@@ -62,8 +62,16 @@ def aggregated(calls, sessions=None):
 
 
 class _Case(unittest.TestCase):
+    # the rules of every area are tested on small synthetic data without the minimum sample
+    # (MIN_SAMPLE); MinSampleTest checks the minimum itself
+    MIN_SAMPLE_OFF = True
+
     def setUp(self):
         i18n.set_lang("en")
+        if self.MIN_SAMPLE_OFF:
+            patch = mock.patch.dict(habits_module.MIN_SAMPLE, clear=True)
+            patch.start()
+            self.addCleanup(patch.stop)
 
     def assertStatus(self, habit, status):
         self.assertEqual(habit.status, status, f"{habit.key}: {habit.verdict}")
@@ -370,8 +378,8 @@ class AreaTest(_Case):
         self.assertGreater(h.cost_weighted, 0)
         s.rereads.repeats = 1
         self.assertStatus(area("rereads", s), GOOD)
-        s.rereads.reads = 5
-        self.assertStatus(area("rereads", s), NA)
+        s.rereads.reads = 0
+        self.assertStatus(area("rereads", s), NA)  # fewer than REREAD_MIN_READS: MinSampleTest
 
     def test_rereads_cost_is_the_weight_of_the_repeated_results(self):
         # one big repeated Read among many small first reads: not average * share of repeats
@@ -656,10 +664,11 @@ class ScoreTest(_Case):
         self.assertEqual(_cost_status(0.0, 0.0), GOOD)
 
     def test_small_sample_conclusion_is_indicative(self):
+        # the card of one session: the call count is its only guard (no minimum of conversations)
         s = stats_of(n=13)
         s.by_activity["read"].weighted = 900
         s.weighted_by_type["output"] = 900
-        out = habits(s, calls_of(13, tools=[READ]))
+        out = habits(s, calls_of(13, tools=[READ]), min_sample=False)
         bad = [h for h in out if h.status == BAD]
         self.assertTrue(bad)
         for h in bad:
@@ -669,7 +678,10 @@ class ScoreTest(_Case):
         self.assertIn("small sample", conclusion_text(WARN, 3.0, few_calls=13))
         # enough calls: the text as before
         self.assertIn("start here", conclusion_text(BAD, 6.0, few_calls=None))
-        for h in habits(stats_of(n=FEW_CALLS), calls_of(FEW_CALLS, tools=[READ])):
+        for h in habits(stats_of(n=FEW_CALLS), calls_of(FEW_CALLS, tools=[READ]), min_sample=False):
+            self.assertNotIn("small sample", h.conclusion)
+        # a card of a range relies on MIN_SAMPLE instead: no "small sample" text there
+        for h in habits(s, calls_of(13, tools=[READ])):
             self.assertNotIn("small sample", h.conclusion)
 
     def test_warn_conclusion_shows_cost_good_pct(self):
@@ -833,3 +845,135 @@ class SkillsPerConversationTest(_Case):
         self.assertIn("overhead", got)
         self.assertEqual(got["overhead"].cost_weighted, want["overhead"].cost_weighted)
         self.assertEqual(got["overhead"].status, want["overhead"].status)
+
+
+class MinSampleTest(_Case):
+    """the minimum sample of every area (MIN_SAMPLE): below it the area is "na" — no cost in the
+    score, no advice — and the card says how much data there is"""
+    MIN_SAMPLE_OFF = False
+
+    @staticmethod
+    def _long_calls(sessions, n=FEW_CALLS + 5):
+        """n main-conversation calls with a 250k context, spread over `sessions` conversations"""
+        out = []
+        for i in range(n):
+            call = Call(T0 + datetime.timedelta(minutes=i), "claude-opus-5", (PROJ, f"s{i % sessions}"),
+                        (PROJ, f"s{i % sessions}", None), None, False,
+                        usage={"input_tokens": 100, "cache_read_input_tokens": 250_000,
+                               "output_tokens": 50})
+            call._finish()
+            out.append(call)
+        return out
+
+    def test_one_long_conversation_in_a_day_is_not_rated(self):
+        # the audit case: a day with over FEW_CALLS calls, the long context from one conversation
+        calls = self._long_calls(1)
+        h = area("long_context", aggregated(calls), calls)
+        self.assertStatus(h, NA)
+        self.assertEqual((h.cost_weighted, h.actions, h.metric["value"]), (0.0, [], None))
+        self.assertEqual(h.conclusion, "Not enough data: 1 conversation (needs ≥ 3).")
+        # the same calls in three conversations: rated
+        calls = self._long_calls(3)
+        self.assertStatus(area("long_context", aggregated(calls), calls), BAD)
+
+    def test_session_card_skips_the_conversation_minimum(self):
+        calls = self._long_calls(1)
+        self.assertStatus(area("long_context", aggregated(calls), calls, min_sample=False), BAD)
+
+    def test_every_conversation_area_needs_three_conversations(self):
+        conv = [k for k, units in habits_module.MIN_SAMPLE.items()
+                if (habits_module.CONVERSATIONS, 3) in units]
+        self.assertEqual(set(conv), set(AREA_KEYS) - {"skills"})
+        calls = self._long_calls(2)
+        for h in habits(aggregated(calls), calls, hotspots=False):
+            if h.key in conv:
+                self.assertStatus(h, NA)
+        calls = self._long_calls(3)
+        for h in habits(aggregated(calls), calls, hotspots=False):
+            if h.key in conv:
+                self.assertFalse(h.verdict.startswith("Not enough data"), h.key)
+
+    @staticmethod
+    def _three(n=3, **kw):
+        """n calls, one per conversation (main conversations for the minimum of conversations)"""
+        return [make_call(i, session=f"s{i}", **kw) for i in range(n)]
+
+    def test_bash_results(self):
+        s = stats_of()
+        s.waste.bash_results = 19
+        h = area("bash_noise", s, self._three())
+        self.assertStatus(h, NA)
+        self.assertIn("19 Bash results (needs ≥ 20)", h.verdict)
+        s.waste.bash_results = 20
+        self.assertNotEqual(area("bash_noise", s, self._three()).status, NA)
+        # enough results, but from two conversations: still a single-conversation picture
+        h = area("bash_noise", s, self._three(2))
+        self.assertIn("2 conversations (needs ≥ 3)", h.verdict)
+        # the card of one session needs only the results
+        self.assertNotEqual(area("bash_noise", s, self._three(1), min_sample=False).status, NA)
+
+    def test_tool_results(self):
+        for n, rated in ((19, False), (20, True)):
+            calls = self._three(n, tools=[READ], result_tokens=100)
+            h = area("big_results", stats_of(), calls)
+            self.assertEqual(h.status != NA, rated, h.verdict)
+        self.assertIn("19 non-Bash tool results (needs ≥ 20)", area(
+            "big_results", stats_of(), self._three(19, tools=[READ], result_tokens=100)).verdict)
+        one = [make_call(i, tools=[READ], result_tokens=100) for i in range(25)]  # one conversation
+        self.assertStatus(area("big_results", stats_of(), one), NA)
+        self.assertNotEqual(area("big_results", stats_of(), one, min_sample=False).status, NA)
+
+    def test_file_reads(self):
+        s = stats_of()
+        s.rereads.reads, s.rereads.repeats = 19, 1
+        h = area("rereads", s, self._three())
+        self.assertStatus(h, NA)
+        self.assertIn("19 file reads (needs ≥ 20)", h.verdict)
+        h = area("rereads", s, self._three(1), min_sample=False)  # a session: the reads still count
+        self.assertIn("19 file reads (needs ≥ 20)", h.verdict)
+        s.rereads.reads = 20
+        self.assertStatus(area("rereads", s, self._three()), GOOD)
+
+    def test_skill_conversations(self):
+        s = stats_of()
+        s.waste.skills.available = {"a": 10}
+        s.waste.skills.conversations = 2
+        h = area("skills", s)
+        self.assertStatus(h, NA)
+        self.assertIn("2 conversations with a skill listing (needs ≥ 3)", h.verdict)
+        s.waste.skills.conversations = 3
+        self.assertNotEqual(area("skills", s).status, NA)
+
+    def test_own_reason_wins_and_score_skips_na(self):
+        # an area that is "na" for its own reason keeps it
+        self.assertIn("no Bash results", area("bash_noise", stats_of()).verdict)
+        calls = self._long_calls(1)
+        items = habits(aggregated(calls), calls, hotspots=False)
+        data = habits_json(items, 1.0, len(calls))
+        self.assertEqual(data["areas"], len(AREA_KEYS))
+        self.assertEqual(data["rated"], sum(1 for h in items if h.status != NA))
+        self.assertLess(data["rated"], data["areas"])
+        self.assertNotIn("long_context", [x["key"] for x in data["do_first"]])
+
+    def test_polish_plural(self):
+        i18n.set_lang("pl")
+        C = habits_module.CONVERSATIONS
+        self.assertEqual(habits_module.sample_text(C, 1, 3), "Za mało danych: 1 rozmowa (potrzeba ≥ 3).")
+        self.assertEqual(habits_module.sample_text(C, 2, 3), "Za mało danych: 2 rozmowy (potrzeba ≥ 3).")
+        self.assertEqual(habits_module.sample_text(C, 0, 3), "Za mało danych: 0 rozmów (potrzeba ≥ 3).")
+        self.assertIn("12 wyników poleceń Bash",
+                      habits_module.sample_text(habits_module.BASH_RESULTS, 12, 20))
+        self.assertIn("2 odczyty plików", habits_module.sample_text(habits_module.FILE_READS, 2, 20))
+
+    def test_trend_and_habits_rate_a_week_alike(self):
+        from token_report.dashboard.trends import card_of
+        for n in (1, 3):
+            calls = self._long_calls(n)
+            sessions = {(PROJ, f"s{k}"): SessionMeta(PROJ) for k in range(n)}
+            full = aggregate(calls, sessions, Namer(False), hotspots=True)
+            want = {h.key: h.status for h in habits(full, calls, sessions, Namer(False))}
+            got = {h.key: h.status for h in card_of(calls, sessions, Namer(False)).areas}
+            self.assertTrue(got)
+            for key, status in got.items():
+                self.assertEqual(status, want[key], f"{key} with {n} conversations")
+            self.assertEqual(got["long_context"], NA if n == 1 else BAD)

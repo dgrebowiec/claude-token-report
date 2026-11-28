@@ -372,7 +372,8 @@ class DataStore:
             # only this session, with the meta cut to the narrowed calls (requests, compactions)
             part = {key: meta} if meta else {}
             stats = aggregate(calls, part, self.namer)
-            card = habits(stats, calls, part, self.namer)
+            # one conversation: the minimum number of conversations does not apply
+            card = habits(stats, calls, part, self.namer, min_sample=False)
             out = session_json(detail, calls, meta, self, stats, card,
                                rng[0] if rng else 0, self.sessions.get(key))
             if rng is not None:
