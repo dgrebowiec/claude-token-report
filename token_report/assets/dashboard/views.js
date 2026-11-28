@@ -334,8 +334,9 @@
 
   D.view('overview', {
     endpoints: ['overview', 'habits'],
-    render: function (root, data) {
+    render: function (root, data, ctx) {
       var o = data.overview, s = o.summary;
+      var byModel = !!(ctx && ctx.route && ctx.route.model);
       var per = o.timeline.periods, labels = periodLabels(o.timeline);
       var spark = box();
       var cards = h('div.cards.ov');
@@ -348,8 +349,8 @@
         sub: t('per_call', { v: tok(s.calls ? s.weighted / s.calls : 0) }) }));
       cards.appendChild(D.card({ label: t('c_sessions'), help: 'side', value: fmt.int(s.sessions),
         sub: s.subagents ? t('subagents', { n: fmt.int(s.subagents) }) : null }));
-      cards.appendChild(D.card({ label: t('c_turns'), value: fmt.int(s.turns),
-        sub: s.turns ? t('per_turn', { v: fmt.num(s.calls / s.turns, 1) }) : null }));
+      cards.appendChild(D.card({ label: t(byModel ? 'c_turns_model' : 'c_turns'), value: fmt.int(s.turns),
+        sub: s.turns && !byModel ? t('per_turn', { v: fmt.num(s.calls / s.turns, 1) }) : null }));
       if (o.work) {
         cards.appendChild(D.card({ label: t('o_work'), value: o.work.per_task == null ? '—' : tok(o.work.per_task),
           sub: h('a', { href: D.link('work') }, t('o_work_sub', { n: fmt.int(o.work.tasks) })) }));
@@ -657,7 +658,7 @@
           { title: t('ot_by_project'), draw: otStacked(ms ? namedSeries(ms.projects) : []) }]),
         sect(t('m_models'), { help: 'models' }, [filterBar('model', r.model), split(mb, rankTable(o.models,
             { key: 'name', label: t('col_model'), cls: 'm' },
-            [{ key: 'weight', label: t('col_weight'), num: true, help: 'mweight', fmt: function (v) { return 'x' + String(+(+v).toPrecision(2)); } }],
+            [{ key: 'weight', label: t('col_weight'), num: true, help: 'mweight', fmt: function (v, row) { var w = 'x' + String(+(+v).toPrecision(2)); return row && row.weight_long != null ? w + ' (x' + String(+(+row.weight_long).toPrecision(2)) + ' > ' + tok(row.long_from) + ')' : w; } }],
             setModel)),
           o.unknown_models.length ? note(t('m_unknown', { v: o.unknown_models.join(', ') })) : null]),
         sect(t('m_projects'), { help: 'projects' }, [filterBar('project', r.project), split(pb, rankTable(o.projects,

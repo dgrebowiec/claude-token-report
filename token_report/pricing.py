@@ -7,7 +7,7 @@ ratios below matter, not the money.
 """
 from __future__ import annotations
 
-from typing import Dict, List, Mapping, Set, Tuple
+from typing import Dict, List, Mapping, Optional, Set, Tuple
 
 from .i18n import L
 
@@ -69,6 +69,15 @@ def price_for(model: str, prompt_tokens: float = 0) -> Price:
 
 def model_weight(model: str) -> float:
     return price_for(model)[0] / REF_PRICE
+
+
+def long_prompt_weight(model: str) -> Optional[Tuple[int, float]]:
+    """(prompt tokens threshold, model weight above it) for models priced higher on long prompts, else None"""
+    ml = (model or "").lower()
+    for pattern, threshold, p_in, _out, _cache in _LONG_PROMPT_PRICES:
+        if pattern in ml:
+            return threshold, p_in / REF_PRICE
+    return None
 
 
 def unknown_models() -> List[str]:

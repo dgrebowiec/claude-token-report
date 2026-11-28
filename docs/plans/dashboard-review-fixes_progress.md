@@ -68,3 +68,8 @@ Plan: [dashboard-review-fixes.md](dashboard-review-fixes.md)
 - `skill-data` pomija wartość po `-l` / `--lang`; `count_commits` pomija heredoc i tekst w cudzysłowie, `a || b` = 1 commit.
 - Testy: `CtxGrowthTest`, `test_lang_option_value_is_not_a_topic`, `test_heredoc_and_alternatives`; pełne 301 OK.
 - **Dalej:** krok 6.
+
+## 2026-11-28 — krok 6 DONE
+- `pricing.long_prompt_weight(model)` → `(próg, waga)` albo `None`; `overview_json` dodaje do wierszy modeli `weight_long` i `long_from`.
+- Kolumna wagi: „x0,02 (x0,1 > 100k)”; karta próśb przy filtrze modelu: „Prośby w sesjach z tym modelem” bez „wywołań na prośbę” (klucz `c_turns_model`, pl/en).
+- Test `test_model_rows_carry_the_long_prompt_weight`; `tests.test_dashboard_api` 30 OK. Widok z filtrem — do sprawdzenia w kroku 28.

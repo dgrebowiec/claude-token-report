@@ -140,7 +140,8 @@ i `empty` (`true`, gdy filtr nie objął żadnego wywołania — liczby są wted
   `TOKEN_TYPES`; `timeline {kind: day|week, periods [{key: data poniedziałku/dnia, label, weighted, raw,
   calls, weighted_by_type}]}` (`kind` wg `timeline_kind()`); `activities`, `models`, `projects`
   `[{key, name, weighted, raw, calls, share}]` malejąco (`models` także z `weight` — waga modelu
-  z `pricing.model_weight()`); `unknown_models` (modele spoza cennika liczone z wagą Opus 5); `sides`
+  z `pricing.model_weight()` — oraz `weight_long` i `long_from`: waga powyżej progu długiego promptu i ten próg w tokenach
+  z `pricing.long_prompt_weight()`, dla haiku-5-5 0,1 i 100000, dla pozostałych `null`); `unknown_models` (modele spoza cennika liczone z wagą Opus 5); `sides`
   (`main`/`sub`, z `avg_context`); `agent_types` (z `avg_context`).
 - `/api/cache`: `cache_hit`, `cache_write_share`, `tokens` (surowe wg rodzaju), `rebuilds {count, waste, waste_pct,
   by_cause [{key, name, count, waste}], by_gap [{key, count}], top [{waste, time, session, project,
@@ -634,11 +635,11 @@ Nawyki, Sesje) prowadzą na `#/session/<id>` z zachowaniem filtrów — funkcja 
 
 | widok | co pokazuje | dane |
 |---|---|---|
-| Przegląd | karty (tokeny ważone ze sparkline, trafienie cache, wywołania, sesje + subagenci, prośby, tokeny na zadanie z odnośnikiem do Efektywności, tokeny surowe, aktywne dni); „Najważniejsze sygnały” — do 3 obszarów z karty nawyków (`do_first`: status, koszt w % zużycia, pierwsze działanie, wynik ogólny, link do Nawyków); zużycie w czasie (słupki skumulowane wg 5 rodzajów tokenów); ranking czynności (10); donut sesja główna / subagenci ze średnim kontekstem | `/api/overview`, `/api/habits` |
+| Przegląd | karty (tokeny ważone ze sparkline, trafienie cache, wywołania, sesje + subagenci, prośby (przy filtrze modelu karta nazywa się „Prośby w sesjach z tym modelem” — liczy prośby całych sesji, więc bez „wywołań na prośbę”), tokeny na zadanie z odnośnikiem do Efektywności, tokeny surowe, aktywne dni); „Najważniejsze sygnały” — do 3 obszarów z karty nawyków (`do_first`: status, koszt w % zużycia, pierwsze działanie, wynik ogólny, link do Nawyków); zużycie w czasie (słupki skumulowane wg 5 rodzajów tokenów); ranking czynności (10); donut sesja główna / subagenci ze średnim kontekstem | `/api/overview`, `/api/habits` |
 | Cache | karty: trafienie cache, przebudowy (w ilu sesjach), nadmiar przez przebudowy (% i tokeny), ponowne odczyty plików, stały narzut; donut składu kontekstu (odczyt / zapis 5 min / zapis 1 h / wejście); donut TTL sesji (5 min / 1 h / mieszany); przebudowy wg przyczyny (liczba + nadmiar) i wg przerwy; tabela najdroższych przebudów (czas, sesja, projekt, gdzie, kontekst, przerwa, przyczyna, nadmiar); top 10 ponownie czytanych plików; notka o stałym narzucie | `/api/cache` |
 | Kontekst | karty: udział kubełków ≥ 200k, udział czytania rozmowy (`Σ reading / Σ weighted`), wzrost kosztu wywołania (`ctx_growth`, tylko kubełki powyżej 100k z co najmniej `few_calls` wywołań; inaczej brak karty), długie rozmowy (≥ 150k) i ile bez `/compact`; słupki kubełków z podziałem czytanie / reszta; średni koszt wywołania na kubełek; tabela kubełków (z oznaczeniem „mało danych” poniżej `few_calls`); tabela rozmów z długim kontekstem (sesja, projekt, temat — kolumna znika przy `--private`, maks. kontekst, długie wywołania, ich koszt, `/compact` albo ostrzeżenie „bez /compact”) | `/api/context` |
 | Narzędzia | karty: użycia, tokeny wyników, koszt wyników (% zużycia), szum Bash (%), nieużywane skille; donut udziałów narzędzi (6 największych + „pozostałe”); 10 najdroższych wyników wg `result_cost`; sortowalna tabela wszystkich narzędzi (15 wierszy + „Pokaż wszystkie”); największe pojedyncze wyniki (10 + „Pokaż wszystkie”); szum z Bash (rodziny poleceń, porada `advice()`, największe polecenie, notka); skille używane i nieużywane (po 15) z notką | `/api/tools` |
-| Modele i projekty | modele (ranking + tabela z wagą, notka o nieznanych modelach), projekty (ranking + tabela), subagenci wg typu, sesja główna / subagenci; klik w słupek lub wiersz modelu / projektu ustawia filtr (`Dash.go`), a pasek „Aktywny filtr … Wyczyść filtr” go zdejmuje | `/api/overview` |
+| Modele i projekty | modele (ranking + tabela z wagą — dla haiku-5-5 także „x0,1 > 100k” — notka o nieznanych modelach), projekty (ranking + tabela), subagenci wg typu, sesja główna / subagenci; klik w słupek lub wiersz modelu / projektu ustawia filtr (`Dash.go`), a pasek „Aktywny filtr … Wyczyść filtr” go zdejmuje | `/api/overview` |
 
 ### Widok Nawyki
 

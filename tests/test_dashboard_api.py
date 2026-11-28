@@ -89,6 +89,17 @@ class ApiTest(_ServerCase):
         self.assertEqual(set(meta["help"]), set(HELP))  # texts of the "?" marks, from tooltips.py
         self.assertTrue(all(isinstance(v, str) and v for v in meta["help"].values()))
 
+    def test_model_rows_carry_the_long_prompt_weight(self):
+        from token_report.dashboard import api
+        from token_report.pricing import long_prompt_weight
+        self.assertEqual(api._long_weight("claude-haiku-5-5"), {"weight_long": 0.1, "long_from": 100000})
+        self.assertEqual(long_prompt_weight("claude-haiku-5-5"), (100000, 0.1))
+        self.assertEqual(api._long_weight("claude-opus-5"), {"weight_long": None, "long_from": None})
+        for row in self.get_json("/api/overview")["models"]:
+            self.assertIn("weight_long", row)
+            self.assertIsNone(row["weight_long"])
+            self.assertIsNone(row["long_from"])
+
     def test_timeline_has_every_day_of_the_range(self):
         data = self.get_json("/api/overview?from=2026-08-30&to=2026-09-04")
         per = data["timeline"]["periods"]

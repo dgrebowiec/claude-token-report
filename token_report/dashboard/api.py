@@ -22,7 +22,7 @@ from ..habits import Habit, habits, habits_json as _card_json
 from ..i18n import L, get_lang
 from ..naming import Namer
 from ..periods import local_day, midnight
-from ..pricing import TOKEN_TYPES, model_weight, type_name, unknown_models
+from ..pricing import TOKEN_TYPES, long_prompt_weight, model_weight, type_name, unknown_models
 from ..report_text import cause_name
 from ..session_detail import SessionDetail, effort_name, session_detail, ultracode_text
 from ..stats import (CAUSES, CTX_BUCKETS, FEW_CALLS, GAP_BUCKETS, LONG_CONTEXT, Bucket, Period, Stats,
@@ -842,6 +842,11 @@ def work_json(stats: Stats, calls: List[Call], sessions: Mapping[SessionKey, Ses
     }
 
 
+def _long_weight(model: str) -> Dict[str, Any]:
+    lw = long_prompt_weight(model)
+    return {"weight_long": _r(lw[1], 4) if lw else None, "long_from": lw[0] if lw else None}
+
+
 def overview_json(stats: Stats, store: Optional[DataStore] = None,
                   f: Optional[Filters] = None) -> Dict[str, Any]:
     total = stats.weighted
@@ -860,7 +865,8 @@ def overview_json(stats: Stats, store: Optional[DataStore] = None,
         "tokens": tokens_json(stats),
         "timeline": timeline_json(stats, store.period_span(f or Filters()) if store else None),
         "activities": _ranked(stats.by_activity, total, activity_name),
-        "models": [dict(row, weight=model_weight(row["key"])) for row in _ranked(stats.by_model, total)],
+        "models": [dict(row, weight=model_weight(row["key"]), **_long_weight(row["key"]))
+                   for row in _ranked(stats.by_model, total)],
         "unknown_models": sorted(m for m in unknown_models() if m in stats.by_model),
         "projects": _ranked(stats.by_project, total),
         "sides": [dict(_bucket_json(k, side_name(k), b, total), avg_context=int(b.avg_context))
