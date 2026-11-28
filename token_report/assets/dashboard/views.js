@@ -28,7 +28,7 @@
     k_oh: 'Stały narzut', k_oh_sub: '{v} zużycia na jego czytanie w każdym wywołaniu',
     k_mix: 'Skład kontekstu (surowe tokeny)', k_mix_hint: 'Odczyt z cache waży x0,1 zwykłego wejścia (x0,05 w Opus 5.5 i Sonnet 5.5), zapis x1,25 (5 min) albo x2 (1 h). Im większa część z odczytu, tym taniej — powyżej ~90% to orientacyjnie dobry wynik (heurystyka). Niski udział oznacza częste zapisy od nowa: przerwy, zmiany modelu, nowe rozmowy.',
     k_cause: 'Przebudowy według przyczyny', k_cause_hint: 'Przebudowa = cała rozmowa zapisana do cache od nowa. Wywołuje ją przerwa dłuższa niż czas życia cache, zmiana modelu w środku rozmowy albo /compact. Przerwa w subagencie (długie narzędzie w jego trakcie) to koszt strukturalny — rada „dokończ wątek przed przerwą” dotyczy tylko głównej rozmowy. Zmiany modelu unikaj w długiej rozmowie.',
-    k_gap: 'Przebudowy według przerwy', k_gap_hint: 'Przerwa przed przebudową. Krótsza niż czas życia cache („< 5 min”, przy cache 1 h także „5-60 min”) to przebudowa bez wygaśnięcia (np. zmiana modelu). Przed dłuższą przerwą dokończ wątek, a po powrocie rozważ /compact albo /clear.',
+    k_gap: 'Przebudowy według przerwy', k_gap_hint: 'Przerwa przed przebudową, porównana z czasem życia cache w tamtej chwili (5 min albo 1 h). „W czasie życia”: cache jeszcze żył, więc przyczyna była inna (np. zmiana modelu). „Po czasie życia”: cache wygasł. Przerwy w subagentach liczone osobno. /compact zrób przed przerwą, póki cache jest ciepły. Po powrocie: /clear (z krótkim podsumowaniem w prośbie), jeśli ciągłość nie jest potrzebna; /compact po przerwie kosztuje jeden pełny odczyt rozmowy.',
     k_ttl: 'Czas życia cache w sesjach', k_ttl_hint: 'Liczba sesji według czasu życia, osobno dla zapisów głównej rozmowy i subagentów („mieszany”: żaden nie ma 90%). Czas życia wybiera Claude Code, nie ty: na subskrypcji główna rozmowa domyślnie dostaje 1 h (zapis x2), a subagenci i compaction 5 min (zapis x1,25). Zmienisz to ustawieniami promptCacheTtl i subagentPromptCacheTtl.',
     k_ttl_5m: '5 min', k_ttl_1h: '1 h', k_ttl_mixed: 'mieszany', k_sessions: 'sesje',
     k_ttl_main: 'Główna rozmowa', k_ttl_sub: 'Subagenci', k_ttl_none: 'Brak zapisów do cache.', k_ttl_n: '{n} {n|sesja|sesje|sesji}',
@@ -101,7 +101,7 @@
     k_oh: 'Fixed overhead', k_oh_sub: '{v} of usage spent re-reading it on every call',
     k_mix: 'Context make-up (raw tokens)', k_mix_hint: 'A cache read weighs x0.1 of plain input (x0.05 in Opus 5.5 and Sonnet 5.5), a write x1.25 (5 min) or x2 (1 h). The bigger the read part, the cheaper — above ~90% is roughly a good result (a rule of thumb). A low share means frequent rewrites: pauses, model switches, new conversations.',
     k_cause: 'Rewrites by cause', k_cause_hint: 'A rewrite = the whole conversation written to the cache again. A pause longer than the cache lifetime, a model switch mid-conversation or /compact causes it. A pause inside a subagent (a long tool during its work) is a structural cost — the advice “finish the thread before a break” applies only to the main conversation. Avoid switching models in a long conversation.',
-    k_gap: 'Rewrites by pause', k_gap_hint: 'The pause before the rewrite. Shorter than the cache lifetime (“< 5”, and with the 1-hour cache also “5-60”) is a rewrite that time did not cause (e.g. a model switch). Finish the thread before a long break, and consider /compact or /clear when you return.',
+    k_gap: 'Rewrites by pause', k_gap_hint: 'The pause before the rewrite, against the cache lifetime at that moment (5 min or 1 h). “Within lifetime”: the cache was still alive, so something else caused it (e.g. a model switch). “Past lifetime”: the cache had expired. Pauses inside subagents are counted separately. Run /compact before the break, while the cache is warm. After you return: /clear (with a short summary in the prompt) if you do not need the continuity; /compact after a break costs one full read of the conversation.',
     k_ttl: 'Cache lifetime of the sessions', k_ttl_hint: 'Sessions by lifetime, counted separately for main-conversation and subagent writes ("mixed": neither reaches 90%). Claude Code picks the lifetime, not you: on a subscription the main conversation gets 1 h by default (write x2), subagents and compaction 5 min (write x1.25). Change it with the promptCacheTtl and subagentPromptCacheTtl settings.',
     k_ttl_5m: '5 min', k_ttl_1h: '1 h', k_ttl_mixed: 'mixed', k_sessions: 'sessions',
     k_ttl_main: 'Main conversation', k_ttl_sub: 'Subagents', k_ttl_none: 'No cache writes.', k_ttl_n: '{n} {n|session|sessions}',
@@ -457,7 +457,7 @@
         return { label: x.name, value: x.count, sub: tok(x.waste) };
       }), { fmt: fmt.int, empty: t('k_rb_none') });
       Charts.bars(gap, rb.by_gap.map(function (x) {
-        return { label: t('min', { v: x.key }), value: x.count };
+        return { label: x.name, value: x.count };
       }), { fmt: fmt.int, color: 'var(--s5)', empty: t('k_rb_none') });
       Charts.bars(files, rr.files.map(function (x) {
         return { label: x.name, value: x.count };

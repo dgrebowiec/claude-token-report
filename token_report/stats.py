@@ -28,6 +28,7 @@ TOP_REBUILDS = 5
 LONG_CONTEXT = 200_000  # a call with at least this much context counts as "long" (start of LONG_CTX_BUCKETS)
 # (upper gap in minutes, label): how long the pause before an expired-cache call was
 GAP_BUCKETS = [(5, "< 5"), (60, "5-60"), (float("inf"), "> 60")]
+TTL_WITHIN, TTL_PAST = "within", "past"  # pause before a rewrite: up to / over the cache lifetime
 MAX_TIMELINE_DAYS = 31  # longer periods are shown by week
 
 _EDIT_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
@@ -135,6 +136,7 @@ class Rebuilds:
     waste: float = 0.0
     top: List[RebuildEvent] = field(default_factory=list)
     by_gap: Counter[str] = field(default_factory=collections.Counter)
+    by_ttl_gap: Counter[str] = field(default_factory=collections.Counter)  # TTL_WITHIN / TTL_PAST
     by_cause: Counter[str] = field(default_factory=collections.Counter)
     waste_by_cause: DefaultDict[str, float] = field(
         default_factory=lambda: collections.defaultdict(float))
@@ -444,6 +446,7 @@ def _find_rebuilds(by_file: Mapping[FileKey, List[Call]],
         out.count += 1
         out.waste += waste
         out.by_gap[gap_bucket(gap)] += 1
+        out.by_ttl_gap[TTL_PAST if gap > ttl else TTL_WITHIN] += 1
         out.by_cause[cause] += 1
         out.waste_by_cause[cause] += waste
         s = out.by_session[call.session_key]

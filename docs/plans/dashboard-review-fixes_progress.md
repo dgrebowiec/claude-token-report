@@ -114,3 +114,8 @@ Plan: [dashboard-review-fixes.md](dashboard-review-fixes.md)
 - `iter_rebuilds`: nadmiar skalowany `cache_rewrite_waste × max(0, zapis − max(0, ctx − prev.ctx)) / zapis` (bez zmian w `pricing.py`); wszystkie odbiorcy (`_find_rebuilds`, `api._timeline_calls`) dostają już mniejszą kwotę.
 - Nowa przyczyna `CAUSE_SUB_EXPIRED = "expired_sub"` (po `model`/`compact`, przed `expired`, gdy `call.is_subagent`); w `CAUSES` przed `expired`. `cause_name` w `report_text.py`; `habits.py`/`api.py` bez `KeyError` (sprawdzone grepem). `k_cause_hint` pl/en uzupełnione.
 - Testy kroku: 43 OK; pełne 315 OK.
+
+## 2026-11-28 — krok 16 DONE
+- `Rebuilds.by_ttl_gap` (`TTL_WITHIN`/`TTL_PAST` w `stats.py`): przerwa ≤ / > czas życia cache zdarzenia (`ttl` z `iter_rebuilds`). `cache_json.rebuilds.by_gap` = `[{key, name, count}]` within/past (nazwy pl/en przez `L`); `GAP_BUCKETS`/`by_gap` zostają dla CLI.
+- Wykres przerw w `views.js` używa `x.name`; `k_gap_hint` pl/en napisane od nowa (H4: /compact przed przerwą, /clear po powrocie).
+- Testy kroku: 51 OK.

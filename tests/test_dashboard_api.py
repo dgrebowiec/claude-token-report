@@ -163,6 +163,9 @@ class ApiTest(_ServerCase):
         self.assertAlmostEqual(cache["rebuilds"]["waste"], stats.rebuilds.waste, delta=0.1)
         self.assertEqual(sum(c["count"] for c in cache["rebuilds"]["by_cause"]),
                          stats.rebuilds.count)
+        by_gap = cache["rebuilds"]["by_gap"]
+        self.assertEqual([g["key"] for g in by_gap], ["within", "past"])
+        self.assertEqual(sum(g["count"] for g in by_gap), cache["rebuilds"]["count"])
         self.assertEqual(cache["rebuilds"]["top"][0]["session"], "11111111-aaaa-bbbb-cccc-000000000000")
         self.assertEqual(cache["rebuilds"]["top"][0]["project"], "/home/user/myproj")
         self.assertEqual(cache["rereads"]["repeats"], stats.rereads.repeats)

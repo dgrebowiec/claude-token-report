@@ -19,7 +19,7 @@
 | 13 | Kontekst: jeden próg długiego kontekstu, udział subagentów, koszt wywołania głównej rozmowy | DONE |
 | 14 | Cache: czas życia osobno dla głównej rozmowy i subagentów | DONE |
 | 15 | Strata z odbudowy bez nowej treści; przerwa w subagencie jako osobna przyczyna | DONE |
-| 16 | Przebudowy według przerwy: „w czasie życia” / „po czasie życia” cache | TODO |
+| 16 | Przebudowy według przerwy: „w czasie życia” / „po czasie życia” cache | DONE |
 | 17 | Karta „Wygasły cache” i wskazówka: koszt tylko tego, czego dało się uniknąć; rada o /compact | TODO |
 | 18 | Szukanie: jedna definicja w terminalu i w dashboardzie | TODO |
 | 19 | Długość odpowiedzi: szacunek myślenia, reguła zwięzłości, opis skilla dashboard | TODO |

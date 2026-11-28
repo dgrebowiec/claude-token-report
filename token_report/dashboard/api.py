@@ -25,7 +25,7 @@ from ..periods import local_day, midnight
 from ..pricing import TOKEN_TYPES, long_prompt_weight, model_weight, type_name, unknown_models
 from ..report_text import cause_name
 from ..session_detail import SessionDetail, effort_name, session_detail, ultracode_text
-from ..stats import (CAUSES, CTX_BUCKETS, FEW_CALLS, GAP_BUCKETS, LONG_CONTEXT, Bucket, Period, Stats,
+from ..stats import (CAUSES, CTX_BUCKETS, FEW_CALLS, LONG_CONTEXT, Bucket, Period, Stats, TTL_PAST, TTL_WITHIN,
                      _in_span, aggregate, cache_hit, cache_write_share, ctx_growth, day_range, filled_periods, iter_rebuilds,
                      rebuild_cause, ttl_kind_main, ttl_kind_sub, MAX_TIMELINE_DAYS)
 from ..tooltips import HELP
@@ -926,7 +926,9 @@ def cache_json(stats: Stats, store: Optional[DataStore] = None,
             "count": rb.count, "waste": _r(rb.waste), "waste_pct": _r(pct(rb.waste, total), 2),
             "by_cause": [{"key": c, "name": cause_name(c), "count": rb.by_cause[c],
                           "waste": _r(rb.waste_by_cause[c])} for c in CAUSES],
-            "by_gap": [{"key": label, "count": rb.by_gap[label]} for _, label in GAP_BUCKETS],
+            "by_gap": [{"key": key, "name": name, "count": rb.by_ttl_gap[key]} for key, name in
+                       ((TTL_WITHIN, L("w czasie życia cache", "within cache lifetime")),
+                        (TTL_PAST, L("po czasie życia cache", "past cache lifetime")))],
             "top": top,
             "sessions": len(rb.by_session),
         },

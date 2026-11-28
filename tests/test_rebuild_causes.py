@@ -54,6 +54,17 @@ class RebuildCausesTest(unittest.TestCase):
         _stats, causes = self._causes(calls)
         self.assertEqual(causes[CAUSE_EXPIRED], 1)
 
+    def test_gap_within_or_past_cache_lifetime(self):
+        calls = [_call(0, cache_write=BIG, one_hour=True),
+                 _call(30, cache_write=BIG, one_hour=True),  # 1 h cache: still alive
+                 _call(31, cache_read=BIG),
+                 _call(39, cache_write=BIG, one_hour=True)]  # 8 min < 1 h
+        stats, _causes = self._causes(calls)
+        self.assertEqual(stats.rebuilds.by_ttl_gap, {"within": 2})
+        calls = [_call(0, cache_write=BIG), _call(8, cache_write=BIG)]
+        stats, _causes = self._causes(calls)
+        self.assertEqual(stats.rebuilds.by_ttl_gap, {"past": 1})
+
     def test_pause_longer_than_five_minute_cache(self):
         calls = [_call(0, cache_write=BIG),
                  _call(8, cache_write=BIG)]
