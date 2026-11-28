@@ -106,8 +106,8 @@ class ToolUsageTest(unittest.TestCase):
     def test_weighted_split_and_result_cost(self):
         t1 = next(c for c in self.calls if "tu-t1-0" in c.tools)
         self.assertAlmostEqual(self.rows["Read"].weighted, t1.weighted / 2)
-        # t1 is followed by 4 more calls in its conversation
-        expected = 1000 * model_weight(t1.model) * (W_WRITE_5M + W_CACHE_READ * 4)
+        # t1 is followed by 4 more calls in its conversation: the first writes the result, 3 read it
+        expected = 1000 * model_weight(t1.model) * (W_WRITE_5M + W_CACHE_READ * 3)
         self.assertAlmostEqual(self.rows["Read"].result_cost, expected)
         tool_calls = [c for c in self.calls if c.tools]
         self.assertAlmostEqual(sum(r.weighted for r in self.rows.values()),

@@ -14,12 +14,13 @@ from token_report.dashboard import api
 from token_report.dashboard import server as dash
 from token_report.habits import AREA_KEYS
 from token_report.naming import Namer
+from token_report.pricing import W_CACHE_READ, W_WRITE_5M
 from token_report.session_detail import session_detail
 from token_report.stats import FEW_CALLS, SessionStats, Stats, aggregate
 from token_report.tools_usage import tool_usage
 from token_report.tooltips import HELP
 from token_report.transcripts import load
-from token_report.waste import CHARS_PER_TOKEN, result_weight
+from token_report.waste import CHARS_PER_TOKEN
 
 OTHER_PROJECT = "-home-user-secretapp"
 OTHER_SESSION = "22222222-aaaa-bbbb-cccc-000000000000"
@@ -555,9 +556,9 @@ class WholeConversationTest(unittest.TestCase):
         expected = {r.key: r.result_cost for r in tool_usage(calls, sessions=self.store.sessions)}
         got = {r["key"]: r["result_cost"] for r in data["tools"]}
         self.assertEqual(got["Read"], round(expected["Read"], 1))
-        # read once again (by c2) before /compact dropped it
+        # written by c2 (the next call) and not read again before /compact dropped it
         tokens = int(40_000 / CHARS_PER_TOKEN)
-        self.assertAlmostEqual(expected["Read"], result_weight(tokens, "claude-opus-5", 1))
+        self.assertAlmostEqual(expected["Read"], tokens * W_WRITE_5M)
 
     def test_part_of_a_session_sees_the_call_before_it(self):  # B2
         data = self.store.session(SLICE_SESSION, {"calls": ["2-3"]})
@@ -568,10 +569,11 @@ class WholeConversationTest(unittest.TestCase):
         self.assertEqual(data["detail"]["rebuilds"]["count"], 1)
         card = {h["key"]: h for h in data["habits"]["habits"]}
         self.assertEqual(card["cache"]["detail"]["value"], 1)
-        # the result of call 2 is read again by calls 3, 4 and 5, also those after the part
+        # the result of call 2 is written by call 3 and read again by calls 4 and 5, also those
+        # after the part
         tokens = int(8_000 / CHARS_PER_TOKEN)
         cost = {r["key"]: r["result_cost"] for r in data["tools"]}
-        self.assertEqual(cost["Bash"], round(result_weight(tokens, "claude-opus-5", 3), 1))
+        self.assertEqual(cost["Bash"], round(tokens * (W_WRITE_5M + 2 * W_CACHE_READ), 1))
 
     def test_model_filter_sees_the_switch(self):  # B3
         data = self.store.endpoint("cache", {"model": [SONNET]})

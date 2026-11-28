@@ -18,3 +18,20 @@ Plan: [dashboard-review-fixes.md](dashboard-review-fixes.md)
   wyniku” (kompaktowanie jest uwzględnione) i zdanie w „Trend”. Docstring `dashboard/trends.py` (zdanie o tygodniu
   wcześniej) zostaje do kroku 3.
 - **Dalej:** krok 2.
+
+## 2026-11-28 — Krok 2: Uczciwa wycena wyniku narzędzia — DONE
+
+- **Zmiany:** `waste.result_weight(tokens, res)` (dawniej `(tokens, model, later)`): zapis wyniku robi następne
+  wywołanie (`call.next`) — `W_WRITE_1H`, gdy ono zapisuje cache 1 h, inaczej `W_WRITE_5M`; odczytów
+  `later − 1`; ceny `price_for(next.model, next.context)`; `later == 0` albo brak `call.next` → 0. Ręczny `Call`
+  (`later is None`): następne wywołanie istnieje, gdy `later > 0`, zapis 5 min, cena modelu wyniku bez progu.
+  Przepięte wywołania w `tools_usage.py` (2), `waste.py` (2), `habits.py` (2).
+- **Testy:** nowe `tests/test_waste.py::ResultWeightTest` (zapis 1 h → 2,0; ostatnie wywołanie → 0; `later = 3`
+  → 2 odczyty; haiku-5-5 > 100k → 0,50/0,05). Poprawione liczby (o jeden odczyt mniej, bo pierwsze następne
+  wywołanie zapisuje, a nie czyta): `test_tools_usage` (4 → 3 odczyty), `test_habits` big_results
+  (`FEW_CALLS − 2`), szum Bash (`FEW_CALLS − 2`), `/compact` tuż po wyniku → 0 (nikt go nie zapisuje),
+  `ResultWeightTest` w test_habits (9 odczytów z 10), `test_dashboard_api` B1 (sam zapis) i B2 (zapis + 2 odczyty).
+- **Weryfikacja:** `python3 -m unittest tests.test_waste tests.test_tools_usage tests.test_habits` → 61 OK;
+  pełne → 291 OK.
+- **Dokumentacja:** `docs/references/dashboard.md` — akapit „Koszt wyniku” (wzór).
+- **Dalej:** krok 3.

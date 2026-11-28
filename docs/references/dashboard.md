@@ -196,10 +196,14 @@ Wiersz na narzędzie (`tools [...]`, malejąco wg kosztu wyniku):
 
 `totals {uses, results, tokens, result_cost, weighted, share}` sumuje wiersze.
 
-**Koszt wyniku.** Wynik narzędzia zostaje w rozmowie: raz trafia do cache (zapis 5 min), a potem jest czytany
-ponownie przy każdym kolejnym wywołaniu tego samego pliku rozmowy (do `/compact` model widzi go dalej).
-Szacunek w tokenach ważonych: `tokeny × waga modelu × (W_WRITE_5M + W_CACHE_READ × liczba późniejszych
-wywołań w pliku)`. To ta sama funkcja (`waste.result_weight()`, iteracja `waste.iter_tool_results()`), której
+**Koszt wyniku.** Wynik narzędzia zostaje w rozmowie: zapisuje go do cache następne wywołanie tego samego pliku
+rozmowy, a każde kolejne czyta go ponownie (do `/compact` model widzi go dalej). Szacunek w tokenach ważonych:
+`tokeny × (cena wejścia × waga zapisu + cena odczytu cache × (later − 1)) / REF_PRICE`, gdzie `later` to liczba
+późniejszych wywołań w pliku, a waga zapisu to `W_WRITE_1H` (2,0), gdy następne wywołanie zapisuje cache 1 h,
+inaczej `W_WRITE_5M` (1,25). Ceny są modelu następnego (zapisującego) wywołania przy długości jego promptu
+(`price_for(model, context)`, np. wyższa cena haiku-5-5 powyżej 100k). Bez następnego wywołania (`later = 0`,
+wynik w ostatnim wywołaniu albo tuż przed `/compact`) koszt wynosi 0. Dla `Call` zbudowanego ręcznie (bez
+`Call.next`/`Call.later`) zapis to 5 min po cenie modelu samego wywołania bez progu. To ta sama funkcja (`waste.result_weight()`, iteracja `waste.iter_tool_results()`), której
 używa analiza szumu poleceń Bash (`--bash`); dla Bash różnica jest tylko taka, że `--bash` liczy koszt wyłącznie
 długich wyników bez ograniczenia wyjścia, a `/api/tools` — wszystkich. Liczba późniejszych wywołań
 (`Call.later`) kończy się na najbliższym `/compact` tego pliku i liczy też wywołania spoza filtra.

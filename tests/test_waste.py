@@ -7,8 +7,9 @@ import unittest
 
 from token_report import i18n
 from token_report.classify import command_family, limits_output
-from token_report.transcripts import Call, Prompt, SessionMeta, load
-from token_report.waste import CHARS_PER_TOKEN, NOISY_TOKENS, find_waste
+from token_report.transcripts import Call, Prompt, SessionMeta, _link_calls, load
+from token_report.waste import (CHARS_PER_TOKEN, NOISY_TOKENS, find_waste, iter_tool_results,
+                                result_weight)
 
 T0 = datetime.datetime(2026, 9, 1, 10, 0, tzinfo=datetime.timezone.utc)
 BIG = int(NOISY_TOKENS * CHARS_PER_TOKEN) + 400  # characters of a noisy result
@@ -61,6 +62,47 @@ class BashNoiseTest(unittest.TestCase):
         w = find_waste([_call(0, [("Bash", {"command": "cat big.txt"})], [BIG])], {})
         self.assertEqual(w.families, [])
         self.assertEqual(w.noisy_tokens, int(BIG / CHARS_PER_TOKEN))
+
+
+class ResultWeightTest(unittest.TestCase):
+    """a result is written to the cache by the next call and read again by the calls after it"""
+
+    def _cost(self, n_calls, model="claude-opus-5", usage=None):
+        calls = []
+        for i in range(n_calls):
+            call = _call(i, [("Read", {"file_path": "x"})] if i == 0 else [], [1000] if i == 0 else [])
+            call.model = model
+            call.usage = usage or {"input_tokens": 10, "cache_creation_input_tokens": 100}
+            call._finish()
+            calls.append(call)
+        _link_calls(calls, {})
+        res = next(r for r in iter_tool_results(calls) if r.tokens)
+        return res, result_weight(1000, res)
+
+    def test_the_1h_write_of_the_next_call_weighs_2(self):
+        usage = {"input_tokens": 10, "cache_creation": {"ephemeral_1h_input_tokens": 100}}
+        _res, cost = self._cost(2, usage=usage)
+        self.assertAlmostEqual(cost, 1000 * 2.0)  # Opus 5: model weight 1, no later reads
+        _res, cost = self._cost(2)
+        self.assertAlmostEqual(cost, 1000 * 1.25)
+
+    def test_a_result_in_the_last_call_costs_nothing(self):
+        res, cost = self._cost(1)
+        self.assertIsNone(res.call.next)
+        self.assertEqual(cost, 0.0)
+
+    def test_later_3_means_2_reads(self):
+        res, cost = self._cost(4)
+        self.assertEqual(res.later, 3)
+        self.assertAlmostEqual(cost, 1000 * (1.25 + 2 * 0.1))
+
+    def test_long_prompt_of_the_writing_call_sets_the_price(self):
+        usage = {"input_tokens": 10, "cache_read_input_tokens": 120_000,
+                 "cache_creation_input_tokens": 100}
+        _res, cost = self._cost(3, model="claude-haiku-5-5", usage=usage)
+        self.assertAlmostEqual(cost, 1000 * (0.50 * 1.25 + 0.05 * 1) / 5.0)
+        _res, cost = self._cost(3, model="claude-haiku-5-5")
+        self.assertAlmostEqual(cost, 1000 * (0.10 * 1.25 + 0.01 * 1) / 5.0)
 
 
 class SkillsTest(unittest.TestCase):

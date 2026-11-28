@@ -114,7 +114,7 @@ def tool_usage(calls: Iterable["Call"], namer: Optional["Namer"] = None,
         row.weighted += weighted
         if res.tokens is not None:
             row.sizes.append(res.tokens)
-            row.result_cost += result_weight(res.tokens, call.model, res.later)
+            row.result_cost += result_weight(res.tokens, res)
         detail = _detail(res, namer)
         if detail:
             row.details[detail] = row.details.get(detail, 0) + 1
@@ -185,7 +185,7 @@ def top_results(calls: Iterable["Call"], n: int, namer: Optional["Namer"] = None
         key, name, _ = tool_key(res.name)
         text, hidden = describe_input(str(res.name), res.input, namer)
         out.append(TopResult(key, name, res.call, res.tokens or 0,
-                             result_weight(res.tokens or 0, res.call.model, res.later),
+                             result_weight(res.tokens or 0, res),
                              text, hidden))
     return out
 

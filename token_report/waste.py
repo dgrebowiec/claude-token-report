@@ -19,7 +19,7 @@ from typing import (TYPE_CHECKING, Any, DefaultDict, Dict, Iterable, Iterator, L
 from .classify import command_family, file_commands, limits_output
 from .i18n import L
 from .periods import local_day
-from .pricing import REF_PRICE, W_WRITE_5M, price_for
+from .pricing import REF_PRICE, W_WRITE_1H, W_WRITE_5M, price_for
 
 if TYPE_CHECKING:
     from .transcripts import Call, SessionKey, SessionMeta
@@ -200,11 +200,26 @@ def iter_tool_results(calls: Iterable["Call"],
                                  None if chars is None else int(chars / CHARS_PER_TOKEN), later)
 
 
-def result_weight(tokens: int, model: str, later: int) -> float:
-    """what a result costs in weighted tokens: written to the cache once, then read again on
-    every later call of the conversation (at the model's own cache-read price)"""
-    p_in, _p_out, p_cache_read = price_for(model)
-    return tokens * (p_in * W_WRITE_5M + p_cache_read * later) / REF_PRICE
+def result_weight(tokens: float, res: ToolResult) -> float:
+    """what a result costs in weighted tokens. The next call of the conversation writes it to
+    the cache (1 h when that call writes the 1 h cache, else 5 min) and every call after that
+    reads it again (`later - 1` reads), at the price of the writing call's model and prompt
+    length. Nothing when no call follows. For a call built by hand (`Call.later` unknown) the
+    write is assumed 5 min, at the result call's model without the long-prompt price."""
+    later = res.later
+    if later <= 0:
+        return 0.0
+    call = res.call
+    writer = call.next if call.later is not None else None
+    if call.later is not None and writer is None:
+        return 0.0
+    if writer is None:
+        p_in, _p_out, p_cache_read = price_for(call.model)
+        w_write = W_WRITE_5M
+    else:
+        p_in, _p_out, p_cache_read = price_for(writer.model, writer.context)
+        w_write = W_WRITE_1H if writer.tokens.get("cache_write_1h", 0) > 0 else W_WRITE_5M
+    return tokens * (p_in * w_write + p_cache_read * (later - 1)) / REF_PRICE
 
 
 def _bash_noise(calls: Iterable["Call"], out: Waste,
@@ -224,11 +239,11 @@ def _bash_noise(calls: Iterable["Call"], out: Waste,
         fam.noisy += 1
         if limits_output(command):
             continue
-        weighted = result_weight(tokens, res.call.model, res.later)
+        weighted = result_weight(tokens, res)
         fam.unlimited += 1
         fam.tokens += tokens
         fam.weighted += weighted
-        out.noisy_excess_weighted += result_weight(tokens - NOISY_TOKENS, res.call.model, res.later)
+        out.noisy_excess_weighted += result_weight(tokens - NOISY_TOKENS, res)
         if tokens > fam.biggest:
             fam.biggest, fam.example = tokens, command
     for name, fam in families.items():

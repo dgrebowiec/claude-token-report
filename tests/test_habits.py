@@ -12,7 +12,8 @@ from token_report.habits import (AREA_KEYS, BAD, DO_FIRST, GOOD, MINOR, NA, NEED
 from token_report.hotspots import InstructionFile, Item, ProjectHotspots
 from token_report.naming import Namer
 from token_report.pricing import price_for
-from token_report.waste import CHARS_PER_TOKEN, NOISY_TOKENS, Waste, find_waste, iter_tool_results, result_weight
+from token_report.waste import (CHARS_PER_TOKEN, NOISY_TOKENS, ToolResult, Waste, find_waste,
+                                iter_tool_results, result_weight)
 from token_report.stats import CAUSE_EXPIRED, CAUSE_MODEL, FEW_CALLS, RebuildEvent, Stats, aggregate
 from token_report.tips import tips
 from token_report.transcripts import Call, SessionMeta
@@ -399,14 +400,14 @@ class AreaTest(_Case):
         h = area("big_results", aggregated(calls), calls)
         self.assertStatus(h, BAD)
         # only the part above BIG_RESULT_TOKENS counts
-        self.assertAlmostEqual(h.cost_weighted, 5_000 * (1.25 + 0.1 * (FEW_CALLS - 1)))
+        self.assertAlmostEqual(h.cost_weighted, 5_000 * (1.25 + 0.1 * (FEW_CALLS - 2)))
         self.assertEqual(h.detail["value"], 1)
         self.assertIn("Read", h.verdict)
-        # a /compact right after the result: no later call re-reads it
+        # a /compact right after the result: no later call writes or re-reads it
         sessions = {(PROJ, "s1"): SessionMeta(PROJ, compactions=[
             (T0 + datetime.timedelta(seconds=30), (PROJ, "s1", None))])}
         h = area("big_results", aggregated(calls, sessions), calls, sessions=sessions)
-        self.assertAlmostEqual(h.cost_weighted, 5_000 * 1.25)
+        self.assertAlmostEqual(h.cost_weighted, 0.0)
         calls = [make_call(0, tools=[READ], result_tokens=100)] + calls_of()[1:]
         self.assertStatus(area("big_results", aggregated(calls), calls), GOOD)
         calls = calls_of()
@@ -477,15 +478,18 @@ class HeadlineTest(_Case):
 
 class ResultWeightTest(_Case):
     def test_re_read_uses_the_model_cache_read_price(self):
-        # Opus 5: input 5, cache read 0.50 ($/M); Opus 5.5: input 4, cache read 0.20
+        # Opus 5: input 5, cache read 0.50 ($/M); Opus 5.5: input 4, cache read 0.20;
+        # the next call writes the result, the 9 after it read it again
+        def weight(model, later=10):
+            call = make_call(0, model=model)
+            return result_weight(1000, ToolResult(call, 0, "Read", {}, 1000, later))
         for model in ("claude-opus-5", "claude-opus-5-5"):
             p_in, _o, p_read = price_for(model)
-            self.assertAlmostEqual(result_weight(1000, model, 10),
-                                   1000 * (p_in * 1.25 + p_read * 10) / 5.0)
-        self.assertAlmostEqual(result_weight(1000, "claude-opus-5", 10), 1000 * (1.25 + 1.0))
-        self.assertAlmostEqual(result_weight(1000, "claude-opus-5-5", 10), 1000 * (1.0 + 0.4))
-        self.assertLess(result_weight(1000, "claude-opus-5-5", 10),
-                        result_weight(1000, "claude-opus-5", 10))
+            self.assertAlmostEqual(weight(model), 1000 * (p_in * 1.25 + p_read * 9) / 5.0)
+        self.assertAlmostEqual(weight("claude-opus-5"), 1000 * (1.25 + 0.9))
+        self.assertAlmostEqual(weight("claude-opus-5-5"), 1000 * (1.0 + 0.36))
+        self.assertLess(weight("claude-opus-5-5"), weight("claude-opus-5"))
+        self.assertEqual(weight("claude-opus-5", 0), 0.0)
 
     def _bash_calls(self):
         calls = [make_call(0, tools=[("Bash", {"command": "git diff"})], result_tokens=3000)]
@@ -503,14 +507,15 @@ class ResultWeightTest(_Case):
         calls = self._bash_calls()
         w = find_waste(calls, {})
         model = calls[0].model
-        self.assertAlmostEqual(w.noisy_weighted, result_weight(3000, model, FEW_CALLS - 1))
+        self.assertAlmostEqual(w.noisy_weighted, 3000 * (1.25 + 0.1 * (FEW_CALLS - 2)))
         self.assertAlmostEqual(w.noisy_excess_weighted,
-                               result_weight(3000 - NOISY_TOKENS, model, FEW_CALLS - 1))
+                               (3000 - NOISY_TOKENS) * (1.25 + 0.1 * (FEW_CALLS - 2)))
         sessions = {(PROJ, "s1"): SessionMeta(PROJ, compactions=[
             (T0 + datetime.timedelta(seconds=30), (PROJ, "s1", None))])}
         w = find_waste(calls, sessions)
-        self.assertAlmostEqual(w.noisy_weighted, result_weight(3000, model, 0))
-        self.assertAlmostEqual(w.noisy_excess_weighted, result_weight(1000, model, 0))
+        # the /compact comes before the next call: nothing re-reads (or even writes) the result
+        self.assertAlmostEqual(w.noisy_weighted, 0.0)
+        self.assertAlmostEqual(w.noisy_excess_weighted, 0.0)
 
 
 def _habit(key, status, cost):

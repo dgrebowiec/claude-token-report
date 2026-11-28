@@ -294,10 +294,10 @@ def _collect(calls: Sequence["Call"],
         facts.known_results += 1
         call = res.call
         if res.name == "Read":
-            facts.read_cost += result_weight(res.tokens, call.model, res.later)
+            facts.read_cost += result_weight(res.tokens, res)
         if res.name == "Bash" or res.tokens < BIG_RESULT_TOKENS:
             continue
-        cost = result_weight(res.tokens - BIG_RESULT_TOKENS, call.model, res.later)
+        cost = result_weight(res.tokens - BIG_RESULT_TOKENS, res)
         facts.big_count += 1
         facts.big_cost += cost
         facts.big_tools[tool_key(res.name)[1]] += 1
