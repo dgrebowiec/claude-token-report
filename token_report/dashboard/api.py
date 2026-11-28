@@ -691,9 +691,10 @@ def cache_series(stats: Stats, calls: List[Call]) -> Dict[str, Any]:
 
 
 def context_series(stats: Stats, calls: List[Call]) -> Dict[str, Any]:
-    """average and largest context of the main conversation, and the average cost of a call"""
+    """average and largest context and the average cost of a call, all of the main conversation"""
     axis = Axis(stats)
     ctx_sum, ctx_n, ctx_max = axis.zeros(), [0] * len(axis), [0] * len(axis)
+    w_sum = axis.zeros()
     for c in calls:
         if c.is_subagent:
             continue
@@ -701,10 +702,11 @@ def context_series(stats: Stats, calls: List[Call]) -> Dict[str, Any]:
         ctx_sum[i] += c.context
         ctx_n[i] += 1
         ctx_max[i] = max(ctx_max[i], c.context)
+        w_sum[i] += c.weighted
     return axis.json(
         avg_context=[int(round(s / n)) if n else None for s, n in zip(ctx_sum, ctx_n)],
         max_context=[m if n else None for m, n in zip(ctx_max, ctx_n)],
-        avg_weighted=_rounded([p.weighted / p.calls if p.calls else None for p in axis.periods]))
+        avg_weighted=_rounded([s / n if n else None for s, n in zip(w_sum, ctx_n)]))
 
 
 def tools_series(stats: Stats, calls: List[Call], rows: Sequence[ToolRow],
@@ -950,12 +952,14 @@ def context_json(stats: Stats, store: Optional[DataStore] = None,
     lc = stats.long_context
     growth = ctx_growth(stats)
     long_w = stats.long_context_weighted()
+    long_sub = stats.long_context_sub_weighted()
     return {
         "series": store.series("context", f or Filters(), context_series) if store else None,
         "few_calls": FEW_CALLS,
         "by_context": buckets,
         "long_buckets_weighted": _r(long_w),
         "long_buckets_pct": _r(pct(long_w, total), 2),
+        "long_buckets_sub_pct": _r(pct(long_sub, long_w), 2),
         "long_context": {"threshold": LONG_CONTEXT, "calls": lc.calls, "weighted": _r(lc.weighted),
                          "pct": _r(pct(lc.weighted, total), 2), "sessions": lc.sessions,
                          "uncompacted_sessions": lc.uncompacted_sessions},

@@ -342,7 +342,7 @@ In the HTML report every metric has a `?` you can hover over or tap for an expla
 
 - project, git branch, Claude Code version, start, end and duration, requests and compactions
 - cache rewrites (how many times the conversation was written again, the extra usage and the
-  longest pause before one) and calls at a context of 150k tokens or more
+  longest pause before one) and calls at a context of 200k tokens or more
 - every model with its calls (and how many of them subagents made), input, cache read, cache write,
   output and weighted tokens
 - the effort level of the calls (`low` ... `max`), whether **ultracode** was on (when it was switched
@@ -703,7 +703,7 @@ only what the transcripts record, with no estimated savings:
   A pause shorter than that lifetime (`< 5 min`, and with the 1-hour cache also `5-60 min`) means the rewrite was not caused by
   time (for example a model switch or a change earlier in the conversation). Next come the sessions with
   the most rewrites, and the largest single events.
-- **LONG CONVERSATIONS**: calls made at a context of 150k tokens or more, how many conversations
+- **LONG CONVERSATIONS**: calls made at a context of 200k tokens or more, how many conversations
   reached that size, and how many of them were never compacted with `/compact`. It is the weighted
   usage of those calls. It is not what `/compact` would save: the context after compaction is unknown,
   so that number cannot be calculated.

@@ -722,3 +722,42 @@ class SessionSpanTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def _ctx_call(minutes, context, subagent=False):
+    import datetime
+    from token_report.transcripts import Call
+    t0 = datetime.datetime(2026, 9, 1, 10, 0, tzinfo=datetime.timezone.utc)
+    key = ("proj", "s1")
+    call = Call(time=t0 + datetime.timedelta(minutes=minutes), model="claude-opus-5",
+                session_key=key, file_key=key + ("a1" if subagent else None,),
+                agent_id="a1" if subagent else None, is_subagent=subagent,
+                usage={"input_tokens": 10, "output_tokens": 50,
+                       "cache_read_input_tokens": context, "cache_creation_input_tokens": 0})
+    call._finish()
+    return call
+
+
+class ContextPopulationsTest(unittest.TestCase):
+    """long context starts at 200k; the cost of a call on the timeline is of the main conversation"""
+
+    def setUp(self):
+        from token_report.transcripts import SessionMeta
+        self.calls = [_ctx_call(0, 10_000), _ctx_call(1, 250_000), _ctx_call(2, 210_000, subagent=True),
+                      _ctx_call(3, 20_000, subagent=True), _ctx_call(4, 180_000)]
+        self.stats = aggregate(self.calls, {("proj", "s1"): SessionMeta("proj")}, Namer(False), hotspots=False)
+
+    def test_avg_weighted_of_the_series_is_of_main_calls(self):
+        series = api.context_series(self.stats, self.calls)
+        main = [c for c in self.calls if not c.is_subagent]
+        self.assertEqual(len(series["avg_weighted"]), 1)
+        self.assertAlmostEqual(series["avg_weighted"][0], sum(c.weighted for c in main) / len(main),
+                               places=1)
+
+    def test_long_buckets_sub_pct(self):
+        data = api.context_json(self.stats)
+        sub = self.calls[2].weighted
+        long_w = self.calls[1].weighted + sub
+        self.assertAlmostEqual(data["long_buckets_sub_pct"], 100 * sub / long_w, places=1)
+        self.assertEqual(data["long_context"]["threshold"], 200_000)
+        self.assertEqual(data["long_context"]["calls"], 1)  # 180k of the main conversation is not long

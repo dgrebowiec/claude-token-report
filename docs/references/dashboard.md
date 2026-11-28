@@ -152,7 +152,7 @@ i `empty` (`true`, gdy filtr nie objął żadnego wywołania — liczby są wted
   subagent, context, gap_minutes, cause, cause_name}], sessions}`, `ttl_sessions {5m, 1h, mixed}`,
   `rereads {reads, repeats, pct, files [{name, count}]}` (10 plików), `overhead {tokens, weighted, pct}`.
 - `/api/context`: `by_context [{key, calls, weighted, raw, reading, avg_weighted, share}]` dla
-  `CTX_BUCKETS`; `long_buckets_weighted`, `long_buckets_pct` (kubełki 200k+); `long_context {threshold,
+  `CTX_BUCKETS`; `long_buckets_weighted`, `long_buckets_pct` (kubełki 200k+, wszystkie wywołania), `long_buckets_sub_pct` (część z nich od subagentów, % `long_buckets_weighted`); `long_context {threshold,
   calls, weighted, pct, sessions, uncompacted_sessions}`; `ctx_growth` (`null` przy za małej liczbie
   wywołań, inaczej `{bucket, avg_weighted, base_avg_weighted, ratio}`); `few_calls` (`FEW_CALLS` — kubełki
   z mniejszą liczbą wywołań strona oznacza „mało danych”); `long_sessions` — do 15 sesji, których główna
@@ -289,7 +289,7 @@ dotyczy szumu Bash, kosztu Read dla ponownych odczytów i dużych wyników).
 | obszar (`key`) | jak liczony koszt (`cost_rule`) | wskaźnik (`detail`) | działania |
 |---|---|---|---|
 | wygasły cache (`cache`) | `rebuilds.waste`: o ile więcej kosztował ponowny zapis rozmowy do cache niż odczyt z żywego cache | liczba wygaśnięć | dokończ wątek przed przerwą, `/compact`/`/clear`; wg przyczyny o największym koszcie: nie zmieniaj `/model` w środku rozmowy, kompaktuj na końcu etapu, wróć przed 5 min |
-| długie rozmowy (`long_context`) | dla wywołań głównej rozmowy z kontekstem ≥ `LONG_CONTEXT` (150k): `(kontekst − 150k) / kontekst` × wejściowa część ważonych tokenów wywołania (bez wyjścia) | % zużycia w takich wywołaniach | `/clear` przy nowym zadaniu, `/compact` z wskazówką (gdy są rozmowy 150k+ bez `/compact`) |
+| długie rozmowy (`long_context`) | dla wywołań głównej rozmowy z kontekstem ≥ `LONG_CONTEXT` (200k, ten sam próg co kubełki 200k+ widoku Kontekst): `(kontekst − 200k) / kontekst` × wejściowa część ważonych tokenów wywołania (bez wyjścia) | % zużycia w takich wywołaniach | `/clear` przy nowym zadaniu, `/compact` z wskazówką (gdy są rozmowy 200k+ bez `/compact`) |
 | szum Bash (`bash_noise`) | `waste.noisy_excess_weighted`: część nieograniczonych wyników Bash ponad `NOISY_TOKENS` (2k), z ponownym czytaniem do `/compact` | % zużycia w całych takich wynikach (`noisy_weighted`, jak w widoku Narzędzia) | rada dla najdroższej rodziny poleceń (`waste.advice()`), reguła w CLAUDE.md |
 | wybór modelu (`model`) | o ile mniej ważyłyby wywołania agentów (rozmowa lub przebieg subagenta), w których ≥ 80% (`SIMPLE_AGENT_SHARE`) to proste czynności (`SIMPLE_ACTIVITIES`), na modelu o wadze ≥ 0,8, gdyby szły na `CHEAP_MODEL` (`claude-sonnet-5-5`, Sonnet 5.5); część wywołania wg `call_activities`; mieszane rozmowy nie są oceniane | % zużycia prostych agentów na drogim modelu | `/model` do prostych zadań, tańszy model subagentów (`model:` w definicji agenta) |
 | skille (`skills`) | ponowne czytanie opisów nieużywanych skilli (tokeny opisów, nie więcej niż kontekst) w każdym wywołaniu głównej rozmowy × waga odczytu z cache; nie zależy od narzutu | % nieużywanych skilli z listy | usuń/wyłącz nieużywane, poproś o skill wprost lub popraw jego opis |
@@ -410,7 +410,7 @@ wyjścia), prawy górny „drogo”. Tooltip: temat (przy `--private` `#id`), da
 prośbę, prośby. Klik w kropkę otwiera sesję; na dotyku pierwsze stuknięcie pokazuje tooltip, drugie otwiera.
 
 **Widok sesji** (`#/session/<id>`): link „Wszystkie sesje”, temat (albo „Sesja bez tematu”), id, projekt,
-gałąź, czas, wersja Claude Code; karty (tokeny ważone, czas trwania, maks. kontekst i liczba wywołań ≥ 150k,
+gałąź, czas, wersja Claude Code; karty (tokeny ważone, czas trwania, maks. kontekst i liczba wywołań ≥ 200k,
 przebudowy cache z nadmiarem, prośby i powiadomienia, kompaktowania, subagenci i ich udział); **oś czasu**
 (`Charts.timeline`): kolumna = wywołanie; u góry kontekst głównej rozmowy (linia + pole) i subagentów (kropki),
 przerywana linia progu `LONG_CONTEXT`; pośrodku rząd znaczników próśb (trójkąty, puste = powiadomienia)
@@ -670,7 +670,7 @@ Nawyki, Sesje) prowadzą na `#/session/<id>` z zachowaniem filtrów — funkcja 
 |---|---|---|
 | Przegląd | karty (tokeny ważone ze sparkline, trafienie cache, wywołania, sesje + subagenci, prośby (przy filtrze modelu karta nazywa się „Prośby w sesjach z tym modelem” — liczy prośby całych sesji, więc bez „wywołań na prośbę”), tokeny na zadanie z odnośnikiem do Efektywności, tokeny surowe, aktywne dni); „Najważniejsze sygnały” — do 3 obszarów z karty nawyków (`do_first`: status, koszt w % zużycia, pierwsze działanie, wynik ogólny, link do Nawyków); zużycie w czasie (słupki skumulowane wg 5 rodzajów tokenów); ranking czynności (10); donut sesja główna / subagenci ze średnim kontekstem | `/api/overview`, `/api/habits` |
 | Cache | karty: trafienie cache, przebudowy (w ilu sesjach), nadmiar przez przebudowy (% i tokeny), ponowne odczyty plików, stały narzut; donut składu kontekstu (odczyt / zapis 5 min / zapis 1 h / wejście); donut TTL sesji (5 min / 1 h / mieszany); przebudowy wg przyczyny (liczba + nadmiar) i wg przerwy; tabela najdroższych przebudów (czas, sesja, projekt, gdzie, kontekst, przerwa, przyczyna, nadmiar); top 10 ponownie czytanych plików; notka o stałym narzucie | `/api/cache` |
-| Kontekst | karty: udział kubełków ≥ 200k, udział czytania rozmowy (`Σ reading / Σ weighted`), wzrost kosztu wywołania (`ctx_growth`, tylko kubełki powyżej 100k z co najmniej `few_calls` wywołań; inaczej brak karty), długie rozmowy (≥ 150k) i ile bez `/compact`; słupki kubełków z podziałem czytanie / reszta; średni koszt wywołania na kubełek; tabela kubełków (z oznaczeniem „mało danych” poniżej `few_calls`); tabela rozmów z długim kontekstem (sesja, projekt, temat — kolumna znika przy `--private`, maks. kontekst, długie wywołania, ich koszt, `/compact` albo ostrzeżenie „bez /compact”) | `/api/context` |
+| Kontekst | jeden próg długiego kontekstu: `LONG_CONTEXT` = 200k. Populacje: kubełki — wszystkie wywołania (główna rozmowa i subagenci); długie rozmowy i średni koszt wywołania na osi czasu — tylko główna rozmowa. Karty: udział kubełków ≥ 200k (z dopiskiem „w tym subagenci X%” z `long_buckets_sub_pct`), udział czytania rozmowy (`Σ reading / Σ weighted`), wzrost kosztu wywołania (`ctx_growth`, tylko kubełki powyżej 100k z co najmniej `few_calls` wywołań; inaczej brak karty), długie rozmowy (≥ 200k, główna rozmowa) i ile z nich bez `/compact` w tym okresie; słupki kubełków z podziałem czytanie / reszta; średni koszt wywołania na kubełek; tabela kubełków (z oznaczeniem „mało danych” poniżej `few_calls`); tabela rozmów z długim kontekstem (sesja, projekt, temat — kolumna znika przy `--private`, maks. kontekst, długie wywołania, ich koszt, `/compact` albo ostrzeżenie „bez /compact w tym okresie”) | `/api/context` |
 | Narzędzia | karty: użycia, tokeny wyników, koszt wyników (% zużycia), szum Bash (%), nieużywane skille; donut udziałów narzędzi (6 największych + „pozostałe”); 10 najdroższych wyników wg `result_cost`; sortowalna tabela wszystkich narzędzi (15 wierszy + „Pokaż wszystkie”); największe pojedyncze wyniki (10 + „Pokaż wszystkie”); szum z Bash (rodziny poleceń, porada `advice()`, największe polecenie, notka); skille używane i nieużywane (po 15) z notką | `/api/tools` |
 | Modele i projekty | modele (ranking + tabela z wagą — dla haiku-5-5 także „x0,1 > 100k” — notka o nieznanych modelach), projekty (ranking + tabela), subagenci wg typu, sesja główna / subagenci; klik w słupek lub wiersz modelu / projektu ustawia filtr (`Dash.go`), a pasek „Aktywny filtr … Wyczyść filtr” go zdejmuje | `/api/overview` |
 
@@ -703,7 +703,7 @@ i notka o osi (dni / tygodnie, filtry projektu i modelu działają). Pusty `seri
 | widok | wykresy w czasie |
 |---|---|
 | Cache | trafienie cache % (linia, pas ≥ 90% na zielono) · nadmiar przez przebudowy w % zużycia (linia) |
-| Kontekst | średni i największy kontekst głównej rozmowy (dwie linie) · średni koszt jednego wywołania (linia) |
+| Kontekst | średni i największy kontekst głównej rozmowy (dwie linie) · średni koszt jednego wywołania głównej rozmowy (linia) |
 | Narzędzia | tokeny ważone 5 największych narzędzi + „inne” (słupki skumulowane, „inne” szare) · tokeny wyników narzędzi (linia) |
 | Modele i projekty | tokeny ważone wg modelu · wg 5 największych projektów + „inne” (słupki skumulowane) |
 | Nawyki | wynik ogólny tydzień po tygodniu (linia 0–100 z pasami < 40 / 40–75 / ≥ 75) z `/api/trends`, ładowany osobno po wyrysowaniu karty (zimne `/api/trends` to kilka sekund), z linkiem do widoku Trend |

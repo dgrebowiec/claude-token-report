@@ -25,7 +25,7 @@ LONG_CTX_BUCKETS = ("200-300k", "300k+")
 MIN_REBUILD_CTX = 20000
 FEW_CALLS = 30  # groups with fewer calls are marked as unreliable
 TOP_REBUILDS = 5
-LONG_CONTEXT = 150_000  # a main-conversation call with at least this much context counts as "long"
+LONG_CONTEXT = 200_000  # a call with at least this much context counts as "long" (start of LONG_CTX_BUCKETS)
 # (upper gap in minutes, label): how long the pause before an expired-cache call was
 GAP_BUCKETS = [(5, "< 5"), (60, "5-60"), (float("inf"), "> 60")]
 MAX_TIMELINE_DAYS = 31  # longer periods are shown by week
@@ -80,6 +80,7 @@ class ContextBucket:
     raw: float = 0.0
     calls: int = 0
     reading: float = 0.0  # weighted tokens spent just on reading the conversation
+    sub_weighted: float = 0.0  # the part of `weighted` made by subagent calls
 
 
 @dataclass
@@ -203,6 +204,10 @@ class Stats:
 
     def long_context_weighted(self) -> float:
         return sum(self.by_context[k].weighted for k in LONG_CTX_BUCKETS)
+
+    def long_context_sub_weighted(self) -> float:
+        """the part of long_context_weighted() made by subagent calls"""
+        return sum(self.by_context[k].sub_weighted for k in LONG_CTX_BUCKETS)
 
 
 def day_range(stats: Stats) -> Optional[Tuple[datetime.date, datetime.date]]:
@@ -353,6 +358,8 @@ def _add_call(stats: Stats, call: Call, sessions: Mapping[SessionKey, SessionMet
             b.raw += raw
             b.calls += 1
             b.reading += call.weighted_by_type["cache_read"] + call.weighted_by_type["input"]
+            if call.is_subagent:
+                b.sub_weighted += w
             break
 
     s = stats.by_session[call.session_key]

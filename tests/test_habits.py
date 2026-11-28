@@ -156,21 +156,21 @@ class AreaTest(_Case):
         self.assertNotIn("12.0%", v)
 
     def test_long_context_counts_the_part_above_the_limit(self):
-        long_usage = {"input_tokens": 100, "cache_read_input_tokens": 199_900, "output_tokens": 50}
+        long_usage = {"input_tokens": 100, "cache_read_input_tokens": 399_900, "output_tokens": 50}
         calls = calls_of()
         for call in calls:
             call.usage = dict(long_usage)
             call._finish()
-        self.assertEqual(calls[0].context, 200_000)
-        # 150k of the 200k context is the limit: 1/4 of the input side is "above" it, output is not
-        expected = sum(0.25 * (c.weighted - c.weighted_by_type["output"]) for c in calls)
+        self.assertEqual(calls[0].context, 400_000)
+        # 200k of the 400k context is the limit: 1/2 of the input side is "above" it, output is not
+        expected = sum(0.5 * (c.weighted - c.weighted_by_type["output"]) for c in calls)
         s = stats_of(weighted=expected * 100 / 6)
         h = area("long_context", s, calls)
         self.assertAlmostEqual(h.cost_weighted, expected)
         self.assertStatus(h, BAD)  # 6%
         self.assertAlmostEqual(h.metric["value"], 6.0)
-        self.assertIn("150k", h.why + h.verdict)
-        self.assertNotIn("200k", h.why + h.verdict)
+        self.assertIn("200k", h.why + h.verdict)
+        self.assertNotIn("150k", h.why + h.verdict)
         s.weighted = expected * 100 / 1
         self.assertStatus(area("long_context", s, calls), MINOR)  # 1%
         short = calls_of()  # context ~1.1k: nothing above the limit

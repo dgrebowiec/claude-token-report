@@ -16,7 +16,7 @@
 | 10 | Narzędzia: nazwa udziału, reszta „bez narzędzi”, subagenci, sortowanie po koszcie | DONE |
 | 11 | Etykiety i podpowiedzi: ważone tokeny, tokeny na zadanie, Praca, Cache | DONE |
 | 12 | `--private`: anonimowe nazwy serwerów MCP | DONE |
-| 13 | Kontekst: jeden próg długiego kontekstu, udział subagentów, koszt wywołania głównej rozmowy | TODO |
+| 13 | Kontekst: jeden próg długiego kontekstu, udział subagentów, koszt wywołania głównej rozmowy | DONE |
 | 14 | Cache: czas życia osobno dla głównej rozmowy i subagentów | TODO |
 | 15 | Strata z odbudowy bez nowej treści; przerwa w subagencie jako osobna przyczyna | TODO |
 | 16 | Przebudowy według przerwy: „w czasie życia” / „po czasie życia” cache | TODO |

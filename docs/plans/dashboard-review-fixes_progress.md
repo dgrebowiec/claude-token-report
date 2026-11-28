@@ -100,3 +100,7 @@ Plan: [dashboard-review-fixes.md](dashboard-review-fixes.md)
 
 ## 2026-11-28 — krok 12 DONE
 - `Namer.mcp(server)` -> `mcp-N`; `tool_key(name, namer)` anonimizuje klucz/nazwę/serwer, przepięte w `tool_usage`, `top_results`, `tools_series`, `_timeline_calls`. Przy `--private` także `activity` wiersza (`mcp:<serwer>` wyciekało przez `classify_tool`) -> `mcp:mcp-N`. Testy `McpNamesTest`/`PrivateMcpNamesTest` (id wiadomości w fixtures muszą być unikalne między sesjami). `habits.py:303` przepina krok 21.
+
+## 2026-11-28 — krok 13 DONE
+- `LONG_CONTEXT` = 200k (decyzja właściciela: jeden próg). `ContextBucket.sub_weighted`, `Stats.long_context_sub_weighted()`, `context_json.long_buckets_sub_pct` (% wagi kubełków 200k+ od subagentów); hero „w tym subagenci X%”. `context_series.avg_weighted` z wywołań głównej rozmowy (ta sama pętla co `avg_context`). `x_lc_sub`/`compact_no` „w tym okresie”.
+- Skutki progu: habits `long_context` (test przepisany na kontekst 400k → połowa ponad próg), raporty CLI i `session_detail` biorą próg z `LONG_CONTEXT` bez zmian kodu; README (2 linie) poprawione na 200k. Testy kroku 78 OK, pełne 312 OK.
