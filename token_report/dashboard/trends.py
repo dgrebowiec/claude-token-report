@@ -19,6 +19,7 @@ from ..habits import NA, NEEDS_HOTSPOTS, STATUS_ORDER, Habit, habit_score, habit
 from ..i18n import L
 from ..periods import local_day
 from ..stats import FEW_CALLS, aggregate, week_key
+from ..waste import _skill_usage
 
 if TYPE_CHECKING:
     from ..naming import Namer
@@ -75,6 +76,7 @@ def card_of(calls: Sequence["Call"], sessions: Mapping["SessionKey", "SessionMet
     """the habit card of a set of calls without the project map (fast); the Namer is used, so the
     caller holds the DataStore lock"""
     stats = aggregate(list(calls), sessions, namer, hotspots=False, span=span)
+    _skill_usage(calls, sessions, stats.waste, span)  # cheap: the overhead area subtracts its cost
     full = habits(stats, calls, sessions, namer, hotspots=False)
     card = [h for h in full if h.key not in NEEDS_HOTSPOTS]
     sc = habit_score(card)

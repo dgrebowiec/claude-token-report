@@ -26,7 +26,7 @@
 | 20 | Nawyki: mała próbka, nakładanie się kosztów, progi jako heurystyki | DONE |
 | 21 | Teksty kart: założenie subagentów, „ok. 2×” dla modelu, dwie liczby szumu Bash | DONE |
 | 22 | Ponowne odczyty: koszt z rzeczywistych powtórzonych wyników | DONE |
-| 23 | Nieużywane skille: koszt z listy skilli każdej rozmowy | TODO |
+| 23 | Nieużywane skille: koszt z listy skilli każdej rozmowy | DONE |
 | 24 | Niepełne tygodnie na wykresach i jedna zasada zapamiętania daty podziału | TODO |
 | 25 | Narzędzia: aktywność Bash z udziałami, skille „średnio na rozmowę” | TODO |
 | 26 | Ceny: ostrzeżenie o modelach rozpoznanych tylko po rodzinie, także na Cache i Kontekście | TODO |
@@ -845,6 +845,8 @@ Plan jest skończony, gdy:
      głównego tokeny nieużywanych skilli **jego** rozmowy.
   2. Teksty karty `skills` (`why`, werdykt) i wskazówki w `tips.py:266–272`: „średnio ~X tokenów opisów na rozmowę”
      zamiast „w każdej rozmowie” (pl/en). Stronę Narzędzia zmienia krok 25.
+  3. (z kroku 4, audyt B7) `card_of` w `dashboard/trends.py` liczy tanio `_skill_usage`, a `_skills_cost` nie wymaga
+     mapy projektu — Trend i Nawyki dają ten sam wynik „Stałego narzutu” dla tego samego tygodnia; test równości.
 - **Kryteria akceptacji:** nowy test w `tests/test_waste.py` lub `tests/test_habits.py`: dwie rozmowy z różnymi listami
   skilli → koszt liczony per rozmowa, mniejszy niż metodą „suma list × każde wywołanie”; nie przechodzi przed zmianą.
 - **Weryfikacja:** testy: `python3 -m unittest tests.test_waste tests.test_habits tests.test_end_to_end`.

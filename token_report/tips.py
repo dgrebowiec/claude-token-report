@@ -298,10 +298,10 @@ def _waste_tips(stats: Stats, total: float, hint) -> List[str]:
             len(unused) >= UNUSED_SKILL_SHARE * len(sk.available):
         out.append(L(
             f"{len(unused)} z {len(sk.available)} skilli nie zostało ani razu użytych, a ich "
-            f"opisy (ok. {sk.unused_tokens() // 1000 or 1}k tokenów) trafiają do każdej rozmowy. "
+            f"opisy (średnio ok. {sk.mean_unused_tokens() // 1000 or 1}k tokenów na rozmowę) trafiają do kontekstu. "
             f"{action_unused_skills()}{hint('skills', '--skills')}",
             f"{len(unused)} of {len(sk.available)} skills were never used, and their descriptions "
-            f"(about {sk.unused_tokens() // 1000 or 1}k tokens) go into every conversation. "
+            f"(on average about {sk.mean_unused_tokens() // 1000 or 1}k tokens per conversation) go into the context. "
             f"{action_unused_skills()}{hint('skills', '--skills')}"))
     named = [r for r in unused if r.named_in]
     if named:

@@ -193,7 +193,7 @@ class _Facts:
     out_main: float = 0.0  # weighted output tokens: main conversation
     out_sub: float = 0.0  # ... subagents
     out_parts: Dict[str, float] = field(default_factory=dict)  # weighted output by OUTPUT_PARTS
-    main_reads: List[Any] = field(default_factory=list)  # (context, cache-read weight) per main call
+    main_reads: List[Any] = field(default_factory=list)  # (context, cache-read weight, session) per main call
     long_cost: float = 0.0  # the part of long-context calls (main conversation) above LONG_CONTEXT
     big_count: int = 0
     big_cost: float = 0.0
@@ -262,7 +262,8 @@ def _collect(calls: Sequence["Call"],
         else:
             facts.out_main += ow
             if call.context:
-                facts.main_reads.append((call.context, call.weighted_by_type.get("cache_read", 0.0)))
+                facts.main_reads.append((call.context, call.weighted_by_type.get("cache_read", 0.0),
+                                         call.session_key))
                 if call.context >= LONG_CONTEXT:  # input side only: output does not grow with context
                     facts.long_cost += ((call.context - LONG_CONTEXT) / call.context
                                         * max(0.0, call.weighted - ow))
@@ -544,21 +545,27 @@ def _model(c: _Ctx) -> Habit:
 
 def _skills_cost(c: _Ctx) -> Optional[float]:
     """what the unused skills' descriptions cost: their share of each main-conversation call's
-    context x its cache-read weight; None when the skills area is "na"; independent of the
-    overhead estimate (the overhead area subtracts it)"""
+    context x its cache-read weight, with the unused skills of that call's own conversation;
+    None without a skill listing; independent of the overhead estimate (the overhead area
+    subtracts it). Needs only the skill usage, so it also works without the project map"""
     sk = c.stats.waste.skills
-    if c.few or not c.hotspots or not sk.conversations or not sk.available:
+    if c.few or not sk.conversations or not sk.available:
         return None
-    unused_tokens = sk.unused_tokens()
-    return sum(min(1.0, unused_tokens / ctx) * reads for ctx, reads in c.facts.main_reads)
+    cache: Dict[Any, int] = {}
+    total = 0.0
+    for ctx, reads, key in c.facts.main_reads:
+        if key not in cache:
+            cache[key] = sk.unused_tokens_of(key)
+        total += min(1.0, cache[key] / ctx) * reads
+    return total
 
 
 def _skills(c: _Ctx) -> Habit:
     key, title = "skills", L("Skille", "Skills")
-    why = L("Opis każdego dostępnego skilla trafia do kontekstu każdej rozmowy, także gdy skill "
-            "nigdy nie jest używany. Skill, który pasował, a nie został wywołany, nie pomógł.",
-            "Every available skill's description goes into the context of every conversation, "
-            "even when the skill is never used. A skill that fitted but was not invoked did not "
+    why = L("Opis każdego dostępnego skilla trafia do kontekstu rozmowy, w której jest na liście, "
+            "także gdy skill nigdy nie jest używany. Skill, który pasował, a nie został wywołany, nie pomógł.",
+            "Every available skill's description goes into the context of each conversation that "
+            "lists it, even when the skill is never used. A skill that fitted but was not invoked did not "
             "help.")
     limits = _cost_limits()
     sk = c.stats.waste.skills
@@ -575,13 +582,13 @@ def _skills(c: _Ctx) -> Habit:
     share = len(unused) / len(sk.available)
     value = share * 100
     many = len(sk.available) >= UNUSED_SKILLS_MIN
-    unused_tokens = sk.unused_tokens()
+    unused_tokens = sk.mean_unused_tokens()
     cost = _skills_cost(c) or 0.0
     status = _cost_status(cost, c.total)
-    verdict = L(f"{len(unused)} z {len(sk.available)} skilli nie zostało ani razu użytych (ok. "
-                f"{fmt_tok(unused_tokens)} tokenów opisów w każdej rozmowie).",
-                f"{len(unused)} of {len(sk.available)} skills were never used (about "
-                f"{fmt_tok(unused_tokens)} tokens of descriptions in every conversation).")
+    verdict = L(f"{len(unused)} z {len(sk.available)} skilli nie zostało ani razu użytych "
+                f"(średnio ok. {fmt_tok(unused_tokens)} tokenów opisów na rozmowę).",
+                f"{len(unused)} of {len(sk.available)} skills were never used "
+                f"(on average about {fmt_tok(unused_tokens)} tokens of descriptions per conversation).")
     actions = []
     if unused and many:
         actions.append(action_unused_skills())
@@ -594,9 +601,9 @@ def _skills(c: _Ctx) -> Habit:
                      f"invoked.")
         actions.append(action_named_skill(name))
     if not actions:
-        actions.append(L("Nowym skillom pisz krótki, konkretny opis: ładuje się w każdej rozmowie.",
+        actions.append(L("Nowym skillom pisz krótki, konkretny opis: ładuje się w rozmowach, które go listują.",
                          "Give new skills a short, concrete description: it loads in every "
-                         "conversation."))
+                         "conversation that lists it."))
     return _rated(c, key, title, status, cost,
                   _detail(value, "%", L("nieużywanych skilli", "of skills unused")),
                   why, verdict, actions, [{"view": "tools", "tool": "Skill"}], limits)

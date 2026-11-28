@@ -150,3 +150,8 @@ Plan: [dashboard-review-fixes.md](dashboard-review-fixes.md)
 ## 2026-11-28 — krok 22 DONE
 - `Rereads.repeat_ids` (id narzędzi powtórzonych Read) wypełnia `_find_rereads`; `_collect(..., repeat_ids)` sumuje `result_weight` tych wyników w `facts.reread_cost` (zastąpiło `read_cost`); `_rereads` bierze tę sumę jako koszt, `cost_rule("rereads")`: „rzeczywisty koszt powtórzonych odczytów”.
 - Testy: `tests.test_rereads tests.test_habits` + pełny zestaw 328 OK; nowy test: jeden duży powtórzony Read wśród małych → koszt = `result_weight` tego wyniku.
+
+## 2026-11-28 — krok 23 DONE
+- `Skills.listings` (sesja → skill → tokeny), `unused_tokens_of(key)`, `mean_unused_tokens()`; `main_reads` ma klucz sesji; `_skills_cost` liczy dla każdego wywołania nieużywane skille jego rozmowy (nieużywany = nieużyty nigdzie w okresie). Teksty karty `skills` i wskazówki w `tips.py`: „średnio ok. X tokenów na rozmowę”.
+- B7: `trends.card_of` wywołuje `_skill_usage`, `_skills_cost` nie sprawdza już `c.hotspots` (obszar `skills` nadal `na` bez mapy) → „Stały narzut rozmowy” w Trendzie = w Nawykach. Zmieniono 5 plików kodu (waste, habits, tips, trends + testy).
+- Testy: pełny zestaw 330 OK; nowe: koszt per rozmowa < suma list, równość Trend/Nawyki.

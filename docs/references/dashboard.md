@@ -250,6 +250,13 @@ listę `Habit` w kolejności `AREA_KEYS`, `habit_score(habits)` → `HabitScore(
 sesji (wywołania sesji) i dla tygodnia (`aggregate(..., hotspots=False)` i `habits(..., hotspots=False)`:
 obszary z `NEEDS_HOTSPOTS` — szum Bash, skille, mapa projektu — mają wtedy `na`).
 
+**Koszt nieużywanych skilli** (karta `skills`, odejmowany od „Stałego narzutu rozmowy”): `Skills.listings`
+pamięta listę skilli każdej rozmowy; każde wywołanie główne płaci za nieużywane skille **swojej** rozmowy
+(`min(1, tokeny / kontekst) × odczyt z cache`), nie za sumę list ze wszystkich rozmów. Teksty podają średnią
+na rozmowę (`Skills.mean_unused_tokens()`). Tygodniowa karta Trendu liczy tanio samo użycie skilli
+(`waste._skill_usage` w `trends.card_of`), więc „Stały narzut rozmowy” ma w Trendzie i w Nawykach ten sam
+wynik dla tych samych danych.
+
 **Habit** (pola JSON): `key`, `title`, `status` (`good` / `minor` / `warn` / `bad` / `na`) i `status_name` (PL „drobne”, EN „minor”), `conclusion` (jedno zdanie wniosku wg statusu, patrz niżej),
 `metric {value, unit}` — **nagłówek karty = koszt obszaru jako % zużycia** (`unit: "%"`; `value: null` przy
 `na`), `detail {value, unit, label}` — dawny wskaźnik obszaru pod nagłówkiem (np. 92% „nieużywanych skilli”,

@@ -114,6 +114,18 @@ class Skills:
     available: Dict[str, int] = field(default_factory=dict)  # skill -> listing tokens
     used: DefaultDict[str, int] = field(default_factory=lambda: collections.defaultdict(int))
     named: DefaultDict[str, int] = field(default_factory=lambda: collections.defaultdict(int))
+    listings: Dict[Tuple, Dict[str, int]] = field(default_factory=dict)  # session -> skill -> tokens
+
+    def unused_tokens_of(self, key: Tuple) -> int:
+        """tokens of the unused skills' listing lines in one conversation (its own list: project
+        and plugin skills are only in some conversations)"""
+        return sum(t for n, t in self.listings.get(key, {}).items() if not self.used.get(n))
+
+    def mean_unused_tokens(self) -> int:
+        """the same, averaged over the conversations that have a skill listing"""
+        if not self.listings:
+            return 0
+        return round(sum(self.unused_tokens_of(k) for k in self.listings) / len(self.listings))
 
     def unused(self) -> List[SkillRow]:
         rows = [SkillRow(n, t, 0, self.named.get(n, 0)) for n, t in self.available.items()
@@ -308,6 +320,8 @@ def _skill_usage(calls: Iterable["Call"], sessions: Mapping["SessionKey", "Sessi
         if not meta.skills:
             continue
         skills.conversations += 1
+        skills.listings[key] = {skill: int(chars / CHARS_PER_TOKEN)
+                                for skill, chars in meta.skills.items()}
         for skill, chars in meta.skills.items():
             skills.available[skill] = max(skills.available.get(skill, 0), int(chars / CHARS_PER_TOKEN))
         prompts = " ".join(p.text for p in meta.prompts if p.kind == "prompt")

@@ -320,6 +320,7 @@ class AreaTest(_Case):
         sk = s.waste.skills
         sk.conversations = 1
         sk.available = {f"sk{i}": 100 for i in range(6)}
+        sk.listings = {(PROJ, "s1"): dict(sk.available)}
         sk.used["sk0"] = 1
         # cost: the 5 unused descriptions (500 tokens) re-read in every call, whatever the overhead
         cost = sum(min(1.0, 500 / c.context) * c.weighted_by_type["cache_read"] for c in calls)
@@ -557,14 +558,17 @@ class HeadlineTest(_Case):
         sk = s.waste.skills
         sk.conversations = 1
         sk.available = {f"sk{i}": 100 for i in range(6)}
+        sk.listings = {(PROJ, "s1"): dict(sk.available)}
         sk.used["sk0"] = 1
         skills_cost = area("skills", s, calls).cost_weighted
         self.assertGreater(skills_cost, 0)
         self.assertAlmostEqual(area("overhead", s, calls).cost_weighted, 70_000.0 - skills_cost)
-        # skills "na" (no hotspots analysis): nothing is subtracted
-        self.assertAlmostEqual(area("overhead", s, calls, hotspots=False).cost_weighted, 70_000.0)
+        # without the project map the skill usage still counts: the same overhead cost
+        self.assertAlmostEqual(area("overhead", s, calls, hotspots=False).cost_weighted,
+                               70_000.0 - skills_cost)
         # never below zero
         sk.available = {f"sk{i}": 10_000_000 for i in range(6)}
+        sk.listings = {(PROJ, "s1"): dict(sk.available)}
         s.overhead_weighted = 120.0
         self.assertEqual(area("overhead", s, calls).cost_weighted, 0.0)
 
@@ -788,3 +792,44 @@ class ExploreTipTest(_Case):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SkillsPerConversationTest(_Case):
+    """the unused skills' cost uses the skill list of each call's own conversation"""
+
+    def _data(self):
+        listing = lambda *names: {n: 400 for n in names}  # noqa: E731
+        sessions = {(PROJ, "s1"): SessionMeta(PROJ, skills=listing("a", "b", "c")),
+                    (PROJ, "s2"): SessionMeta(PROJ, skills=listing("a"))}
+        calls = [make_call(i, session=s) for s in ("s1", "s2") for i in range(FEW_CALLS)]
+        stats = aggregate(calls, sessions, Namer(False), hotspots=False)
+        stats.waste = find_waste(calls, sessions)
+        return calls, stats
+
+    def test_cost_is_per_conversation_and_below_the_summed_lists(self):
+        calls, stats = self._data()
+        sk = stats.waste.skills
+        tokens = int(400 / CHARS_PER_TOKEN)
+        self.assertEqual((sk.unused_tokens_of((PROJ, "s1")), sk.unused_tokens_of((PROJ, "s2"))),
+                         (3 * tokens, tokens))
+        self.assertEqual(sk.mean_unused_tokens(), 2 * tokens)
+        self.assertEqual(sk.unused_tokens(), 3 * tokens)  # the union, what the old cost used
+        h = area("skills", stats, calls, hotspots=True)
+        reads = sum(c.weighted_by_type.get("cache_read", 0.0) for c in calls)
+        ctx = calls[0].context
+        expected = (3 * tokens + tokens) / ctx * reads / 2
+        union = 3 * tokens / ctx * reads
+        self.assertAlmostEqual(h.cost_weighted, expected)
+        self.assertLess(h.cost_weighted, union)
+
+    def test_trend_card_rates_the_overhead_like_the_habit_card(self):
+        from token_report.dashboard.trends import card_of
+        calls, stats = self._data()
+        sessions = {(PROJ, "s1"): SessionMeta(PROJ, skills={"a": 4000, "b": 4000}),
+                    (PROJ, "s2"): SessionMeta(PROJ, skills={"a": 4000})}
+        full = aggregate(calls, sessions, Namer(False), hotspots=True)
+        want = {h.key: h for h in habits(full, calls, sessions, Namer(False), hotspots=True)}
+        got = {h.key: h for h in card_of(calls, sessions, Namer(False)).areas}
+        self.assertIn("overhead", got)
+        self.assertEqual(got["overhead"].cost_weighted, want["overhead"].cost_weighted)
+        self.assertEqual(got["overhead"].status, want["overhead"].status)
