@@ -10,7 +10,7 @@ from .formatting import home_relative, pct
 from .hotspots import LARGE_FILE, LONG_INSTRUCTIONS
 from .i18n import L
 from .pricing import model_weight
-from .stats import Stats, ctx_growth
+from .stats import CAUSE_EXPIRED, CAUSE_MODEL, Stats, ctx_growth
 from .waste import advice
 
 if TYPE_CHECKING:
@@ -41,11 +41,22 @@ def action_long_context() -> str:
              "Start unrelated tasks with /clear and shorten long work with /compact.")
 
 
+def avoidable_waste(rb) -> float:
+    """rebuild cost that could have been avoided: expired cache in the main conversation, model switch"""
+    return sum(rb.waste_by_cause[k] for k in (CAUSE_EXPIRED, CAUSE_MODEL))
+
+
+def avoidable_count(rb) -> int:
+    return sum(rb.by_cause[k] for k in (CAUSE_EXPIRED, CAUSE_MODEL))
+
+
 def action_cache() -> str:
-    return L("Przed dłuższą przerwą dokończ wątek, a po powrocie do starej rozmowy rozważ "
-             "/compact albo /clear.",
-             "Finish the thread before a long break, and consider /compact or /clear when you "
-             "return to an old conversation.")
+    return L("Przed dłuższą przerwą zrób /compact, póki cache jest ciepły. Po powrocie wybierz /clear "
+             "z krótkim podsumowaniem w prośbie, jeśli ciągłość nie jest potrzebna; /compact po "
+             "przerwie kosztuje jeden pełny odczyt rozmowy.",
+             "Run /compact before a long break, while the cache is warm. When you return, pick /clear "
+             "with a short summary in the prompt if you do not need the continuity; /compact after a "
+             "break costs one full read of the conversation.")
 
 
 def action_explore() -> str:
@@ -137,13 +148,14 @@ def tips(stats: Stats, ctx: Optional["ReportContext"] = None) -> List[str]:
             f"{ratio}. {action_long_context()}{hint('cache', '--cache')}"))
 
     rb = stats.rebuilds
-    if rb.count and pct(rb.waste, total) > REBUILD_WASTE_PCT:
+    waste = avoidable_waste(rb)
+    if avoidable_count(rb) and pct(waste, total) > REBUILD_WASTE_PCT:
         out.append(L(
-            f"Wygasły cache: {rb.count} razy cała rozmowa była zapisywana od nowa (zwykle po "
-            f"przerwie dłuższej niż czas życia cache: 5 minut lub godzina). To {pct(rb.waste, total):.0f}% zużycia, którego "
+            f"Wygasły cache: {avoidable_count(rb)} razy cała rozmowa była zapisywana od nowa (zwykle po "
+            f"przerwie dłuższej niż czas życia cache: 5 minut lub godzina). To {pct(waste, total):.0f}% zużycia, którego "
             f"dało się uniknąć. {action_cache()}{hint('cache', '--cache')}",
-            f"Expired cache: {rb.count} times the whole conversation was written again (usually "
-            f"after a break of more than the cache lifetime: 5 minutes or an hour). That is {pct(rb.waste, total):.0f}% of "
+            f"Expired cache: {avoidable_count(rb)} times the whole conversation was written again (usually "
+            f"after a break of more than the cache lifetime: 5 minutes or an hour). That is {pct(waste, total):.0f}% of "
             f"usage that could have been avoided. {action_cache()}{hint('cache', '--cache')}"))
 
     explore = sum(stats.by_activity[k].weighted for k in EXPLORE_KEYS if k in stats.by_activity)

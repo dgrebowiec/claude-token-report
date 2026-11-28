@@ -32,7 +32,7 @@ from .report_text import cause_name
 from .stats import CAUSE_COMPACT, CAUSE_EXPIRED, CAUSE_MODEL, FEW_CALLS, LONG_CONTEXT, Stats
 from .tips import (EXPENSIVE_MODEL_WEIGHT, HOTSPOT_TIP_PROJECTS, OUTPUT_GOOD_TOKENS,
                    REREAD_MIN_READS, UNUSED_SKILLS_MIN, action_bash_rule,
-                   action_cache, action_explore, action_large_file, action_long_context,
+                   action_cache, avoidable_count, avoidable_waste, action_explore, action_large_file, action_long_context,
                    action_long_instructions, action_model, action_named_skill, action_output,
                    action_project_map, action_unused_skills, subagent_note)
 from .tools_usage import tool_key
@@ -360,40 +360,59 @@ def _cache(c: _Ctx) -> Habit:
                                       "Too little data: the calls did not use the cache."),
                    limits, "%")
     rb = s.rebuilds
-    value = pct(rb.waste, c.total)
-    status = _cost_status(rb.waste, c.total)
+    waste = avoidable_waste(rb)
+    n_avoid = avoidable_count(rb)
+    value = pct(waste, c.total)
+    status = _cost_status(waste, c.total)
     actions = [action_cache()]
     if rb.count:
-        cause = max(rb.waste_by_cause, key=lambda k: rb.waste_by_cause[k])
-        verdict = L(f"{rb.count} razy cache wygasł i rozmowa była zapisana od nowa: to {fmt_num(value)}% "
-                    f"zużycia ({fmt_tok(rb.waste)} tokenów ważonych). Najwięcej kosztowała "
-                    f"przyczyna „{cause_name(cause)}” ({rb.by_cause[cause]}×).",
-                    f"{rb.count} times the cache expired and the conversation was written again: "
-                    f"{fmt_num(value)}% of usage ({fmt_tok(rb.waste)} weighted tokens). The costliest "
-                    f"cause: '{cause_name(cause)}' ({rb.by_cause[cause]}×).")
-        if cause == CAUSE_MODEL:
-            actions.insert(0, L("Nie zmieniaj modelu (/model) w środku długiej rozmowy: po zmianie "
-                                "cały kontekst zapisuje się od nowa. Zmień model przy nowej rozmowie.",
-                                "Do not switch the model (/model) in the middle of a long "
-                                "conversation: the whole context is written again. Switch it when "
-                                "you start a new conversation."))
-        elif cause == CAUSE_COMPACT:
-            actions.append(L("Po /compact pierwszy zapis cache jest nieunikniony: kompaktuj na "
-                             "końcu etapu pracy, a nie co kilka wywołań.",
-                             "The first cache write after /compact is unavoidable: compact at the "
-                             "end of a stage of work, not every few calls."))
-        elif cause == CAUSE_EXPIRED and s.ttl_sessions["5m"] > s.ttl_sessions["1h"]:
-            actions.append(L("Większość rozmów zapisuje cache na 5 minut: przy pracy z przerwami "
-                             "wróć do rozmowy przed upływem 5 minut albo zacznij nową od /clear.",
-                             "Most conversations write the cache for 5 minutes: when you work with "
-                             "breaks, return within 5 minutes or start a new one with /clear."))
+        n_exp, n_model = rb.by_cause[CAUSE_EXPIRED], rb.by_cause[CAUSE_MODEL]
+        unavoidable = rb.count - n_avoid
+        rest = ""
+        if unavoidable:
+            rest = L(f" Pozostałe {unavoidable}× (po /compact, w subagentach, z nieznanej przyczyny) "
+                     f"liczone osobno, bez kosztu.",
+                     f" The other {unavoidable}× (after /compact, in subagents, unknown cause) are "
+                     f"counted separately, at no cost.")
+        if n_avoid:
+            cause = max((CAUSE_EXPIRED, CAUSE_MODEL), key=lambda k: rb.waste_by_cause[k])
+            verdict = L(f"{n_exp} razy cache wygasł po przerwie w głównej rozmowie, a {n_model}× zmieniono "
+                        f"model: to {fmt_num(value, digits=1)}% zużycia ({fmt_tok(waste)} tokenów ważonych), "
+                        f"którego dało się uniknąć. Najwięcej kosztowała przyczyna „{cause_name(cause)}”."
+                        f"{rest}",
+                        f"{n_exp} times the cache expired after a pause in the main conversation and the "
+                        f"model was switched {n_model}×: {fmt_num(value, digits=1)}% of usage "
+                        f"({fmt_tok(waste)} weighted tokens) that could have been avoided. The costliest "
+                        f"cause: '{cause_name(cause)}'.{rest}")
+            if cause == CAUSE_MODEL:
+                actions.insert(0, L("Nie zmieniaj modelu (/model) w środku długiej rozmowy: po zmianie "
+                                    "cały kontekst zapisuje się od nowa. Zmień model przy nowej rozmowie.",
+                                    "Do not switch the model (/model) in the middle of a long "
+                                    "conversation: the whole context is written again. Switch it when "
+                                    "you start a new conversation."))
+            elif s.ttl_main["5m"] > s.ttl_main["1h"]:
+                actions.append(L("Większość rozmów zapisuje cache na 5 minut: przy pracy z przerwami "
+                                 "wróć do rozmowy przed upływem 5 minut albo zacznij nową od /clear.",
+                                 "Most conversations write the cache for 5 minutes: when you work with "
+                                 "breaks, return within 5 minutes or start a new one with /clear."))
+        else:
+            verdict = L(f"{rb.count} razy rozmowa była zapisana od nowa, ale żadnej z tych odbudów nie "
+                        f"dało się uniknąć (po /compact, w subagentach, z nieznanej przyczyny): "
+                        f"bez kosztu.",
+                        f"{rb.count} times the conversation was written again, but none of these could "
+                        f"have been avoided (after /compact, in subagents, unknown cause): no cost.")
+            if rb.by_cause[CAUSE_COMPACT]:
+                actions.append(L("Po /compact pierwszy zapis cache jest nieunikniony: kompaktuj na "
+                                 "końcu etapu pracy, a nie co kilka wywołań.",
+                                 "The first cache write after /compact is unavoidable: compact at the "
+                                 "end of a stage of work, not every few calls."))
     else:
         verdict = L("Cache ani razu nie wygasł w środku rozmowy.",
                     "The cache never expired in the middle of a conversation.")
     evidence = [{"view": "cache"}] + _session_links(e.file_key[:2] for e in rb.top)
-    return _rated(c, key, title, status, rb.waste,
-                  _detail(rb.count, "count", L("razy cache wygasł w środku rozmowy",
-                                               "times the cache expired in the middle of a conversation")),
+    return _rated(c, key, title, status, waste,
+                  _detail(n_avoid, "count", L("razy cache wygasł w głównej rozmowie lub zmieniono model",
+                                              "times the cache expired in the main conversation or the model changed")),
                   why, verdict, actions, evidence, limits)
 
 

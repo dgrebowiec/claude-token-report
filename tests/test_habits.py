@@ -14,7 +14,7 @@ from token_report.naming import Namer
 from token_report.pricing import price_for
 from token_report.waste import (CHARS_PER_TOKEN, NOISY_TOKENS, ToolResult, Waste, find_waste,
                                 iter_tool_results, result_weight)
-from token_report.stats import CAUSE_EXPIRED, CAUSE_MODEL, FEW_CALLS, RebuildEvent, Stats, aggregate
+from token_report.stats import CAUSE_COMPACT, CAUSE_EXPIRED, CAUSE_MODEL, CAUSE_SUB_EXPIRED, FEW_CALLS, RebuildEvent, Stats, aggregate
 from token_report.tips import tips
 from token_report.transcripts import Call, SessionMeta
 from token_report.waste import Family
@@ -130,13 +130,43 @@ class AreaTest(_Case):
 
         s = stats_of()
         s.rebuilds.count, s.rebuilds.waste = 1, 30.0  # 3%: between the limits
-        s.rebuilds.waste_by_cause[CAUSE_EXPIRED] = 1.0
+        s.rebuilds.waste_by_cause[CAUSE_EXPIRED] = 30.0
         s.rebuilds.by_cause[CAUSE_EXPIRED] = 1
         self.assertStatus(area("cache", s), WARN)
-        s.rebuilds.waste = 20.0  # exactly COST_GOOD_PCT is already "needs work"
+        s.rebuilds.waste_by_cause[CAUSE_EXPIRED] = 20.0  # exactly COST_GOOD_PCT is already "needs work"
         self.assertStatus(area("cache", s), WARN)
-        s.rebuilds.waste = 50.0  # exactly COST_BAD_PCT is still "needs work"
+        s.rebuilds.waste_by_cause[CAUSE_EXPIRED] = 50.0  # exactly COST_BAD_PCT is still "needs work"
         self.assertStatus(area("cache", s), WARN)
+
+    def test_cache_only_compact_rebuilds_cost_nothing(self):
+        s = stats_of()
+        s.rebuilds.count, s.rebuilds.waste = 3, 400.0
+        s.rebuilds.waste_by_cause[CAUSE_COMPACT] = 400.0
+        s.rebuilds.by_cause[CAUSE_COMPACT] = 3
+        h = area("cache", s)
+        self.assertStatus(h, GOOD)
+        self.assertEqual(h.cost_weighted, 0.0)
+
+    def test_cache_main_conversation_pause_costs(self):
+        s = stats_of()
+        s.rebuilds.count, s.rebuilds.waste = 2, 150.0
+        s.rebuilds.waste_by_cause[CAUSE_EXPIRED] = 50.0
+        s.rebuilds.waste_by_cause[CAUSE_SUB_EXPIRED] = 100.0
+        s.rebuilds.by_cause[CAUSE_EXPIRED] = 1
+        s.rebuilds.by_cause[CAUSE_SUB_EXPIRED] = 1
+        h = area("cache", s)
+        self.assertEqual(h.cost_weighted, 50.0)
+        self.assertEqual(h.detail["value"], 1)
+
+    def test_cache_tip_ignores_compact_waste(self):
+        s = stats_of(weighted=1000.0)
+        s.rebuilds.count, s.rebuilds.waste = 3, 400.0
+        s.rebuilds.waste_by_cause[CAUSE_COMPACT] = 400.0
+        s.rebuilds.by_cause[CAUSE_COMPACT] = 3
+        self.assertFalse([x for x in tips(s) if "Wygasły cache" in x or "Expired cache" in x])
+        s.rebuilds.waste_by_cause[CAUSE_EXPIRED] = 400.0
+        s.rebuilds.by_cause[CAUSE_EXPIRED] = 1
+        self.assertTrue([x for x in tips(s) if "Wygasły cache" in x or "Expired cache" in x])
 
         s = stats_of()
         s.tokens.clear()

@@ -119,3 +119,8 @@ Plan: [dashboard-review-fixes.md](dashboard-review-fixes.md)
 - `Rebuilds.by_ttl_gap` (`TTL_WITHIN`/`TTL_PAST` w `stats.py`): przerwa ≤ / > czas życia cache zdarzenia (`ttl` z `iter_rebuilds`). `cache_json.rebuilds.by_gap` = `[{key, name, count}]` within/past (nazwy pl/en przez `L`); `GAP_BUCKETS`/`by_gap` zostają dla CLI.
 - Wykres przerw w `views.js` używa `x.name`; `k_gap_hint` pl/en napisane od nowa (H4: /compact przed przerwą, /clear po powrocie).
 - Testy kroku: 51 OK.
+
+## 2026-11-28 — krok 17 DONE
+- `tips.avoidable_waste(rb)` / `avoidable_count(rb)` = suma przyczyn `expired` + `model`; karta `cache` (koszt, status, `detail`) i wskazówka terminalowa (próg `REBUILD_WASTE_PCT`, „dało się uniknąć”) liczą z tego samego. `compact`, `expired_sub`, `other` tylko w werdykcie, bez kosztu.
+- Rada o 5 min w `habits.py` używa `ttl_main`; `action_cache()` pl/en wg H4 (/compact przed przerwą, /clear z podsumowaniem po powrocie).
+- Testy kroku: 70 OK (3 nowe w `tests/test_habits.py`).
