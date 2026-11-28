@@ -31,7 +31,7 @@
 | 25 | Narzędzia: aktywność Bash z udziałami, skille „średnio na rozmowę” | DONE |
 | 26 | Ceny: ostrzeżenie o modelach rozpoznanych tylko po rodzinie, także na Cache i Kontekście | DONE |
 | 27 | Wyszukiwanie sesji po id bez przypadkowych dopasowań | DONE |
-| 28 | Weryfikacja końcowa | TODO |
+| 28 | Weryfikacja końcowa | DONE |
 
 Statusy: `TODO` — nie zaczęty, `IN_PROGRESS` — w trakcie (może być tylko jeden), `DONE` — ukończony i zweryfikowany.
 

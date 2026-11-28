@@ -55,7 +55,7 @@
     col_compact: '/compact', compact_no: 'bez /compact w tym okresie', compact_yes: '{n}×',
     // tools
     n_uses: 'Użycia narzędzi', n_uses_sub: '{n} {n|narzędzie|narzędzia|narzędzi}',
-    n_res: 'Tokeny wyników', n_res_sub: '{n} wyników o znanym rozmiarze',
+    n_res: 'Tokeny wyników', n_res_sub: '{n} {n|wynik|wyniki|wyników} o znanym rozmiarze',
     n_cost: 'Koszt wyników', n_cost_sub: 'szacunek: {v} zużycia na zapis i ponowne czytanie wyników',
     n_noise: 'Szum z Bash', n_noise_sub: 'zużycia to długie wyniki bez ograniczenia',
     n_skills: 'Nieużywane skille', n_skills_sub: 'z {n} na liście (~{v} tokenów opisów)',
@@ -66,7 +66,7 @@
     n_table: 'Wszystkie narzędzia', n_table_hint: 'Kliknij nagłówek, żeby posortować.',
     col_tool: 'narzędzie', col_activity: 'czynność', col_uses: 'użycia', col_sessions: 'sesje',
     col_results: 'wyniki', col_tokens: 'tokeny wyn.', col_median: 'mediana', col_max: 'maks.',
-    col_cost: 'koszt wyn.', col_details: 'szczegóły', col_input: 'wejście',
+    col_cost: '≈ koszt wyn.', col_details: 'szczegóły', col_input: 'wejście',
     n_top: 'Największe pojedyncze wyniki', n_top_hint: 'Wyniki o największym koszcie. Duże pliki czytaj fragmentami (offset/limit), a wyniki poleceń ograniczaj.',
     hidden: 'ukryte (--private)',
     n_bash: 'Szum z poleceń Bash', n_bash_sum: '{r} wyników Bash · ~{t} tokenów w długich wynikach bez ograniczenia · {p} zużycia ({w}) po uwzględnieniu ponownych odczytów',
@@ -127,7 +127,7 @@
     col_topic: 'topic', col_maxctx: 'max ctx', col_long: 'long calls', col_long_w: 'weighted when long',
     col_compact: '/compact', compact_no: 'not compacted in this period', compact_yes: '{n}×',
     n_uses: 'Tool uses', n_uses_sub: '{n} {n|tool|tools}',
-    n_res: 'Result tokens', n_res_sub: '{n} results of known size',
+    n_res: 'Result tokens', n_res_sub: '{n} {n|result|results} of known size',
     n_cost: 'Result cost', n_cost_sub: 'estimate: {v} of usage writing and re-reading results',
     n_noise: 'Bash noise', n_noise_sub: 'of usage is long results with no limit',
     n_skills: 'Unused skills', n_skills_sub: 'of {n} listed (~{v} description tokens)',
@@ -138,7 +138,7 @@
     n_table: 'All tools', n_table_hint: 'Click a header to sort.',
     col_tool: 'tool', col_activity: 'activity', col_uses: 'uses', col_sessions: 'sessions',
     col_results: 'results', col_tokens: 'result tok.', col_median: 'median', col_max: 'max',
-    col_cost: 'result cost', col_details: 'details', col_input: 'input',
+    col_cost: '≈ result cost', col_details: 'details', col_input: 'input',
     n_top: 'Largest single results', n_top_hint: 'The results that cost the most. Read large files in parts (offset/limit) and cut command output.',
     hidden: 'hidden (--private)',
     n_bash: 'Bash noise', n_bash_sum: '{r} Bash results · ~{t} tokens in long unlimited results · {p} of usage ({w}) counting the re-reads',
@@ -237,11 +237,12 @@
     var axis = {
       labels: s.keys.map(function (k) { return fmt.date(k); }),
       title: function (i) { return s.kind === 'week' ? t('ot_week', { v: fmt.date(s.keys[i]) }) + partialNote(s, i) : s.labels[i]; },
-      range: rangeOpts(s.keys, s.kind)
+      range: Object.assign({ partial: s.kind === 'week' ? s.partial : null }, rangeOpts(s.keys, s.kind))
     };
     var boxes = charts.map(function (c) { return h('div.ot-chart', [h('h3', c.title), box()]); });
     p.appendChild(boxes.length > 1 ? h('div.grid2.gap', boxes) : boxes[0]);
     p.appendChild(h('p.note', t(s.kind === 'week' ? 'ot_by_week' : 'ot_by_day')));
+    if (s.kind === 'week' && s.partial && s.partial.some(Boolean)) p.appendChild(note(t('ot_partial_bars')));
     // drawn after the panel is in the page (the charts need its width): see drawOverTime()
     p._draw = function () { charts.forEach(function (c, i) { c.draw(boxes[i].lastChild, axis); }); };
     return p;
@@ -687,7 +688,7 @@
           { title: t('ot_by_project'), draw: otStacked(ms ? namedSeries(ms.projects) : []) }]),
         sect(t('m_models'), { help: 'models' }, [filterBar('model', r.model), split(mb, rankTable(o.models,
             { key: 'name', label: t('col_model'), cls: 'm' },
-            [{ key: 'weight', label: t('col_weight'), num: true, help: 'mweight', fmt: function (v, row) { var w = 'x' + String(+(+v).toPrecision(2)); return row && row.weight_long != null ? w + ' (x' + String(+(+row.weight_long).toPrecision(2)) + ' > ' + tok(row.long_from) + ')' : w; } }],
+            [{ key: 'weight', label: t('col_weight'), num: true, help: 'mweight', fmt: function (v, row) { var x = function (n) { return 'x' + String(+(+n).toPrecision(2)).replace('.', D.lang === 'en' ? '.' : ','); }; var w = x(v); return row && row.weight_long != null ? w + ' (' + x(row.weight_long) + ' > ' + tok(row.long_from) + ')' : w; } }],
             setModel))
           ].concat(modelNotes(o))),
         sect(t('m_projects'), { help: 'projects' }, [filterBar('project', r.project), split(pb, rankTable(o.projects,
@@ -1713,7 +1714,7 @@
     w_tokens: 'tokeny ważone', w_cost: 'Tokeny na {u} w czasie', w_cost_hint: 'Ile tokenów ważonych przypadło na jedną jednostkę pracy w danym dniu (tygodniu). Niżej = lepiej. Dni bez pracy nie mają punktu.',
     w_split: 'podział', w_cmp: 'Przed / po', w_cmp_hint: 'Porównanie dziennych średnich przed wybraną datą i od niej. Ustaw datę zmiany (np. optymalizacji CLAUDE.md, nowego nawyku) — zostanie zapamiętana w tej przeglądarce i użyta też w Trendzie. Data w adresie strony ma pierwszeństwo; zapamiętana data spoza wybranego okresu nie jest stosowana (porównanie połów okresu).', split_stored_out: 'Zapamiętana data {d} jest poza okresem — porównanie domyślne.',
     w_cmp_auto: 'Bez wybranej daty porównuję pierwszą i drugą połowę okresu.', w_date: 'Data zmiany', w_half: 'Połowa okresu',
-    w_before: 'Przed', w_after: 'Po', w_range: '{a} – {b} · {d} {d|dzień|dni|dni}', w_days_active: '{n} aktywnych',
+    w_before: 'Przed', w_after: 'Po', w_range: '{a} – {b} · {d} {d|dzień|dni|dni}', w_days_active: '{n} {n|aktywny|aktywne|aktywnych}',
     w_per_day: '{v} dziennie', w_tok_day: 'tokeny: {v} dziennie',
     w_line_better: 'Na jedną jednostkę pracy ({u}) zużywasz teraz o {v} mniej tokenów — dobra zmiana.',
     w_line_worse: 'Na jedną jednostkę pracy ({u}) zużywasz teraz o {v} więcej tokenów.',
@@ -1859,10 +1860,12 @@
       // over time
       var labels = s.keys.map(function (k) { return fmt.date(k); });
       var title = function (i) { return s.kind === 'week' ? t('ot_week', { v: fmt.date(s.keys[i]) }) + partialNote(s, i) : s.labels[i]; };
+      var wPartial = { partial: s.kind === 'week' ? s.partial : null };
       var mark = c && !c.outside ? { index: splitIndex(s.keys, s.kind, c.split), label: t('w_split') + ' ' + fmt.date(c.split) } : null;
       var timeBox = box(), costBox = box();
       stack.appendChild(sect(t('w_time'), { hint: t('w_time_hint', { name: me.name }) }, [timeBox,
-        note(t(s.kind === 'week' ? 'ot_by_week' : 'ot_by_day'))]));
+        note(t(s.kind === 'week' ? 'ot_by_week' : 'ot_by_day')),
+        wPartial.partial && wPartial.partial.some(Boolean) ? note(t('ot_partial_bars')) : null]));
       stack.appendChild(sect(t('w_cost', { u: unit }), { hint: t('w_cost_hint') }, [costBox]));
 
       // every measure with the same split
@@ -1887,10 +1890,10 @@
 
       Charts.stacked(timeBox, { labels: labels, series: [{ name: me.name, values: s.work[m], color: 'var(--s3)' }] },
         Object.assign({ height: 240, title: title, fmt: axisNum, totalLabel: false, marker: mark, aria: t('w_time'), empty: t('ot_empty'),
-          line: { name: t('w_tokens'), values: s.weighted, color: 'var(--s2)' } }, rangeOpts(s.keys, s.kind)));
+          line: { name: t('w_tokens'), values: s.weighted, color: 'var(--s2)' } }, wPartial, rangeOpts(s.keys, s.kind)));
       Charts.line(costBox, { labels: labels, series: [{ name: t('w_per', { u: unit }), values: s.per_unit[m], color: 'var(--s1)' }] },
         Object.assign({ height: 200, title: title, marker: mark, aria: t('w_cost', { u: unit }), empty: t('ot_empty') },
-          rangeOpts(s.keys, s.kind)));
+          wPartial, rangeOpts(s.keys, s.kind)));
     }
   });
 

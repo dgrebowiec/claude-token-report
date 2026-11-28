@@ -543,14 +543,16 @@ class _McpServerCase(_ServerCase):
         cls.thread.start()
 
     def bodies(self):
-        return (self.request("/api/tools")[1], self.request("/api/session/" + MCP_SESSION)[1])
+        return (self.request("/api/tools")[1], self.request("/api/session/" + MCP_SESSION)[1],
+                self.request("/api/overview")[1], self.request("/api/habits")[1])
 
 
 class McpNamesTest(_McpServerCase):
     def test_server_name_visible(self):
-        tools, session = self.bodies()
+        tools, session, overview, _ = self.bodies()
         self.assertIn("secret-server", tools)
         self.assertIn("secret-server", session)
+        self.assertIn("mcp:secret-server", overview)  # the overview's activities
 
 
 class PrivateMcpNamesTest(_McpServerCase):
@@ -562,6 +564,9 @@ class PrivateMcpNamesTest(_McpServerCase):
         row = next(t for t in self.get_json("/api/tools")["tools"] if t["server"])
         self.assertEqual((row["name"], row["key"], row["server"]),
                          ("MCP mcp-1: do", "mcp__mcp-1__do", "mcp-1"))
+        # the overview's activities name the same anonymous server as the Tools rows
+        keys = [a["key"] for a in self.get_json("/api/overview")["activities"]]
+        self.assertIn("mcp:mcp-1", keys)
 
 
 COMPACT_SESSION = "33333333-aaaa-bbbb-cccc-000000000000"

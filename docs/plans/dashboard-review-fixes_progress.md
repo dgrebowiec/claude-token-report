@@ -174,3 +174,35 @@ Plan: [dashboard-review-fixes.md](dashboard-review-fixes.md)
 ## 2026-11-28 — krok 27 DONE
 - C12b: `find_session` (api.py i transcripts.py) — tylko pełne id albo prefiks >= 6 znaków; bez podciągu w środku; `latest`/`last` bez zmian. Testy: `/api/session/ab` 404, prefiks 8 znaków działa, `transcripts.find_session`; w istniejących testach prefiksy 4-znakowe zamieniono na 8-znakowe.
 - Weryfikacja: `tests.test_dashboard_api tests.test_end_to_end tests.test_options tests.test_dashboard_server` 147 OK.
+
+## 2026-11-28 — krok 28 DONE (weryfikacja końcowa)
+- Testy: `python3 -m unittest discover -s tests` — 334 OK na starcie, 337 OK po poprawkach (z `test_dashboard_js`, `node` jest).
+- Przeglądarka (`agent-browser`, serwery na portach 8791 pl / 8792 en / 8793 en `--private`): wszystkie widoki pl i en,
+  okres 30 dni i „all” (oś tygodniowa), filtr modelu, jeden dzień w Nawykach, wycinek sesji (`z=a-b`), pager przy
+  `o=99999` („Strona poza zakresem listy.” + „Ostatnia strona”), szerokość 360 px (scrollWidth 345, nic nie wystaje).
+  Zrzuty poza repo: `/tmp/claude-1000/-home-darek-projects-claude-token-report/d3d0d959-e5e7-4130-9799-bbc92fd6d2af/scratchpad/shots/`
+  (`pl_*`, `en_*`, `m360_*`, `priv_*`, `re_*` — 28 plików).
+- `--private` (JSON-y overview, cache, context, tools, habits, sessions, trends, work, 5 sesji): brak nazw serwerów MCP,
+  ścieżek `/home/`, nazw projektów i tematów próśb — po poprawce niżej.
+- Naprawione w tym kroku:
+  - wyciek: aktywności Przeglądu i raportu terminalowego (także `--daily`) pokazywały nazwę serwera MCP przy
+    `--private` — nowe `Namer.activity()` (`stats._add_call`, `daily.daily_series`); test w `PrivateMcpNamesTest`, `NamerTest`;
+  - krok 24: `Axis` wszystkich widoków (Cache, Kontekst, Narzędzia, Modele, Sesje, Praca) dostaje `DataStore.period_span(f)`
+    (`DataStore.series` podaje span budowniczym); `week_coverage` nie oznacza `partial` tygodni w całości poza zakresem;
+    wykresy „w czasie” tych widoków rysują niepełne tygodnie i mają notkę `ot_partial_bars`; test
+    `test_view_series_weeks_follow_the_period_range`;
+  - krok 17: sekcja „WYGASŁY CACHE” w CLI podaje też liczbę i koszt odbudów do uniknięcia (jak karta); dashboard
+    („Przebudowy cache”) liczy wszystkie odbudowy i tak je nazywa — bez zmian;
+  - odmiana/przecinek: `n_res_sub`, `w_days_active` z formami; werdykty nawyków („Cache wygasł 1×”, „w 1 rozmowie”,
+    „Wyniki narzędzi … ponad 5k tokenów: N”, szczegół karty) przez nowe `i18n.plural`; legendy donutów/słupków
+    (`charts.js` `pctText`) i waga modelu („x0,8”) z przecinkiem; „(N wywołań)” zaznaczenia z odmianą;
+    nagłówek kolumny „≈ koszt wyn.” / „≈ result cost”;
+  - krok 27: README (przykład `--session 1a2b3c`, opis min. 6 znaków), pomoc `--session` w CLI i dashboardzie.
+- Zostało (drobne, bez poprawki): tokeny w werdyktach nawyków z kropką („1.4M z 1.8M” — decyzja kroku 8, opisana
+  w dashboard.md); w Pracy data podziału po końcu zakresu daje „29 lis – 27 lis · 0 dni”; Nawyki dla jednego dnia
+  z 390 wywołaniami nie są „małą próbką” (próg `FEW_CALLS` = 30 wywołań — zgodnie z krokiem 20); modeli wycenianych
+  tylko po rodzinie w danych nie było (ostrzeżenie sprawdzone tylko testami kroku 26).
+- Mapa „prośba → krok” — wszystkie pozycje: B1–B16 ✓, S1–S7 ✓, H1–H11 ✓ (H10(3) poza zakresem), E1–E5 ✓,
+  C1–C14 ✓ (C3 wersja audytu, C10b, C12c, C14 poza zakresem; C13 poprawność cen → „Otwarte pytania” 2),
+  weryfikacje dopisane (Narzędzia `later`, `result_weight`) ✓, weryfikacja końcowa ✓. Każda pozycja ma krok DONE
+  albo powód w „Poza zakresem” / „Otwarte pytania”.

@@ -26,6 +26,16 @@ def L(pl: str, en: str) -> str:  # noqa: N802 — short on purpose, it wraps eve
     return pl if _lang == "pl" else en
 
 
+def plural(n: float, pl: Sequence[str], en: Sequence[str]) -> str:
+    """the word form for a count: pl (1 / 2-4 except 12-14 / the rest), en (1 / the rest)"""
+    if _lang != "pl":
+        return en[0] if n == 1 else en[-1]
+    if n == 1:
+        return pl[0]
+    i, j = int(n) % 10, int(n) % 100
+    return pl[1] if n == int(n) and 2 <= i <= 4 and not 12 <= j <= 14 else pl[-1]
+
+
 def detect_lang(argv: Sequence[str]) -> str:
     """Finds -l/--lang before argparse runs, because the --help texts are already translated."""
     for i, arg in enumerate(argv):

@@ -73,6 +73,10 @@ class Namer:
             return server
         return self._mcp.setdefault(server, f"mcp-{len(self._mcp) + 1}")
 
+    def activity(self, key: str) -> str:
+        """an activity key (classify) with the MCP server anonymised (`mcp:mcp-N`) when private"""
+        return "mcp:" + self.mcp(key[4:]) if key.startswith("mcp:") else key
+
     def skill(self, name: str) -> str:
         if not self.private:
             return name

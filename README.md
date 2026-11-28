@@ -322,8 +322,8 @@ python3 claude_token_report.py --short          # main numbers, activities, mode
 python3 claude_token_report.py --bash --long    # the default report + Bash noise, longer tables
 python3 claude_token_report.py --only models,cache      # only these elements (and the summary)
 python3 claude_token_report.py --list           # recent sessions
-python3 claude_token_report.py --session 1a2b   # one session in detail (no value = the latest)
-python3 claude_token_report.py --session 1a2b --short    # the session details, activities and phases
+python3 claude_token_report.py --session 1a2b3c   # one session in detail (no value = the latest)
+python3 claude_token_report.py --session 1a2b3c --short  # the session details, activities and phases
 python3 claude_token_report.py --html report.html --private   # shareable HTML, no names or prompts
 python3 claude_token_report.py --md report.md --daily            # Markdown for Claude to analyze (every section by default, with task and glossary)
 python3 claude_token_report.py --short --diff --dry-run          # what the report would contain, nothing read
@@ -338,7 +338,7 @@ In the HTML report every metric has a `?` you can hover over or tap for an expla
 
 ## One session in detail
 
-`--session <id>` (an id or its prefix from `--list`) adds **SESSION DETAILS** to the report:
+`--session <id>` (the full id from `--list`, or a prefix of at least 6 characters; a piece from the middle of an id does not match) adds **SESSION DETAILS** to the report:
 
 - project, git branch, Claude Code version, start, end and duration, requests and compactions
 - cache rewrites (how many times the conversation was written again, the extra usage and the

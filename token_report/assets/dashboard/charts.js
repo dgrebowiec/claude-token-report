@@ -222,6 +222,12 @@
   // ------------------------------------------------------------------ zoom by dragging
 
   function pl() { return document.documentElement.lang === 'pl'; }
+  function pctText(v) { var s = v.toFixed(1); return (pl() ? s.replace('.', ',') : s) + '%'; }
+  function callsWord(n) { // 1 wywołanie, 2–4 wywołania (bez 12–14), 5 wywołań
+    if (!pl()) return n === 1 ? 'call' : 'calls';
+    var i = n % 10, j = n % 100;
+    return n === 1 ? 'wywołanie' : i >= 2 && i <= 4 && !(j >= 12 && j <= 14) ? 'wywołania' : 'wywołań';
+  }
 
   /* el._zoom = [from, to) column range shown, null = everything. A new chart call starts unzoomed,
      so a change of the filters (date range) always shows the whole range again */
@@ -643,7 +649,7 @@
       p.addEventListener('pointermove', function (ev) {
         arcs.forEach(function (x) { x.classList.remove('hot'); }); p.classList.add('hot'); box.classList.add('hovering');
         tip.show(ev.clientX, ev.clientY - 6, { rows: [{ color: c, label: it.label,
-          value: fmt(it.value) + ' · ' + (100 * frac).toFixed(1) + '%' }] });
+          value: fmt(it.value) + ' · ' + pctText(100 * frac) }] });
       });
       p.addEventListener('pointerleave', function () { p.classList.remove('hot'); box.classList.remove('hovering'); tip.hide(); });
       if (opts.onClick) p.addEventListener('click', function () { opts.onClick(it, i); });
@@ -663,7 +669,7 @@
     if (opts.legend !== false && items.length) {
       legend(el, items.map(function (it, i) {
         return { label: it.label, color: it.color || color(i),
-          value: (opts.legendValue || function (x) { return (100 * x.value / total).toFixed(1) + '%'; })(it) };
+          value: (opts.legendValue || function (x) { return pctText(100 * x.value / total); })(it) };
       }), null, null);
     }
   }
@@ -879,7 +885,7 @@
       opts.onClick ? function (i) { opts.onClick(i + off); } : null);
       brush(el, root, hit, N, off, n, x0, x1, top1, b2, function (a, b) {
         var la = opts.label ? opts.label(a) : String(a + 1), lb = opts.label ? opts.label(b) : String(b + 1);
-        return la + ' – ' + lb + ' (' + n + (pl() ? ' wywołań' : ' calls') + ')';
+        return la + ' – ' + lb + ' (' + n + ' ' + callsWord(n) + ')';
       }, opts);
       if (opts.legend) legend(el, typeof opts.legend === 'function' ? opts.legend(n) : opts.legend, null, null);
     }

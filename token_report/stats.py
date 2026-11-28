@@ -345,6 +345,7 @@ def _add_call(stats: Stats, call: Call, sessions: Mapping[SessionKey, SessionMet
 
     activities = call_activities(call)
     for key, share in activities:
+        key = namer.activity(key)  # --private: an anonymous MCP server (mcp-N), as in Tools
         stats.by_activity[key].add(w * share, raw * share)
         if call.is_subagent:
             stats.by_activity_sub[key].add(w * share, raw * share)

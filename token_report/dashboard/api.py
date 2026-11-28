@@ -228,18 +228,21 @@ class DataStore:
             return out
 
     def series(self, name: str, f: Filters,
-               build: Callable[[Stats, List[Call]], Dict[str, Any]]) -> Dict[str, Any]:
-        """the time series `name` of a view, build(stats, calls) computed once per filter set"""
+               build: Callable[[Stats, List[Call], Optional[Tuple[datetime.date, datetime.date]]],
+                               Dict[str, Any]]) -> Dict[str, Any]:
+        """the time series `name` of a view, build(stats, calls, period span) computed once per
+        filter set (the span marks the partial weeks, as on the overview timeline)"""
         stats = self.stats(f)
         with self._lock:
             cached = self._series.get((name, f))
             if cached is not None:
                 return cached
         calls = self.select(f)
+        span = self.period_span(f)
         with self._lock:
             out = self._series.get((name, f))
             if out is None:
-                out = self._series[(name, f)] = build(stats, calls)
+                out = self._series[(name, f)] = build(stats, calls, span)
             return out
 
     # ------------------------------------------------------------------ sessions
@@ -311,7 +314,7 @@ class DataStore:
         rows.sort(key=key, reverse=direction == "desc")
         stats = self.stats(f)
         all_rows = self.session_rows(f)  # the series ignores the search: it shows the period
-        series = self.series("sessions", f, lambda st, _: sessions_series(st, all_rows))
+        series = self.series("sessions", f, lambda st, _, span: sessions_series(st, all_rows, span))
         return {"total": len(rows), "offset": offset, "limit": limit, "sort": sort, "dir": direction,
                 "q": search, "searchable": not self.private, "total_weighted": _r(stats.weighted),
                 "rows": rows[offset:offset + limit], "series": series,
@@ -456,7 +459,7 @@ class DataStore:
                 return cached
             sessions, first = self.sessions, local_day(self.calls[0].time) if self.calls else None
         calls = self.select(f)
-        out = work_json(stats, calls, sessions, f, split, first)
+        out = work_json(stats, calls, sessions, f, split, first, self.period_span(f))
         out["filters"] = _filters_json(f)
         out["empty"] = stats.n_calls == 0
         with self._lock:
@@ -583,14 +586,16 @@ def week_coverage(stats: Stats, periods: Sequence[Period],
                   span: Optional[Tuple[datetime.date, datetime.date]] = None) -> List[Dict[str, Any]]:
     """for each week of the timeline: the days with data in it and whether it is partial (the
     period `span` starts or ends inside it; without a span, the data does), so a short week is
-    not read as a drop"""
+    not read as a drop; a week wholly outside the span (empty, before the data begins) is not"""
     days = [p.date for _, p in stats.periods("day") if p.date]
     if not days:
         return [{"days": 0, "partial": False} for _ in periods]
     first, last = span or (min(days), max(days))
     active: Dict[datetime.date, int] = collections.Counter(d - datetime.timedelta(days=d.weekday()) for d in days)
     week = datetime.timedelta(days=6)
-    return [{"days": active[p.date], "partial": bool(p.date and (p.date < first or p.date + week > last))}
+    return [{"days": active[p.date],
+             "partial": bool(p.date and p.date <= last and p.date + week >= first
+                             and (p.date < first or p.date + week > last))}
             for p in periods]
 
 
@@ -622,15 +627,16 @@ TOP_SERIES = 5  # tools / models / projects drawn one by one in a series, the re
 class Axis:
     """the days or weeks of the overview timeline (dashboard_kind), shared by every view's series"""
 
-    def __init__(self, stats: Stats) -> None:
+    def __init__(self, stats: Stats, span: Optional[Tuple[datetime.date, datetime.date]] = None) -> None:
         self.kind = dashboard_kind(stats)
         periods = filled_periods(stats, self.kind)
         self.labels = [label for label, _ in periods]
         self.periods = [p for _, p in periods]
         self.dates = [p.date for p in self.periods]
         self._index = {d: i for i, d in enumerate(self.dates)}
-        # weeks: how many days have data and which weeks are partial (empty lists by day)
-        cover = week_coverage(stats, self.periods) if self.kind == "week" else []
+        # weeks: how many days have data and which weeks are partial (empty lists by day); the
+        # period span (DataStore.period_span) decides, as on the overview timeline
+        cover = week_coverage(stats, self.periods, span) if self.kind == "week" else []
         self.days = [c["days"] for c in cover]
         self.partial = [c["partial"] for c in cover]
 
@@ -675,9 +681,9 @@ def _top_series(axis: Axis, sums: Mapping[str, List[float]], order: Sequence[str
     return out
 
 
-def cache_series(stats: Stats, calls: List[Call]) -> Dict[str, Any]:
+def cache_series(stats: Stats, calls: List[Call], span: Optional[Tuple[datetime.date, datetime.date]] = None) -> Dict[str, Any]:
     """cache hit (% of the context) and the extra of cache rewrites per day / week"""
-    axis = Axis(stats)
+    axis = Axis(stats, span)
     waste, count = axis.zeros(), [0] * len(axis)
     for call, _, _, extra, _ in iter_rebuilds(calls):
         i = axis.index(call.time)
@@ -688,9 +694,9 @@ def cache_series(stats: Stats, calls: List[Call]) -> Dict[str, Any]:
                      waste_pct=_rounded([pct(w, p.weighted) for w, p in zip(waste, axis.periods)], 2))
 
 
-def context_series(stats: Stats, calls: List[Call]) -> Dict[str, Any]:
+def context_series(stats: Stats, calls: List[Call], span: Optional[Tuple[datetime.date, datetime.date]] = None) -> Dict[str, Any]:
     """average and largest context and the average cost of a call, all of the main conversation"""
-    axis = Axis(stats)
+    axis = Axis(stats, span)
     ctx_sum, ctx_n, ctx_max = axis.zeros(), [0] * len(axis), [0] * len(axis)
     w_sum = axis.zeros()
     for c in calls:
@@ -708,9 +714,9 @@ def context_series(stats: Stats, calls: List[Call]) -> Dict[str, Any]:
 
 
 def tools_series(stats: Stats, calls: List[Call], rows: Sequence[ToolRow],
-                 namer: Optional[Namer] = None) -> Dict[str, Any]:
+                 namer: Optional[Namer] = None, span: Optional[Tuple[datetime.date, datetime.date]] = None) -> Dict[str, Any]:
     """weighted tokens of the largest tools (by weighted tokens) and the result tokens"""
-    axis = Axis(stats)
+    axis = Axis(stats, span)
     sums: Dict[str, List[float]] = {}
     names = {r.key: r.name for r in rows}
     results = [0] * len(axis)
@@ -725,10 +731,10 @@ def tools_series(stats: Stats, calls: List[Call], rows: Sequence[ToolRow],
                      result_tokens=results)
 
 
-def models_series(stats: Stats, calls: List[Call], project_of: Mapping[SessionKey, str]
-                  ) -> Dict[str, Any]:
+def models_series(stats: Stats, calls: List[Call], project_of: Mapping[SessionKey, str],
+                  span: Optional[Tuple[datetime.date, datetime.date]] = None) -> Dict[str, Any]:
     """weighted tokens by model and by project (the largest ones, the rest as "other")"""
-    axis = Axis(stats)
+    axis = Axis(stats, span)
     models: Dict[str, List[float]] = {}
     projects: Dict[str, List[float]] = {}
     for c in calls:
@@ -740,11 +746,12 @@ def models_series(stats: Stats, calls: List[Call], project_of: Mapping[SessionKe
                      projects=_top_series(axis, projects, rank(stats.by_project)))
 
 
-def sessions_series(stats: Stats, rows: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
+def sessions_series(stats: Stats, rows: Sequence[Mapping[str, Any]],
+                    span: Optional[Tuple[datetime.date, datetime.date]] = None) -> Dict[str, Any]:
     """sessions started in each day / week (sessions begun before the period are left out)
     and the median weighted tokens, raw tokens and
     weighted/raw ratio of those sessions (sessions without raw tokens have no ratio)"""
-    axis = Axis(stats)
+    axis = Axis(stats, span)
     n = len(axis)
     weighted: List[List[float]] = [[] for _ in range(n)]
     raw: List[List[float]] = [[] for _ in range(n)]
@@ -794,12 +801,12 @@ def _part_json(first: datetime.date, last: datetime.date, units: Sequence[_work.
 
 def work_json(stats: Stats, calls: List[Call], sessions: Mapping[SessionKey, SessionMeta],
               f: Filters, split: Optional[datetime.date],
-              data_start: Optional[datetime.date]) -> Dict[str, Any]:
+              data_start: Optional[datetime.date], span: Optional[Tuple[datetime.date, datetime.date]] = None) -> Dict[str, Any]:
     """totals, series (the overview axis) and the before / after comparison of the work"""
     units = _work.work_units(calls, sessions)
     work = _work.totals(units)
     weighted = stats.weighted
-    axis = Axis(stats)
+    axis = Axis(stats, span)
     per_bucket = {m: [0] * len(axis) for m in _work.MEASURES}
     for u in units:
         per_bucket[u.measure][axis.index(u.time)] += u.amount
@@ -875,7 +882,7 @@ def overview_json(stats: Stats, store: Optional[DataStore] = None,
     series = None
     if store is not None:
         series = store.series("models", f or Filters(),
-                              lambda st, calls: models_series(st, calls, store.project_of))
+                              lambda st, calls, span: models_series(st, calls, store.project_of, span))
     work = None
     if store is not None:
         w = store.work_of(f or Filters())
@@ -1015,7 +1022,7 @@ def tools_json(stats: Stats, store: DataStore, f: Optional[Filters] = None) -> D
     totals = tool_totals(rows)
     return {
         "series": store.series("tools", f or Filters(),
-                               lambda st, calls: tools_series(st, calls, rows, store.namer)),
+                               lambda st, calls, span: tools_series(st, calls, rows, store.namer, span)),
         "total_weighted": _r(total),
         "sub_share": _r(pct(stats.by_side["sub"].weighted if "sub" in stats.by_side else 0, total), 2),
         "tools": [_tool_row_json(r, total) for r in rows],

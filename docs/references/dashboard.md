@@ -43,8 +43,11 @@ zakresu (> 31 dni → tygodnie, od poniedziałku). Raporty tekstowe i HTML nadal
 Tydzień osi jest **niepełny** (`partial`), gdy zakres okresu zaczyna się albo kończy w jego środku: początek =
 `max(from, początek danych magazynu)` (`DataStore.period_span()`; początek danych = `load_start` albo dzień
 pierwszego wywołania magazynu), koniec = `min(to albo dziś, dziś)`. Projekt użyty pierwszy raz w piątek, przy okresie
-od poniedziałku, nie daje więc tygodnia niepełnego. `timeline_json` / `week_coverage` dostają ten zakres z
-`overview_json`; bez zakresu (inne widoki osi) liczy się od pierwszego i ostatniego dnia z danymi.
+od poniedziałku, nie daje więc tygodnia niepełnego. Tydzień w całości poza zakresem (pusty, sprzed początku danych
+przy `from` wcześniejszym niż dane) nie jest niepełny. Ten sam zakres dostają `timeline_json` (z `overview_json`)
+i `Axis` każdego widoku (`DataStore.series()` podaje go budowniczym serii — Cache, Kontekst, Narzędzia, Modele,
+Sesje — a `work_of` serii Pracy); bez zakresu (`week_coverage` / `Axis` wywołane wprost) liczy się od pierwszego
+i ostatniego dnia z danymi.
 
 Rysowanie: `Charts.stacked`, `Charts.line` i `Charts.spark` przyjmują `opts.partial` (tablica bool na całą oś,
 przed powiększeniem) — słupki niepełnych tygodni są jaśniejsze (`.col.partial`, `fill-opacity`), odcinki linii
@@ -76,8 +79,9 @@ Pliki strony są serwowane tylko z białej listy nazw (`ASSET_TYPES` w `server.p
 nie wysyła i nie zużywa tokenów; strona nie ładuje nic z zewnętrznych domen.
 
 Tryb `--private` ukrywa nazwy projektów, plików, skilli i agentów, treść próśb oraz nazwy serwerów MCP
-(`/api/tools` i oś czasu sesji pokazują `MCP mcp-1: <narzędzie>`, klucz `mcp__mcp-1__<narzędzie>`; numeracja
-w kolejności pojawiania się). Typy wbudowanych subagentów zostają jawne.
+(`/api/tools` i oś czasu sesji pokazują `MCP mcp-1: <narzędzie>`, klucz `mcp__mcp-1__<narzędzie>`; aktywności
+w Przeglądzie i w raporcie terminalowym, także `--daily` — `mcp:mcp-1`, przez `Namer.activity()`; numeracja
+w kolejności pojawiania się, wspólna dla wszystkich miejsc). Typy wbudowanych subagentów zostają jawne.
 
 Serwer odpowiada tylko na żądania z nagłówkiem `Host` równym `127.0.0.1:<port>` albo `localhost:<port>`;
 inny `Host` dostaje 403. Chroni to przed DNS rebinding (obca strona, której domena wskazuje na 127.0.0.1,
@@ -534,7 +538,7 @@ czy po prostu mniej pracy.
 
 Gdy prośba zlecona jest subagentom (koordynator z wykonawcami), zadaniem jest każdy przebieg subagenta z edycją, nie cała prośba. `commit_warning` w `/api/work` (i w częściach porównania) ostrzega, gdy commitów jest mniej niż 1/4 liczby sesji z edycjami (`COMMIT_RATIO_WARN`); druga połowa porównania kończy się na ostatnim dniu z danymi (bez dzisiejszego niepełnego dnia).
 
-Tygodnie na osi (`Axis`, `timeline`) mają `days` (dni z danymi) i `partial` (dane zaczynają się albo kończą w środku tygodnia: pierwszy i bieżący); wykres opisuje je „tydzień niepełny”, a `/api/trends` pomija je w oknach porównania (`partial_weeks()`); definicja tygodnia niepełnego — w „Oś czasu (przegląd)”.
+Tygodnie na osi (`Axis`, `timeline`) mają `days` (dni z danymi) i `partial` (zakres okresu zaczyna się albo kończy w środku tygodnia); wykres opisuje je „tydzień niepełny”, a `/api/trends` pomija je w oknach porównania (`partial_weeks()`); definicja tygodnia niepełnego — w „Oś czasu (przegląd)”.
 
 **Ograniczenia** (`work.limits()`, pokazywane na stronie): liczy się tylko praca widoczna w transkryptach Claude
 Code (praca ręczna i poza Claude nie wchodzi); duże i małe zadanie liczą się tak samo; linie to zapisany tekst,
@@ -588,6 +592,10 @@ historii ~1,5 s ponad gotowe `aggregate()` filtra.
 zaokrąglana do dokładności jednostki, dopiero potem wybierana jednostka (999 600 → „1.0M”, 999 960 000 → „1.00B”,
 nigdy „1000k”). W interfejsie po polsku `fmtTok`, `fmt.num` i `fmt.pct` dają przecinek dziesiętny („1,0M”, „12,5%”);
 CLI zostaje z kropką. Wyniki `fmt.num`/`fmt.pct` są tylko tekstem do wyświetlenia — nie wracają do obliczeń.
+Procenty legend donutów i słupków (`charts.js`, `pctText`) i waga modelu („x0,8”) też mają przecinek. Wyjątek:
+tokeny wstawiane w werdykty nawyków po stronie serwera (`fmt_tok`, np. „1.4M z 1.8M”) zostają z kropką.
+Odmiana: na stronie `{n|jeden|kilka|wiele}` w tekstach `t()`, w Pythonie `i18n.plural(n, pl_formy, en_formy)`
+(werdykty nawyków; liczba przy „×” nie wymaga odmiany).
 Test: `tests/test_dashboard_js.py` (wymaga `node`, bez niego jest pomijany).
 
 Pliki w `token_report/assets/dashboard/` (wszystkie na białej liście `ASSET_TYPES`, bez CDN i bibliotek):

@@ -19,7 +19,7 @@ from .session_detail import SessionDetail, effort_name, fmt_duration, ultracode_
 from .stats import (CAUSE_COMPACT, CAUSE_EXPIRED, CAUSE_MODEL, CAUSE_OTHER, CAUSE_SUB_EXPIRED,
                     CAUSES, CTX_BUCKETS, FEW_CALLS, GAP_BUCKETS, LONG_CONTEXT, TOP_REBUILDS, Bucket, Stats,
                     cache_hit, cache_write_share, ctx_growth, timeline_kind)
-from .tips import tips
+from .tips import avoidable_count, avoidable_waste, tips
 from .transcripts import TranscriptFile, load
 from .waste import advice, bash_note, skills_note
 
@@ -547,10 +547,14 @@ def _expired_cache(out: _Lines, stats: Stats) -> None:
     rb = stats.rebuilds
     out.header(L("WYGASŁY CACHE — rozmowa zapisana od nowa",
                  "EXPIRED CACHE — conversation written again"))
-    out.add(" " + s.bold(L(f"takich wywołań: {rb.count}   nadmiarowe zużycie: {fmt_tok(rb.waste)} "
-                           f"({pct(rb.waste, total):.1f}% całości)",
-                           f"such calls: {rb.count}   extra usage: {fmt_tok(rb.waste)} "
-                           f"({pct(rb.waste, total):.1f}% of the total)")), kind="text")
+    # the habit card and the tip count only what could have been avoided (tips.avoidable_*)
+    n_avoid, avoid = avoidable_count(rb), avoidable_waste(rb)
+    out.add(" " + s.bold(L(f"takich wywołań: {rb.count} (do uniknięcia: {n_avoid})   nadmiarowe "
+                           f"zużycie: {fmt_tok(rb.waste)} ({pct(rb.waste, total):.1f}% całości), "
+                           f"do uniknięcia: {fmt_tok(avoid)} ({pct(avoid, total):.1f}%)",
+                           f"such calls: {rb.count} (avoidable: {n_avoid})   extra usage: "
+                           f"{fmt_tok(rb.waste)} ({pct(rb.waste, total):.1f}% of the total), "
+                           f"avoidable: {fmt_tok(avoid)} ({pct(avoid, total):.1f}%)")), kind="text")
     out.add()
     out.note(L(
         "Cache trzyma rozmowę 5 minut albo 1 godzinę od ostatniego użycia (transkrypt "

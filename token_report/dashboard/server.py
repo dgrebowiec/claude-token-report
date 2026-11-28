@@ -127,9 +127,9 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--private", action="store_true",
                     help=L("ukryj nazwy projektów i treść próśb", "hide project names and prompt text"))
     ap.add_argument("--session", metavar="ID|current",
-                    help=L("otwórz od razu tę sesję: id (albo jego początek) albo „current” — najnowsza "
+                    help=L("otwórz od razu tę sesję: id (albo jego początek, min. 6 znaków) albo „current” — najnowsza "
                            "sesja projektu bieżącego katalogu",
-                           "open this session right away: an id (or its start) or \"current\", the "
+                           "open this session right away: an id (or its first 6+ characters) or \"current\", the "
                            "newest session of the current directory's project"))
     ap.add_argument("-l", "--lang", choices=i18n.SUPPORTED, default="en",
                     help=L("język: en (domyślnie) albo pl", "language: en (default) or pl"))

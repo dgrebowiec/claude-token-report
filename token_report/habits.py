@@ -26,7 +26,7 @@ from typing import (TYPE_CHECKING, Any, Collection, Counter, DefaultDict, Dict, 
 from .classify import EXPLORE_KEYS, activity_name, call_activities
 from .formatting import fmt_num, fmt_tok, home_relative, pct
 from .hotspots import LARGE_FILE, LONG_INSTRUCTIONS
-from .i18n import L
+from .i18n import L, plural
 from .pricing import model_weight, weighted_by_type
 from .report_text import cause_name
 from .stats import CAUSE_COMPACT, CAUSE_EXPIRED, CAUSE_MODEL, FEW_CALLS, LONG_CONTEXT, Stats
@@ -385,11 +385,11 @@ def _cache(c: _Ctx) -> Habit:
                      f"counted separately, at no cost.")
         if n_avoid:
             cause = max((CAUSE_EXPIRED, CAUSE_MODEL), key=lambda k: rb.waste_by_cause[k])
-            verdict = L(f"{n_exp} razy cache wygasł po przerwie w głównej rozmowie, a {n_model}× zmieniono "
-                        f"model: to {fmt_num(value, digits=1)}% zużycia ({fmt_tok(waste)} tokenów ważonych), "
+            verdict = L(f"Cache wygasł {n_exp}× po przerwie w głównej rozmowie, a model zmieniono "
+                        f"{n_model}×: to {fmt_num(value, digits=1)}% zużycia ({fmt_tok(waste)} tokenów ważonych), "
                         f"którego dało się uniknąć. Najwięcej kosztowała przyczyna „{cause_name(cause)}”."
                         f"{rest}",
-                        f"{n_exp} times the cache expired after a pause in the main conversation and the "
+                        f"The cache expired {n_exp}× after a pause in the main conversation and the "
                         f"model was switched {n_model}×: {fmt_num(value, digits=1)}% of usage "
                         f"({fmt_tok(waste)} weighted tokens) that could have been avoided. The costliest "
                         f"cause: '{cause_name(cause)}'.{rest}")
@@ -405,10 +405,10 @@ def _cache(c: _Ctx) -> Habit:
                                  "Most conversations write the cache for 5 minutes: when you work with "
                                  "breaks, return within 5 minutes or start a new one with /clear."))
         else:
-            verdict = L(f"{rb.count} razy rozmowa była zapisana od nowa, ale żadnej z tych odbudów nie "
+            verdict = L(f"Rozmowa była zapisana od nowa {rb.count}×, ale żadnej z tych odbudów nie "
                         f"dało się uniknąć (po /compact, w subagentach, z nieznanej przyczyny): "
                         f"bez kosztu.",
-                        f"{rb.count} times the conversation was written again, but none of these could "
+                        f"The conversation was written again {rb.count}×, but none of these could "
                         f"have been avoided (after /compact, in subagents, unknown cause): no cost.")
             if rb.by_cause[CAUSE_COMPACT]:
                 actions.append(L("Po /compact pierwszy zapis cache jest nieunikniony: kompaktuj na "
@@ -420,8 +420,9 @@ def _cache(c: _Ctx) -> Habit:
                     "The cache never expired in the middle of a conversation.")
     evidence = [{"view": "cache"}] + _session_links(e.file_key[:2] for e in rb.top)
     return _rated(c, key, title, status, waste,
-                  _detail(n_avoid, "count", L("razy cache wygasł w głównej rozmowie lub zmieniono model",
-                                              "times the cache expired in the main conversation or the model changed")),
+                  _detail(n_avoid, "count", plural(n_avoid, ("raz", "razy", "razy"), ("time", "times")) + L(
+                      " cache wygasł w głównej rozmowie lub zmieniono model",
+                      " the cache expired in the main conversation or the model changed")),
                   why, verdict, actions, evidence, limits)
 
 
@@ -595,9 +596,11 @@ def _skills(c: _Ctx) -> Habit:
     if named:
         top = max(named, key=lambda r: r.named_in)
         name = c.namer.skill(top.name) if c.namer else top.name
-        verdict += L(f" Skill „{name}” był wspomniany w {top.named_in} rozmowach, a nie został "
+        where = plural(top.named_in, ("rozmowie", "rozmowach", "rozmowach"),
+                       ("conversation", "conversations"))
+        verdict += L(f" Skill „{name}” był wspomniany w {top.named_in} {where}, a nie został "
                      f"wywołany.",
-                     f" The skill '{name}' was named in {top.named_in} conversations and was not "
+                     f" The skill '{name}' was named in {top.named_in} {where} and was not "
                      f"invoked.")
         actions.append(action_named_skill(name))
     if not actions:
@@ -654,9 +657,9 @@ def _project_map(c: _Ctx) -> Habit:
     if large:
         item, p = max(large, key=lambda ip: ip[0].uses)
         parts.append(L(f"{os.path.basename(item.name)} ({os.path.basename(p.root)}) ma {item.lines} "
-                       f"linii i był czytany {item.uses} razy.",
+                       f"linii i był czytany {item.uses}×.",
                        f"{os.path.basename(item.name)} ({os.path.basename(p.root)}) has "
-                       f"{item.lines} lines and was read {item.uses} times."))
+                       f"{item.lines} lines and was read {item.uses}×."))
         actions.append(action_large_file())
     # its cost cannot be counted, so it is never rated above "minor"
     status = MINOR if long_files or missing or large else GOOD
@@ -910,12 +913,12 @@ def _big_results(c: _Ctx) -> Habit:
     actions = []
     if f.big_count:
         tool, n = f.big_tools.most_common(1)[0]
-        verdict = L(f"{f.big_count} wyników narzędzi (poza Bash) miało ponad "
-                    f"{BIG_RESULT_TOKENS // 1000}k tokenów; z ponownym czytaniem do /compact "
+        verdict = L(f"Wyniki narzędzi (poza Bash) ponad {BIG_RESULT_TOKENS // 1000}k tokenów: "
+                    f"{f.big_count}; z ponownym czytaniem do /compact "
                     f"to ok. {fmt_num(value)}% zużycia (liczona tylko część ponad ten próg, górne "
                     f"oszacowanie). Najwięcej: {tool} ({n}×).",
-                    f"{f.big_count} tool results (other than Bash) had more than "
-                    f"{BIG_RESULT_TOKENS // 1000}k tokens; with the re-reads until /compact "
+                    f"Tool results (other than Bash) over {BIG_RESULT_TOKENS // 1000}k tokens: "
+                    f"{f.big_count}; with the re-reads until /compact "
                     f"it is about {fmt_num(value)}% of usage (only the part above that limit is "
                     f"counted, an upper estimate). The most: {tool} ({n}×).")
         if tool == "Read":
@@ -941,8 +944,10 @@ def _big_results(c: _Ctx) -> Habit:
                      "After working with large results run /compact so they are not read again."))
     top = sorted(f.big_by_session, key=lambda k: -f.big_by_session[k])
     return _rated(c, key, title, _cost_status(f.big_cost, c.total), f.big_cost,
-                  _detail(f.big_count, "count", L(f"wyników narzędzi ponad {BIG_RESULT_TOKENS // 1000}k tokenów",
-                                                  f"tool results over {BIG_RESULT_TOKENS // 1000}k tokens")),
+                  _detail(f.big_count, "count", plural(
+                      f.big_count, ("wynik narzędzia", "wyniki narzędzi", "wyników narzędzi"),
+                      ("tool result", "tool results")) + f" {L('ponad', 'over')} {BIG_RESULT_TOKENS // 1000}k "
+                      + L("tokenów", "tokens")),
                   why, verdict, actions, [{"view": "tools"}] + _session_links(top), limits)
 
 

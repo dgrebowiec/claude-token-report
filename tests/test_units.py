@@ -161,6 +161,23 @@ class NamerTest(unittest.TestCase):
         self.assertEqual(namer.agent_type("my-reviewer"), "agent-1")
         self.assertEqual(Namer(private=False).agent_type("my-reviewer"), "my-reviewer")
 
+    def test_plural_forms(self):
+        forms = (("wynik", "wyniki", "wyników"), ("result", "results"))
+        i18n.set_lang("pl")
+        try:
+            self.assertEqual([i18n.plural(n, *forms) for n in (1, 2, 5, 12, 22, 25)],
+                             ["wynik", "wyniki", "wyników", "wyników", "wyniki", "wyników"])
+        finally:
+            i18n.set_lang("en")
+        self.assertEqual([i18n.plural(n, *forms) for n in (1, 2)], ["result", "results"])
+
+    def test_private_hides_mcp_servers_in_activities(self):
+        namer = Namer(private=True)
+        self.assertEqual(namer.activity("mcp:secret-server"), "mcp:mcp-1")
+        self.assertEqual(namer.mcp("secret-server"), "mcp-1")  # the same name as in Tools
+        self.assertEqual(namer.activity("read"), "read")
+        self.assertEqual(Namer(private=False).activity("mcp:secret-server"), "mcp:secret-server")
+
 
 class PeriodsTest(unittest.TestCase):
     def setUp(self):

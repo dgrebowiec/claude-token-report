@@ -130,6 +130,28 @@ class TrendsStoreTest(unittest.TestCase):
         weeks = api.week_coverage(stats, [p for _, p in api.filled_periods(stats, "week")], span)
         self.assertEqual(weeks, [{"days": 1, "partial": False}])
 
+    def test_view_series_weeks_follow_the_period_range(self):
+        # the period (2026-08-01..2026-11-01, Sunday) begins before the data (2026-08-31, Monday)
+        store = self._model_store([4])
+        store.days = None
+        f = api.Filters(datetime.date(2026, 8, 1), datetime.date(2026, 11, 1), None, None)
+        timeline = api.timeline_json(store.stats(f), store.period_span(f))
+        self.assertEqual(timeline["kind"], "week")
+        # the empty weeks before the data are not partial (wholly outside the period), nor
+        # are the whole weeks after the last day with data
+        self.assertFalse(any(p["partial"] for p in timeline["periods"]))
+        for name, build in (("cache", api.cache_series), ("context", api.context_series)):
+            series = store.series(name, f, build)
+            self.assertEqual(series["partial"], [p["partial"] for p in timeline["periods"]], name)
+        self.assertFalse(any(store.work_of(f)["series"]["partial"]))
+        # without the span the data range decides: the week of the last data day is cut
+        stats = store.stats(f)
+        self.assertTrue(any(api.Axis(stats).partial))
+        # a period starting on a Wednesday: only its first week is partial
+        f = api.Filters(datetime.date(2026, 9, 2), datetime.date(2026, 11, 1), None, None)
+        partial = store.series("cache", f, api.cache_series)["partial"]
+        self.assertEqual(partial, [True] + [False] * (len(partial) - 1))
+
     def test_two_weeks_with_different_rebuild_cost(self):
         with mock.patch.object(trends, "partial_weeks",
                                lambda weeks, *a: {m: (7, False) for m in weeks}):

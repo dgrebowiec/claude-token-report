@@ -171,7 +171,7 @@ class EndToEndTest(unittest.TestCase):
         self.assertIn("DAY BY DAY", out)
         self.assertIn("fix the login bug", out)
         self.assertIn("Explore", out)
-        self.assertIn("such calls: 1", out)
+        self.assertIn("such calls: 1 (avoidable: ", out)
         self.assertNotIn("\033[", out)
         colored = self.run_cli("--all", "--color")
         self.assertIn("\033[1;36m", colored)

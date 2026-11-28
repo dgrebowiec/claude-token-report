@@ -71,7 +71,7 @@ def build_parser() -> argparse.ArgumentParser:
             "  %(prog)s -l pl --only models,cache     tylko te elementy (i podsumowanie)\n"
             "  %(prog)s -l pl --long                  długie tabele, te same elementy\n"
             "  %(prog)s -l pl --full                  wszystkie elementy, długie tabele\n"
-            "  %(prog)s -l pl --session 1a2b3c        szczegóły jednej sesji (id lub prefiks)\n"
+            "  %(prog)s -l pl --session 1a2b3c        szczegóły jednej sesji (id lub prefiks 6+)\n"
             "  %(prog)s -l pl --html raport.html --daily --private   HTML do udostępnienia\n"
             "  %(prog)s -l pl --short --diff --dry-run   co pokaże raport, bez czytania transkryptów\n"
             "  %(prog)s dashboard -l pl               interaktywny dashboard w przeglądarce\n"
@@ -97,7 +97,7 @@ def build_parser() -> argparse.ArgumentParser:
             "  %(prog)s --only models,cache           only these elements (and the summary)\n"
             "  %(prog)s --long                        long tables, the same elements\n"
             "  %(prog)s --full                        every element, long tables\n"
-            "  %(prog)s --session 1a2b3c              one session in detail (id or prefix)\n"
+            "  %(prog)s --session 1a2b3c              one session in detail (id or 6+ prefix)\n"
             "  %(prog)s --html report.html --daily --private   shareable HTML\n"
             "  %(prog)s --short --diff --dry-run      what the report would show, nothing read\n"
             "  %(prog)s dashboard                     interactive dashboard in the browser\n"
@@ -141,9 +141,9 @@ def build_parser() -> argparse.ArgumentParser:
     g = ap.add_argument_group(L("zakres i widok", "scope and view"))
     g.add_argument("--session", "-s", metavar="ID", nargs="?", const="latest",
                    help=L("jedna sesja w szczegółach: modele, effort, ultracode, subagenci, "
-                          "pliki (id/prefiks; bez wartości = najnowsza)",
+                          "pliki (id albo prefiks min. 6 znaków; bez wartości = najnowsza)",
                           "one session in detail: models, effort, ultracode, subagents, files "
-                          "(id/prefix; no value = latest)"))
+                          "(id or a prefix of 6+ characters; no value = latest)"))
     g.add_argument("--short", action="store_true",
                    help=L("krótki zestaw: activities, models, sessions (czynności, modele, najcięższe "
                           "rozmowy); zastępuje zapisany zestaw, flagi sekcji dopisują się",
@@ -263,12 +263,13 @@ def _load_from(window: Window, args: argparse.Namespace,
     return load_from
 
 
-def _daily_rows(window: Window, calls: List[Call], current: List[Call]) -> List[DayRow]:
+def _daily_rows(window: Window, calls: List[Call], current: List[Call],
+                namer: Namer) -> List[DayRow]:
     first = window.first or current[0].time.astimezone().date()
     last = window.last if window.start is not None else current[-1].time.astimezone().date()
     has_base = window.has_base_day
     series_from = first - datetime.timedelta(days=1) if has_base else first
-    return daily_rows(daily_series(calls, series_from, last), has_base)
+    return daily_rows(daily_series(calls, series_from, last, namer), has_base)
 
 
 def _write_file(path: str, page: str, n_calls: int, weighted: float) -> None:
@@ -394,7 +395,7 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         if plan.has("bash"):  # --diff compares the share of Bash noise
             prev_stats.waste = find_waste(prev_calls, sessions)
         ctx.prev_label = period_label(prev_start, start)
-    daily = _daily_rows(window, calls, current) if args.daily else None
+    daily = _daily_rows(window, calls, current, namer) if args.daily else None
 
     if args.html:
         show_news = not args.no_news and news.is_due("html")
