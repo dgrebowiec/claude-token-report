@@ -124,3 +124,8 @@ Plan: [dashboard-review-fixes.md](dashboard-review-fixes.md)
 - `tips.avoidable_waste(rb)` / `avoidable_count(rb)` = suma przyczyn `expired` + `model`; karta `cache` (koszt, status, `detail`) i wskazówka terminalowa (próg `REBUILD_WASTE_PCT`, „dało się uniknąć”) liczą z tego samego. `compact`, `expired_sub`, `other` tylko w werdykcie, bez kosztu.
 - Rada o 5 min w `habits.py` używa `ttl_main`; `action_cache()` pl/en wg H4 (/compact przed przerwą, /clear z podsumowaniem po powrocie).
 - Testy kroku: 70 OK (3 nowe w `tests/test_habits.py`).
+
+## 2026-11-28 — krok 18 DONE
+- `Stats.by_activity_sub` (czynności subagentów); wskazówka o szukaniu liczy tylko główną rozmowę i pokazuje się od `EXPLORE_GOOD_PCT + COST_GOOD_PCT` (17%). `EXPLORE_PCT` usunięte.
+- `EXPLORE_GOOD_PCT`, `SUB_GOOD_PCT`, `COST_GOOD_PCT` przeniesione do `tips.py` (habits importuje). `action_explore(delegate=False)` bez rady o subagencie, gdy subagenci robią ≥ `SUB_GOOD_PCT` szukania.
+- Testy: 323 OK (4 nowe w `ExploreTipTest`).

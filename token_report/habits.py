@@ -30,9 +30,10 @@ from .i18n import L
 from .pricing import model_weight, weighted_by_type
 from .report_text import cause_name
 from .stats import CAUSE_COMPACT, CAUSE_EXPIRED, CAUSE_MODEL, FEW_CALLS, LONG_CONTEXT, Stats
-from .tips import (EXPENSIVE_MODEL_WEIGHT, HOTSPOT_TIP_PROJECTS, OUTPUT_GOOD_TOKENS,
-                   REREAD_MIN_READS, UNUSED_SKILLS_MIN, action_bash_rule,
-                   action_cache, avoidable_count, avoidable_waste, action_explore, action_large_file, action_long_context,
+from .tips import (COST_GOOD_PCT, EXPENSIVE_MODEL_WEIGHT, EXPLORE_GOOD_PCT, HOTSPOT_TIP_PROJECTS,
+                   OUTPUT_GOOD_TOKENS, REREAD_MIN_READS, SUB_GOOD_PCT, UNUSED_SKILLS_MIN,
+                   action_bash_rule, action_cache, avoidable_count, avoidable_waste, action_explore,
+                   action_large_file, action_long_context,
                    action_long_instructions, action_model, action_named_skill, action_output,
                    action_project_map, action_unused_skills, subagent_note)
 from .tools_usage import tool_key
@@ -47,7 +48,6 @@ STATUS_ORDER = (BAD, WARN, MINOR, GOOD, NA)  # how the card lists them
 
 # "good" limits of the shares that are partly unavoidable: the cost counts only what is above them
 LONG_CTX_GOOD_PCT = 10  # share of usage in calls with a long context (LONG_CONTEXT)
-EXPLORE_GOOD_PCT = 15  # searching and reading code in the main conversation
 # no tip for these: the fixed start of a conversation (system prompt, tools, CLAUDE.md, skills),
 # Claude Code alone is ~15-20k tokens of it
 OVERHEAD_GOOD_TOKENS = 25_000
@@ -55,7 +55,6 @@ OVERHEAD_GOOD_TOKENS = 25_000
 # re-read until the next /compact
 BIG_RESULT_TOKENS = 5_000  # ≈ 20k characters, about 500 lines of code
 # subagents for broad searches: the share of the searching and reading that should be done in subagents
-SUB_GOOD_PCT = 30
 SUB_EXPLORE_MIN_PCT = 10  # below this share of usage there is little searching to hand over
 SUB_SAVING = 0.5  # assumption: a subagent's search costs about half of the same in the main chat
 
@@ -68,7 +67,6 @@ CHEAP_MODEL_NAME = "Sonnet 5.5"
 
 # the status of every rated area comes from its cost as a share of the total usage
 MINOR_MIN_PCT = 0.1  # below: good (the habit costs next to nothing); from here: minor
-COST_GOOD_PCT = 2  # below: minor (a small cost, a small fix); from here: needs work
 COST_BAD_PCT = 5  # above: bad; in between: needs work
 
 SCORE_POINTS = {GOOD: 100, MINOR: 90, WARN: 50, BAD: 0}

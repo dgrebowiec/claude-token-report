@@ -172,6 +172,7 @@ class Stats:
     tokens: Counter[str] = field(default_factory=collections.Counter)
     weighted_by_type: Counter[str] = field(default_factory=collections.Counter)
     by_activity: DefaultDict[str, Bucket] = field(default_factory=_bucket_map)
+    by_activity_sub: DefaultDict[str, Bucket] = field(default_factory=_bucket_map)  # the part of by_activity done in subagents
     by_model: DefaultDict[str, Bucket] = field(default_factory=_bucket_map)
     by_project: DefaultDict[str, Bucket] = field(default_factory=_bucket_map)
     by_side: DefaultDict[str, Bucket] = field(default_factory=_bucket_map)  # "main" / "sub"
@@ -344,6 +345,8 @@ def _add_call(stats: Stats, call: Call, sessions: Mapping[SessionKey, SessionMet
     activities = call_activities(call)
     for key, share in activities:
         stats.by_activity[key].add(w * share, raw * share)
+        if call.is_subagent:
+            stats.by_activity_sub[key].add(w * share, raw * share)
     stats.by_model[call.model].add(w, raw)
     project = namer.project(sessions.get(call.session_key), call.session_key[0])
     stats.by_project[project].add(w, raw)

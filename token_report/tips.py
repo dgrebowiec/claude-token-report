@@ -19,7 +19,10 @@ if TYPE_CHECKING:
 # thresholds (percent of weighted tokens) above which a tip is shown
 LONG_CTX_PCT = 20
 REBUILD_WASTE_PCT = 3
-EXPLORE_PCT = 25
+# shares of usage shared with the habits card (habits imports them from here: one definition)
+EXPLORE_GOOD_PCT = 15  # searching and reading code in the main conversation
+SUB_GOOD_PCT = 30  # share of the searching and reading that should be done in subagents
+COST_GOOD_PCT = 2  # a cost below this share of usage is minor; from here the area needs work
 REREAD_MIN_READS, REREAD_PCT = 20, 20
 # response length: weighted output tokens per user request (absolute, so a fall of the other costs
 # does not move it, unlike a share of usage). Calibrated on the owner's data, 2026-10-19..11-21:
@@ -59,7 +62,12 @@ def action_cache() -> str:
              "break costs one full read of the conversation.")
 
 
-def action_explore() -> str:
+def action_explore(delegate: bool = True) -> str:
+    """delegate=False: subagents already do their share of the searching, so no advice to hand it over"""
+    if not delegate:
+        return L("Wskazuj w prośbie konkretne pliki lub funkcje i opisz strukturę projektu w CLAUDE.md.",
+                 "Name concrete files or functions in your request and describe the project layout "
+                 "in CLAUDE.md.")
     return L("Wskazuj w prośbie konkretne pliki lub funkcje, opisz strukturę projektu w "
              "CLAUDE.md, a szerokie przeszukiwanie zlecaj subagentowi (np. „użyj subagenta, "
              "żeby znalazł…”).",
@@ -158,13 +166,17 @@ def tips(stats: Stats, ctx: Optional["ReportContext"] = None) -> List[str]:
             f"after a break of more than the cache lifetime: 5 minutes or an hour). That is {pct(waste, total):.0f}% of "
             f"usage that could have been avoided. {action_cache()}{hint('cache', '--cache')}"))
 
-    explore = sum(stats.by_activity[k].weighted for k in EXPLORE_KEYS if k in stats.by_activity)
-    if pct(explore, total) > EXPLORE_PCT:
+    explore_all = sum(stats.by_activity[k].weighted for k in EXPLORE_KEYS if k in stats.by_activity)
+    explore_sub = sum(stats.by_activity_sub[k].weighted for k in EXPLORE_KEYS if k in stats.by_activity_sub)
+    explore = explore_all - explore_sub  # the main conversation only, as on the habits card
+    if pct(explore, total) > EXPLORE_GOOD_PCT + COST_GOOD_PCT:
+        delegate = pct(explore_sub, explore_all) < SUB_GOOD_PCT
+        note = f" {subagent_note()}" if delegate else ""
         out.append(L(
-            f"Szukanie i czytanie kodu to {pct(explore, total):.0f}% zużycia. "
-            f"{action_explore()} {subagent_note()}",
-            f"Searching and reading code is {pct(explore, total):.0f}% of usage. "
-            f"{action_explore()} {subagent_note()}"))
+            f"Szukanie i czytanie kodu w głównej rozmowie to {pct(explore, total):.0f}% zużycia. "
+            f"{action_explore(delegate)}{note}",
+            f"Searching and reading code in the main conversation is {pct(explore, total):.0f}% of usage. "
+            f"{action_explore(delegate)}{note}"))
 
     out.extend(_hotspot_tips(stats, compact=ctx is not None and not ctx.has("map")))
     out.extend(_waste_tips(stats, total, hint))

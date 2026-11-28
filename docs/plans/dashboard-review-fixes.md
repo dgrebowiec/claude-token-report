@@ -21,7 +21,7 @@
 | 15 | Strata z odbudowy bez nowej treści; przerwa w subagencie jako osobna przyczyna | DONE |
 | 16 | Przebudowy według przerwy: „w czasie życia” / „po czasie życia” cache | DONE |
 | 17 | Karta „Wygasły cache” i wskazówka: koszt tylko tego, czego dało się uniknąć; rada o /compact | DONE |
-| 18 | Szukanie: jedna definicja w terminalu i w dashboardzie | TODO |
+| 18 | Szukanie: jedna definicja w terminalu i w dashboardzie | DONE |
 | 19 | Długość odpowiedzi: szacunek myślenia, reguła zwięzłości, opis skilla dashboard | TODO |
 | 20 | Nawyki: mała próbka, nakładanie się kosztów, progi jako heurystyki | TODO |
 | 21 | Teksty kart: założenie subagentów, „ok. 2×” dla modelu, dwie liczby szumu Bash | TODO |

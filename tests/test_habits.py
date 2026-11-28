@@ -668,7 +668,7 @@ class TipsTextTest(_Case):
             "Long conversations: calls with more than 200k of context are 30% of usage, and each "
             "of them weighs more than a call in a short conversation. Start unrelated tasks with "
             "/clear and shorten long work with /compact.",
-            "Searching and reading code is 40% of usage. Name concrete files or functions in your "
+            "Searching and reading code in the main conversation is 40% of usage. Name concrete files or functions in your "
             "request, describe the project layout in CLAUDE.md, and hand broad searches to a "
             "subagent (e.g. \"use a subagent to find…\"). Its working reads stay out of the main "
             "conversation; only the result comes back.",
@@ -678,10 +678,42 @@ class TipsTextTest(_Case):
     def test_polish(self):
         i18n.set_lang("pl")
         self.assertEqual(tips(self._stats())[1],
-                         "Szukanie i czytanie kodu to 40% zużycia. Wskazuj w prośbie konkretne "
+                         "Szukanie i czytanie kodu w głównej rozmowie to 40% zużycia. Wskazuj w prośbie konkretne "
                          "pliki lub funkcje, opisz strukturę projektu w CLAUDE.md, a szerokie "
                          "przeszukiwanie zlecaj subagentowi (np. „użyj subagenta, żeby znalazł…”). "
                          "Jego robocze odczyty nie trafiają do głównej rozmowy, wraca tylko wynik.")
+
+
+class ExploreTipTest(_Case):
+    """one definition of searching: the main conversation only, as on the card"""
+
+    def _stats(self, main_pct, sub_pct):
+        s = stats_of()  # weighted 1000
+        s.by_activity["read"].weighted = (main_pct + sub_pct) * 10.0
+        s.by_activity_sub["read"].weighted = sub_pct * 10.0
+        return s
+
+    def _tip(self, s):
+        return [x for x in tips(s) if "Searching and reading code" in x]
+
+    def test_main_small_subagents_large_no_tip(self):
+        s = self._stats(10, 50)
+        self.assertEqual(self._tip(s), [])
+        self.assertNotEqual(area("explore", s).status, BAD)
+
+    def test_no_delegation_advice_when_subagents_do_their_share(self):
+        tip = self._tip(self._stats(30, 70))
+        self.assertEqual(len(tip), 1)
+        self.assertIn("30% of usage", tip[0])
+        self.assertNotIn("subagent", tip[0])
+
+    def test_delegation_advice_when_subagents_do_little(self):
+        tip = self._tip(self._stats(30, 5))
+        self.assertEqual(len(tip), 1)
+        self.assertIn("subagent", tip[0])
+
+    def test_no_tip_at_card_threshold(self):
+        self.assertEqual(self._tip(self._stats(17, 0)), [])
 
 
 if __name__ == "__main__":
