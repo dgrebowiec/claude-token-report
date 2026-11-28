@@ -93,3 +93,7 @@ Plan: [dashboard-review-fixes.md](dashboard-review-fixes.md)
 ## 2026-11-28 — krok 10 DONE
 - API: `/api/tools` ma `sub_share` (udział `sub` jak w `sides` Przeglądu). Test w `test_tools`; `tests.test_dashboard_api` 33 OK.
 - JS (pl+en): „Zużycie wywołań z danym narzędziem” (+ tytuł kolumny `%`, `D.table` rozumie teraz `c.title`), podpowiedź z udziałem subagentów, donut z `total` i pozycją „bez narzędzi”, tabela domyślnie po `result_cost`, karta „Koszt wyników” z „≈” i „szacunek”. UI sprawdzi krok 28.
+
+## 2026-11-28 — krok 11 DONE
+- `/api/overview` `work.definition` (definicja zadania + uwaga o wszystkich tokenach okresu; test w `test_overview_matches_aggregate`); karta „Tokeny na zadanie” ma „?”. Znacznik `work_per_day` neutralny (`neutralBadge`).
+- Teksty pl+en: `weighted` (x2 dla 1 h, „przybliżenie”), `hit` (~90% heurystyka), `k_mix` „(surowe tokeny)” + x0,05, `k_ttl_hint` (Claude Code wybiera TTL, ustawienia), „Stały narzut” z „≈”. `tests.test_dashboard_api` + `test_dashboard_server` 68 OK. UI sprawdzi krok 28.

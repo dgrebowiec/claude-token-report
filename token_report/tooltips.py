@@ -17,11 +17,11 @@ HELP = {  # tooltip texts for the "?" marks in the HTML report: key -> (pl, en)
             "re-reads the conversation on every call, so the number is huge and says little "
             "on its own."),
     "weighted": ("Główna miara. Tokeny liczone według tego, jak mocno obciążają limit: odczyt "
-                 "z cache x0.1 (x0.05 w Opus 5.5 i Sonnet 5.5), nowy tekst x1, zapis do cache x1.25, odpowiedź x5, razy waga "
-                 "modelu (Opus 5 x1, Sonnet 5 x0.4). Proporcje wzięte z cennika API Anthropic.",
+                 "z cache x0.1 (x0.05 w Opus 5.5 i Sonnet 5.5), nowy tekst x1, zapis do cache x1.25 (5 min) lub x2 (1 h), odpowiedź x5, razy waga "
+                 "modelu (Opus 5 x1, Sonnet 5 x0.4). To przybliżenie: proporcje wzięte z cennika API Anthropic.",
                  "The main measure. Tokens counted by how heavily they use your limit: cache "
-                 "read x0.1 (x0.05 in Opus 5.5 and Sonnet 5.5), new text x1, cache write x1.25, output x5, times the model weight "
-                 "(Opus 5 x1, Sonnet 5 x0.4). Ratios taken from Anthropic's API pricing."),
+                 "read x0.1 (x0.05 in Opus 5.5 and Sonnet 5.5), new text x1, cache write x1.25 (5 min) or x2 (1 h), output x5, times the model weight "
+                 "(Opus 5 x1, Sonnet 5 x0.4). An approximation: ratios taken from Anthropic's API pricing."),
     "ratio": ("Tokeny ważone podzielone przez surowe: średnia „cena” jednego przetworzonego tokenu. "
               "Spada, gdy działa cache, model jest tańszy albo jest mniej odpowiedzi. Ale długie rozmowy "
               "też ją obniżają (dużo tanich odczytów z cache), więc niski stosunek sam nie znaczy "
@@ -30,12 +30,12 @@ HELP = {  # tooltip texts for the "?" marks in the HTML report: key -> (pl, en)
               "It drops when the cache works, the model is cheaper or there is less output. But long "
               "conversations lower it too (lots of cheap cache reads), so a low ratio is not efficiency "
               "by itself — compare it with weighted tokens."),
-    "hit": ("Jaka część rozmowy była tanim powtórnym odczytem z cache. Powyżej ~90% to dobry "
+    "hit": ("Jaka część rozmowy była tanim powtórnym odczytem z cache. Powyżej ~90% to (orientacyjnie) dobry "
             "wynik; spadki = przerwy dłuższe niż czas życia cache (5 min lub 1 h) "
             "albo zmiana modelu. Wysoki wynik nie znaczy „tanio”: zapisy do cache są rzadkie, "
             "ale ważą 1,25–2 razy więcej niż zwykłe wejście i potrafią być ok. jedną trzecią "
             "zużycia ważonego (pokazane obok).",
-            "How much of the conversation was cheap re-reading from cache. Above ~90% is good; "
+            "How much of the conversation was cheap re-reading from cache. Above ~90% is usually good (a rule of thumb); "
             "drops = breaks longer than the cache lifetime (5 minutes or 1 hour) "
             "or a model switch. A high rate does not mean cheap: cache writes are rare but "
             "weigh 1.25-2x normal input and can be about a third of the weighted usage "

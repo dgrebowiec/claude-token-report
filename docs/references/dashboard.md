@@ -531,8 +531,10 @@ Oś serii jest ta sama co w Przeglądzie (`Axis`: dni albo tygodnie). Okres por�
 `auto: true`. „Przed” to dni < `split`, „po” — od `split`. Średnie dzienne liczone na dni kalendarzowe części
 (`active_days` dla informacji); tokeny części to wszystkie wywołania części, także bez efektu. `outside: true`, gdy
 `split` leży poza okresem (jedna część pusta). Odpowiedź nie zawiera ścieżek plików ani treści poleceń, więc
-`--private` niczego nie musi ukrywać. `/api/overview` ma pole `work: {tasks, per_task}` (karta „Tokeny na zadanie”
-w Przeglądzie z odnośnikiem do Efektywności).
+`--private` niczego nie musi ukrywać. `/api/overview` ma pole `work: {tasks, per_task, definition}` (karta „Tokeny na zadanie”
+w Przeglądzie z odnośnikiem do Efektywności i znakiem „?” z definicją zadania oraz uwagą, że liczą się wszystkie tokeny okresu, także rozmów bez efektu).
+W Efektywności znacznik zmiany „zadań na dzień” jest neutralny (bez koloru dobry/zły), „tokeny na zadanie” zostaje kolorowane.
+W Cache: donut „Skład kontekstu (surowe tokeny)”, podpowiedź czasu życia mówi, że o nim decyduje Claude Code (`promptCacheTtl`, `subagentPromptCacheTtl`), karta „Stały narzut” pokazuje wartość z „≈”; próg ~90% to heurystyka.
 
 **Widok Efektywność** (`#/work`, w menu po Nawykach): przełącznik miary (`?m=commits|lines|files|sessions`,
 domyślnie zadania) z „?” definicji; karty: tokeny na jednostkę, wykonana praca, praca na 1M tokenów, tokeny

@@ -26,10 +26,10 @@
     k_waste: 'Nadmiar przez przebudowy', k_waste_sub: '{v} ważonych ponad zwykły odczyt',
     k_rr: 'Ponowne odczyty plików', k_rr_sub: '{a} z {b} odczytów',
     k_oh: 'Stały narzut', k_oh_sub: '{v} zużycia na jego czytanie w każdym wywołaniu',
-    k_mix: 'Skład kontekstu', k_mix_hint: 'Odczyt z cache waży x0,1 zwykłego wejścia, zapis x1,25 (5 min) albo x2 (1 h). Im większa część z odczytu, tym taniej — powyżej ~90% to dobry wynik. Niski udział oznacza częste zapisy od nowa: przerwy, zmiany modelu, nowe rozmowy.',
+    k_mix: 'Skład kontekstu (surowe tokeny)', k_mix_hint: 'Odczyt z cache waży x0,1 zwykłego wejścia (x0,05 w Opus 5.5 i Sonnet 5.5), zapis x1,25 (5 min) albo x2 (1 h). Im większa część z odczytu, tym taniej — powyżej ~90% to orientacyjnie dobry wynik (heurystyka). Niski udział oznacza częste zapisy od nowa: przerwy, zmiany modelu, nowe rozmowy.',
     k_cause: 'Przebudowy według przyczyny', k_cause_hint: 'Przebudowa = cała rozmowa zapisana do cache od nowa. Wywołuje ją przerwa dłuższa niż czas życia cache, zmiana modelu w środku rozmowy albo /compact. Zmiany modelu unikaj w długiej rozmowie.',
     k_gap: 'Przebudowy według przerwy', k_gap_hint: 'Przerwa przed przebudową. Krótsza niż czas życia cache („< 5 min”, przy cache 1 h także „5-60 min”) to przebudowa bez wygaśnięcia (np. zmiana modelu). Przed dłuższą przerwą dokończ wątek, a po powrocie rozważ /compact albo /clear.',
-    k_ttl: 'Czas życia cache w sesjach', k_ttl_hint: 'Cache 5 min jest tańszy w zapisie, 1 h przeżywa dłuższe przerwy (zapis x2). Przy częstych przerwach 5–60 min cache 1 h zwykle się opłaca.',
+    k_ttl: 'Czas życia cache w sesjach', k_ttl_hint: 'Czas życia wybiera Claude Code, nie ty: na subskrypcji główna rozmowa domyślnie dostaje 1 h (zapis x2), a subagenci i compaction 5 min (zapis x1,25). Zmienisz to ustawieniami promptCacheTtl i subagentPromptCacheTtl.',
     k_ttl_5m: '5 min', k_ttl_1h: '1 h', k_ttl_mixed: 'mieszany', k_sessions: 'sesje',
     k_top: 'Najdroższe przebudowy', k_top_hint: 'Pojedyncze zapisy rozmowy od nowa z największym nadmiarem. Kliknij sesję, żeby ją otworzyć.',
     k_files: 'Najczęściej czytane ponownie', k_files_hint: 'Pliki, które Claude czytał drugi raz, choć ten sam fragment był już w rozmowie i się nie zmienił. Co możesz zrobić: wskazuj dokładne miejsce (plik:linie), długie plany i notatki, do których Claude wraca, skracaj albo dziel. Poniżej ok. 5% odczytów to nie problem.',
@@ -98,10 +98,10 @@
     k_waste: 'Extra from rewrites', k_waste_sub: '{v} weighted above a plain read',
     k_rr: 'Repeated file reads', k_rr_sub: '{a} of {b} reads',
     k_oh: 'Fixed overhead', k_oh_sub: '{v} of usage spent re-reading it on every call',
-    k_mix: 'Context make-up', k_mix_hint: 'A cache read weighs x0.1 of plain input, a write x1.25 (5 min) or x2 (1 h). The bigger the read part, the cheaper — above ~90% is a good result. A low share means frequent rewrites: pauses, model switches, new conversations.',
+    k_mix: 'Context make-up (raw tokens)', k_mix_hint: 'A cache read weighs x0.1 of plain input (x0.05 in Opus 5.5 and Sonnet 5.5), a write x1.25 (5 min) or x2 (1 h). The bigger the read part, the cheaper — above ~90% is roughly a good result (a rule of thumb). A low share means frequent rewrites: pauses, model switches, new conversations.',
     k_cause: 'Rewrites by cause', k_cause_hint: 'A rewrite = the whole conversation written to the cache again. A pause longer than the cache lifetime, a model switch mid-conversation or /compact causes it. Avoid switching models in a long conversation.',
     k_gap: 'Rewrites by pause', k_gap_hint: 'The pause before the rewrite. Shorter than the cache lifetime (“< 5”, and with the 1-hour cache also “5-60”) is a rewrite that time did not cause (e.g. a model switch). Finish the thread before a long break, and consider /compact or /clear when you return.',
-    k_ttl: 'Cache lifetime of the sessions', k_ttl_hint: 'The 5-minute cache is cheaper to write, the 1-hour one survives longer pauses (write x2). With frequent 5–60 minute pauses the 1-hour cache usually pays off.',
+    k_ttl: 'Cache lifetime of the sessions', k_ttl_hint: 'Claude Code picks the lifetime, not you: on a subscription the main conversation gets 1 h by default (write x2), subagents and compaction 5 min (write x1.25). Change it with the promptCacheTtl and subagentPromptCacheTtl settings.',
     k_ttl_5m: '5 min', k_ttl_1h: '1 h', k_ttl_mixed: 'mixed', k_sessions: 'sessions',
     k_top: 'Costliest rewrites', k_top_hint: 'Single rewrites of the conversation with the most extra. Click a session to open it.',
     k_files: 'Most re-read files', k_files_hint: 'Files Claude read again although the same part was already in the conversation, unchanged. What you can do: point to the exact place (file:lines); shorten or split long plans and notes Claude keeps coming back to. Below about 5% of reads it is not a problem.',
@@ -354,7 +354,7 @@
       cards.appendChild(D.card({ label: t(byModel ? 'c_turns_model' : 'c_turns'), value: fmt.int(s.turns),
         sub: s.turns && !byModel ? t('per_turn', { v: fmt.num(s.calls / s.turns, 1) }) : null }));
       if (o.work) {
-        cards.appendChild(D.card({ label: t('o_work'), value: o.work.per_task == null ? '—' : tok(o.work.per_task),
+        cards.appendChild(D.card({ label: h('span', [t('o_work'), o.work.definition ? qTip(o.work.definition) : null]), value: o.work.per_task == null ? '—' : tok(o.work.per_task),
           sub: h('a', { href: D.link('work') }, t('o_work_sub', { n: fmt.int(o.work.tasks) })) }));
       }
       cards.appendChild(D.card({ label: t('c_raw'), help: 'raw', value: tok(s.raw), sub: t('raw_sub') }));
@@ -407,7 +407,7 @@
           sub: t('k_waste_sub', { v: tok(rb.waste) }) }),
         D.card({ label: t('k_rr'), help: 'reread', value: fmt.num(rr.pct, 0), unit: '%',
           sub: t('k_rr_sub', { a: fmt.int(rr.repeats), b: fmt.int(rr.reads) }) }),
-        D.card({ label: t('k_oh'), help: 'overhead', value: tok(oh.tokens), sub: t('k_oh_sub', { v: fmt.pct(oh.pct) }) })
+        D.card({ label: t('k_oh'), help: 'overhead', value: '≈ ' + tok(oh.tokens), sub: t('k_oh_sub', { v: fmt.pct(oh.pct) }) })
       ]));
       if (c.cache_hit != null) {
         Charts.donut(ring, [{ label: t('hit_good'), value: c.cache_hit, color: 'var(--s3)' }],
@@ -1721,6 +1721,9 @@
     var good = lowerIsBetter ? v < -SAME_PCT : v > SAME_PCT, bad = lowerIsBetter ? v > SAME_PCT : v < -SAME_PCT;
     return h('span.w-chg' + (good ? '.good' : bad ? '.bad' : ''), chgText(v));
   }
+  function neutralBadge(v) {
+    return v == null ? null : h('span.w-chg', chgText(v));
+  }
   function puText(v) { return v == null ? '—' : v < 10000 ? fmt.int(v) : tok(v); }
   function qTip(text) { return h('button.q', { type: 'button', 'aria-label': t('explain'), 'data-tip': text }, '?'); }
 
@@ -1730,7 +1733,7 @@
       h('div.w-side-h', [h('b', label), h('span.muted-s', t('w_range', { a: fmt.date(part.from), b: fmt.date(part.to), d: part.days }) +
         ' · ' + t('w_days_active', { n: part.active_days }))]),
       h('div.w-big', [h('span.w-n', fmt.int(part.work[m])), h('span.w-l', me.name),
-        change ? chgBadge(change.work_per_day, false) : null]),
+        change ? neutralBadge(change.work_per_day) : null]),
       h('div.w-row', t('w_per_day', { v: perDay(part.work_per_day[m]) })),
       h('div.w-big.w-pu', [h('span.w-n', puText(part.per_unit[m])),
         h('span.w-l', t('w_per', { u: me.unit }).toLowerCase()), change ? chgBadge(change.per_unit, true) : null]),

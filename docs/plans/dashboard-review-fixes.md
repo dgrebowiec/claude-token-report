@@ -14,7 +14,7 @@
 | 8 | Polska odmiana w dashboardzie i przecinek w werdyktach nawyków | DONE |
 | 9 | Sesje: rozpiętość i czas aktywny, prawdziwy start, pager | DONE |
 | 10 | Narzędzia: nazwa udziału, reszta „bez narzędzi”, subagenci, sortowanie po koszcie | DONE |
-| 11 | Etykiety i podpowiedzi: ważone tokeny, tokeny na zadanie, Praca, Cache | TODO |
+| 11 | Etykiety i podpowiedzi: ważone tokeny, tokeny na zadanie, Praca, Cache | DONE |
 | 12 | `--private`: anonimowe nazwy serwerów MCP | TODO |
 | 13 | Kontekst: jeden próg długiego kontekstu, udział subagentów, koszt wywołania głównej rozmowy | TODO |
 | 14 | Cache: czas życia osobno dla głównej rozmowy i subagentów | TODO |

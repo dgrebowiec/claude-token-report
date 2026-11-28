@@ -878,7 +878,10 @@ def overview_json(stats: Stats, store: Optional[DataStore] = None,
     work = None
     if store is not None:
         w = store.work_of(f or Filters())
-        work = {"tasks": w["totals"]["tasks"], "per_task": w["per_unit"]["tasks"]}
+        work = {"tasks": w["totals"]["tasks"], "per_task": w["per_unit"]["tasks"],
+                "definition": _work.measure_definition("tasks") + L(
+                    " Liczba obejmuje wszystkie tokeny okresu, także rozmów bez efektu.",
+                    " The figure covers all tokens of the period, including conversations with no result.")}
     return {
         "series": series,
         "work": work,

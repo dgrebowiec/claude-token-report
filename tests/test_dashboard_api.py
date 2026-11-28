@@ -133,6 +133,8 @@ class ApiTest(_ServerCase):
         s = data["summary"]
         self.assertEqual((s["calls"], s["raw"], s["sessions"], s["subagents"]),
                          (stats.n_calls, stats.raw, stats.n_sessions, stats.n_subagents))
+        if data["work"] is not None:
+            self.assertTrue(data["work"]["definition"])
         self.assertAlmostEqual(s["weighted"], stats.weighted, delta=0.1)
         self.assertEqual(sum(t["tokens"] for t in data["tokens"]), stats.raw)
         writes = sum(t["weighted"] for t in data["tokens"] if t["key"].startswith("cache_write"))
