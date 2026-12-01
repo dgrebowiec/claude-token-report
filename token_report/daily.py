@@ -7,6 +7,8 @@ from typing import List, Optional, Tuple
 
 from .classify import call_activities
 from .formatting import arrow
+from .naming import Namer
+from .periods import local_day
 from .stats import Period, cache_hit
 from .transcripts import Call
 
@@ -32,18 +34,22 @@ class DailySummary:
     down: int
 
 
-def daily_series(calls: List[Call], first: datetime.date,
-                 last: datetime.date) -> List[Tuple[datetime.date, Period]]:
-    """one bucket per calendar day from first to last (inclusive), empty days included"""
+def daily_series(calls: List[Call], first: datetime.date, last: datetime.date,
+                 namer: Optional[Namer] = None) -> List[Tuple[datetime.date, Period]]:
+    """one bucket per calendar day from first to last (inclusive), empty days included; with a
+    private namer the MCP servers of the activities are anonymised"""
     days = {}
     d = first
     while d <= last:
         days[d] = Period(date=d)
         d += datetime.timedelta(days=1)
     for call in calls:
-        bucket = days.get(call.time.astimezone().date())
+        bucket = days.get(local_day(call.time))
         if bucket is not None:
-            bucket.add(call, call_activities(call))
+            acts = call_activities(call)
+            if namer is not None:
+                acts = [(namer.activity(k), share) for k, share in acts]
+            bucket.add(call, acts)
     return list(days.items())
 
 

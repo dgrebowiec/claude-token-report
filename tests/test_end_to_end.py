@@ -47,7 +47,7 @@ def _user(minutes, content, **extra):
 
 def _write_jsonl(path, records):
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w") as f:
+    with open(path, "w", encoding="utf-8") as f:
         for r in records:
             f.write(json.dumps(r) + "\n")
 
@@ -90,7 +90,7 @@ def make_transcripts(root):
                    tools=[("Bash", {"command": "cat src/login.py"})]),
     ])
     _write_jsonl(os.path.join(run_dir, "journal.jsonl"), [{"type": "launched"}])
-    with open(os.path.join(run_dir, "agent-f00dcafe01.meta.json"), "w") as f:
+    with open(os.path.join(run_dir, "agent-f00dcafe01.meta.json"), "w", encoding="utf-8") as f:
         json.dump({"agentType": "workflow-subagent", "description": "review:login"}, f)
 
 
@@ -171,7 +171,7 @@ class EndToEndTest(unittest.TestCase):
         self.assertIn("DAY BY DAY", out)
         self.assertIn("fix the login bug", out)
         self.assertIn("Explore", out)
-        self.assertIn("such calls: 1", out)
+        self.assertIn("such calls: 1 (avoidable: ", out)
         self.assertNotIn("\033[", out)
         colored = self.run_cli("--all", "--color")
         self.assertIn("\033[1;36m", colored)
@@ -268,8 +268,17 @@ class EndToEndTest(unittest.TestCase):
         with open(path, encoding="utf-8") as f:
             self.assertIn("Cache and repeats", f.read())
 
+    def test_find_session_matches_id_or_long_prefix_only(self):
+        from token_report.transcripts import find_session
+        self.assertEqual(find_session(self.root, SESSION)[0][1], SESSION)
+        self.assertEqual(find_session(self.root, SESSION[:8])[0][1], SESSION)
+        self.assertEqual(find_session(self.root, SESSION[:6])[0][1], SESSION)
+        self.assertIsNotNone(find_session(self.root, "latest"))
+        for bad in ("1111", "ab", "aaaa-bbbb", "bbbb"):  # short prefix / inside the id
+            self.assertIsNone(find_session(self.root, bad), bad)
+
     def test_session_and_list(self):
-        out = self.run_cli("--session", "1111")
+        out = self.run_cli("--session", "11111111")
         self.assertIn("SESSION PHASES", out)
         self.assertIn("now add a test", out)
         self.assertIn("SESSION DETAILS", out)
@@ -278,7 +287,7 @@ class EndToEndTest(unittest.TestCase):
         self.assertIn("xhigh", out)
         self.assertIn("review:login", out)
         self.assertIn("src/login.py", out)
-        short = self.run_cli("--session", "1111", "--short")
+        short = self.run_cli("--session", "11111111", "--short")
         self.assertIn("SESSION DETAILS", short)
         self.assertIn("SESSION PHASES", short)
         self.assertNotIn("TOKEN TYPES", short)
@@ -307,14 +316,14 @@ class EndToEndTest(unittest.TestCase):
             page = f.read()
         self.assertIn("Heaviest conversations", page)
         self.assertNotIn("Project map", page)
-        self.run_cli("--session", "1111", "--html", path)
+        self.run_cli("--session", "11111111", "--html", path)
         with open(path, encoding="utf-8") as f:
             page = f.read()
         self.assertIn("Session details", page)
         self.assertNotIn("<tr class=sess>", page)
 
     def test_private_session_detail(self):
-        out = self.run_cli("--session", "1111", "--private")
+        out = self.run_cli("--session", "11111111", "--private")
         self.assertNotIn("app.py", out)
         self.assertNotIn("review:login", out)
         self.assertNotIn("branch main", out)

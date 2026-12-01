@@ -22,12 +22,13 @@ Homepage = "https://github.com/dgrebowiec/claude-token-report"
 
 [project.scripts]
 claude-token-report = "token_report.cli:run"
+claude-token-dashboard = "token_report.dashboard.server:run"
 
 [tool.setuptools]
-packages = ["token_report"]
+packages = ["token_report", "token_report.dashboard"]
 
 [tool.setuptools.dynamic]
 version = { attr = "token_report.__version__" }
 
 [tool.setuptools.package-data]
-token_report = ["assets/*"]
+token_report = ["assets/*", "assets/dashboard/*", "assets/skills/*/SKILL.md"]

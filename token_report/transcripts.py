@@ -1,15 +1,16 @@
 """Reading Claude Code transcripts (~/.claude/projects/**/*.jsonl) into model calls and sessions."""
 from __future__ import annotations
 
+import bisect
 import datetime
 import glob
 import json
 import os
 import re
 from dataclasses import dataclass, field
-from typing import Any, Dict, Iterable, Iterator, List, NamedTuple, Optional, Tuple
+from typing import Any, Dict, Iterable, Iterator, List, NamedTuple, Optional, Set, Tuple
 
-from .pricing import context_size, split_usage, weighted_by_type
+from .pricing import TTL_MINUTES, context_size, split_usage, ttl_after, weighted_by_type
 
 SessionKey = Tuple[str, str]                  # (project dir, main session id)
 FileKey = Tuple[str, str, Optional[str]]      # SessionKey + agent id / "sidechain" / None
@@ -22,10 +23,37 @@ class TranscriptFile(NamedTuple):
     agent_id: Optional[str]  # None for the main conversation
 
 
+class Compaction(NamedTuple):
+    """one `compact_boundary` record: when, in which file, and what `compactMetadata` says
+    (None where an old transcript has no such field)"""
+    time: datetime.datetime
+    file_key: FileKey
+    trigger: Optional[str] = None  # "manual" / "auto"
+    pre: Optional[int] = None  # tokens of the conversation the summary was made from
+    post: Optional[int] = None  # tokens after the compaction
+    duration_ms: Optional[int] = None  # how long the summarising call took
+
+
+def _compaction(t: datetime.datetime, file_key: FileKey, meta: Any) -> Compaction:
+    meta = meta if isinstance(meta, dict) else {}
+
+    def num(key: str) -> Optional[int]:
+        v = meta.get(key)
+        return int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0 else None
+    trigger = meta.get("trigger")
+    return Compaction(t, file_key, trigger if isinstance(trigger, str) else None,
+                      num("preTokens"), num("postTokens"), num("durationMs"))
+
+
 class Prompt(NamedTuple):
     time: datetime.datetime
-    kind: str  # "prompt" (typed by the user) or "notif" (background task notification)
+    kind: str  # "prompt" (typed by the user), "skill_command" (/name of a skill listed in the session,
+    # e.g. /koordynator plan.md), "command" (other slash commands: /clear, /compact, /model opus)
+    # or "notif" (background task notification). The kinds in REQUEST_KINDS are user requests.
     text: str
+
+
+REQUEST_KINDS = ("prompt", "skill_command")  # the Prompt kinds that count as a user request
 
 
 @dataclass
@@ -34,11 +62,15 @@ class SessionMeta:
     cwd: Optional[str] = None
     topic: str = ""  # the first real request
     prompts: List[Prompt] = field(default_factory=list)
-    compactions: List[Tuple[datetime.datetime, FileKey]] = field(default_factory=list)
+    compactions: List[Compaction] = field(default_factory=list)
     git_branch: Optional[str] = None
     version: Optional[str] = None  # of Claude Code
     ultracode: List[datetime.datetime] = field(default_factory=list)  # when it was switched on
     skills: Dict[str, int] = field(default_factory=dict)  # skill -> chars of its listing line
+    # first call of each main conversation file, whatever the loaded window: a conversation starts
+    # inside an analysed range only when its first call is there
+    first_calls: Dict[FileKey, datetime.datetime] = field(default_factory=dict)
+    continued: Set[FileKey] = field(default_factory=set)  # files that open with a compact summary
 
 
 @dataclass
@@ -57,11 +89,21 @@ class Call:
     result_chars: Dict[Any, int] = field(default_factory=dict)  # tool id -> chars of its result
     effort: Optional[str] = None  # effort level the call ran with (low ... max)
     speed: Optional[str] = None  # "fast" in fast mode
+    text_chars: int = 0  # characters of the visible text the model wrote (thinking is not stored)
     # filled in by _finish() once the last usage record of the message is known
     tokens: Dict[str, int] = field(default_factory=dict)
     weighted_by_type: Dict[str, float] = field(default_factory=dict)
     weighted: float = 0.0
     context: int = 0
+    # filled in by load() from the whole loaded window, so a part of it (a filter, a slice of a
+    # session) still sees the calls around it; None for a call built by hand (tests).
+    # prev / next: the previous / next call of the same conversation file (None at its ends);
+    # later: calls of the file after this one up to its next /compact (they re-read its results);
+    # ttl_before: cache lifetime in minutes set by the last cache write before this call
+    prev: Optional["Call"] = field(default=None, repr=False, compare=False)
+    next: Optional["Call"] = field(default=None, repr=False, compare=False)
+    later: Optional[int] = field(default=None, repr=False, compare=False)
+    ttl_before: Optional[float] = field(default=None, repr=False, compare=False)
 
     def _finish(self) -> None:
         self.tokens = split_usage(self.usage or {})
@@ -113,7 +155,7 @@ def _main_transcripts(root: str) -> Iterator[Tuple[float, TranscriptFile]]:
 
 
 def find_session(root: str, ident: Optional[str]) -> Optional[Tuple[SessionKey, List[TranscriptFile]]]:
-    """most recent main transcript whose id starts with / contains ident ('latest' = newest),
+    """most recent main transcript whose id equals ident or starts with it (>= 6 chars) ('latest' = newest),
     together with the transcripts of its subagents"""
     ident = (ident or "latest").lower()
     best = None
@@ -123,10 +165,8 @@ def find_session(root: str, ident: Optional[str]) -> Optional[Tuple[SessionKey, 
             score = 1
         elif sid == ident:
             score = 3
-        elif sid.startswith(ident):
+        elif len(ident) >= 6 and sid.startswith(ident):
             score = 2
-        elif ident in sid:
-            score = 1
         else:
             continue
         if best is None or (score, mtime) > best[0]:
@@ -143,6 +183,22 @@ def find_session(root: str, ident: Optional[str]) -> Optional[Tuple[SessionKey, 
         files.append(TranscriptFile(path, main.proj_dir, main.session_id,
                                     _agent_id(os.path.basename(path))))
     return (main.proj_dir, main.session_id), files
+
+
+def project_slug(cwd: str) -> str:
+    """the folder name Claude Code gives a working directory under <root>: every character
+    other than a letter or digit becomes '-' (/home/me/my.app -> -home-me-my-app,
+    C:\\Users\\x\\proj -> C--Users-x-proj)"""
+    if not re.match(r"^(?:[A-Za-z]:[\\/]|\\\\)", cwd):  # a Windows path (C:\\Users\\x) is already absolute
+        cwd = os.path.abspath(cwd)
+    return re.sub(r"[^A-Za-z0-9]", "-", cwd)
+
+
+def current_session(root: str, cwd: str) -> Optional[str]:
+    """id of the newest main conversation of the project at `cwd` (subagent files excluded)"""
+    slug = project_slug(cwd)
+    found = [(m, tf) for m, tf in _main_transcripts(root) if tf.proj_dir == slug]
+    return max(found, key=lambda x: x[0])[1].session_id if found else None
 
 
 def recent_sessions(root: str, n: int) -> List[Tuple[float, TranscriptFile]]:
@@ -253,8 +309,11 @@ class _Loader:
         sidechain = bool(record.get("isSidechain"))
         file_key = (tf.proj_dir, tf.session_id, tf.agent_id or ("sidechain" if sidechain else None))
         kind = record.get("type")
+        if file_key[2] is None and file_key not in sess.first_calls:
+            if kind == "user" and record.get("isCompactSummary"):
+                sess.continued.add(file_key)  # a continuation after a compact / resume
         if kind == "system" and record.get("subtype") == "compact_boundary":
-            sess.compactions.append((t, file_key))
+            sess.compactions.append(_compaction(t, file_key, record.get("compactMetadata")))
         elif kind == "assistant":
             self._assistant(message, record, t, tf, file_key, bool(tf.agent_id) or sidechain)
         elif kind == "user":
@@ -298,6 +357,10 @@ class _Loader:
                 self.task_by_tool_use[block["id"]] = str(tool_input.get("description") or "")
         model = message.get("model") or "?"
         msg_id = message.get("id") or record.get("requestId") or record.get("uuid")
+        if not is_subagent and file_key[2] is None and model != "<synthetic>" and msg_id:
+            sess = self.sessions[(tf.proj_dir, tf.session_id)]
+            if file_key not in sess.first_calls or t < sess.first_calls[file_key]:
+                sess.first_calls[file_key] = t
         if not self.in_window(t) or model == "<synthetic>" or not msg_id:
             return
         call = self.calls.get(msg_id)
@@ -310,6 +373,9 @@ class _Loader:
             call.usage = message["usage"]  # a message is logged in parts; the last usage wins
             call.speed = call.usage.get("speed") or call.speed
         for i, block in enumerate(content):
+            if isinstance(block, dict) and block.get("type") == "text" and \
+                    isinstance(block.get("text"), str):
+                call.text_chars += len(block["text"])
             if isinstance(block, dict) and block.get("type") == "tool_use":
                 call.tools[block.get("id") or (len(call.tools), i)] = (
                     block.get("name"), block.get("input") or {})
@@ -329,10 +395,12 @@ class _Loader:
             text, kind = _clean_prompt(summary.group(1) if summary else raw), "notif"
         else:
             text, kind = _clean_prompt(raw), "prompt"
+            if "<command-name>" in raw or (text.startswith("/") and len(text.split()) == 1):
+                kind = "command"
         if not text or text.startswith(("Caveat:", "[Request interrupted")):
             return
         bare_command = text.startswith("/") and len(text.split()) == 1
-        if kind == "prompt" and not sess.topic and not bare_command:
+        if kind == "prompt" and not sess.topic and not bare_command:  # (commands never are)
             sess.topic = text[:150]
         if self.in_window(t):
             sess.prompts.append(Prompt(t, kind, text[:300]))
@@ -368,7 +436,46 @@ class _Loader:
             call._finish()
             out.append(call)
         out.sort(key=lambda c: c.time)
+        _link_calls(out, self.sessions)
+        for sess in self.sessions.values():
+            _mark_skill_commands(sess)
         return out, self.sessions
+
+
+def _mark_skill_commands(sess: SessionMeta) -> None:
+    """a slash command naming a skill of the session is a request (`skill_command`); done after
+    loading, because the skill listing can come later in the file than the command"""
+    if not sess.skills:
+        return
+    sess.prompts = [p._replace(kind="skill_command")
+                    if p.kind == "command" and p.text.startswith("/")
+                    and p.text.split()[0].lstrip("/") in sess.skills else p
+                    for p in sess.prompts]
+
+
+def _link_calls(calls: List[Call], sessions: Dict[SessionKey, SessionMeta]) -> None:
+    """fills prev, next, later and ttl_before of the calls (sorted by time), file by file"""
+    compactions: Dict[FileKey, List[datetime.datetime]] = {}
+    for meta in sessions.values():
+        for comp_item in meta.compactions:
+            compactions.setdefault(comp_item[1], []).append(comp_item[0])
+    by_file: Dict[FileKey, List[Call]] = {}
+    for call in calls:
+        by_file.setdefault(call.file_key, []).append(call)
+    for file_key, file_calls in by_file.items():
+        comp = sorted(compactions.get(file_key, []))
+        times = [c.time for c in file_calls]
+        ttl: float = TTL_MINUTES["5m"]
+        for index, call in enumerate(file_calls):
+            call.prev = file_calls[index - 1] if index else None
+            call.next = file_calls[index + 1] if index + 1 < len(file_calls) else None
+            later = len(file_calls) - index - 1
+            i = bisect.bisect_right(comp, call.time)  # the first /compact after the call
+            if i < len(comp):
+                later = min(later, max(0, bisect.bisect_left(times, comp[i]) - index - 1))
+            call.later = later
+            call.ttl_before = ttl
+            ttl = ttl_after(call.tokens, ttl)
 
 
 def load(root: str, start: Optional[datetime.datetime], end: Optional[datetime.datetime],

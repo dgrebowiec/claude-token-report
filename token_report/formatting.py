@@ -4,18 +4,32 @@ from __future__ import annotations
 import os
 from typing import Optional
 
-from .i18n import L
+from .i18n import L, get_lang
 
 
 def fmt_tok(n: float) -> str:
+    # round to the precision of the unit first, then pick the unit (999 600 -> "1.0M", not "1000k")
     n = float(n)
-    if abs(n) >= 1e9:
+    a = abs(n)
+    if a >= 1e9 or round(a / 1e6, 1) >= 1000:
         return f"{n / 1e9:.2f}B"
-    if abs(n) >= 1e6:
+    if a >= 1e6 or round(a / 1e3) >= 1000:
         return f"{n / 1e6:.1f}M"
-    if abs(n) >= 1e3:
+    if round(a) >= 1000:
         return f"{n / 1e3:.0f}k"
     return f"{n:.0f}"
+
+
+def fmt_tok_local(n: float) -> str:
+    """fmt_tok with a decimal comma in Polish (texts for people; fmt_tok stays for CLI reports)"""
+    out = fmt_tok(n)
+    return out.replace(".", ",") if get_lang() == "pl" else out
+
+
+def fmt_num(x: float, digits: int = 1) -> str:
+    """fixed-point number, with a decimal comma in Polish"""
+    out = f"{x:.{digits}f}"
+    return out.replace(".", ",") if get_lang() == "pl" else out
 
 
 def fmt_int(n: float) -> str:

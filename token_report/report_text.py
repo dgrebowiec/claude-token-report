@@ -16,10 +16,10 @@ from .naming import Namer
 from .options import describe_plan, no_comparison_note
 from .pricing import TOKEN_TYPES, TYPE_WEIGHTS, model_weight, type_name, unknown_models
 from .session_detail import SessionDetail, effort_name, fmt_duration, ultracode_text
-from .stats import (CAUSE_COMPACT, CAUSE_EXPIRED, CAUSE_MODEL, CAUSE_OTHER, CAUSES, CTX_BUCKETS,
-                    FEW_CALLS, GAP_BUCKETS, LONG_CONTEXT, TOP_REBUILDS, Bucket, Stats,
-                    cache_hit, ctx_growth, timeline_kind)
-from .tips import tips
+from .stats import (CAUSE_BG_WAIT, CAUSE_COMPACT, CAUSE_EXPIRED, CAUSE_MODEL, CAUSE_OTHER, CAUSE_SUB_EXPIRED,
+                    CAUSES, CTX_BUCKETS, FEW_CALLS, GAP_BUCKETS, LONG_CONTEXT, TOP_REBUILDS, Bucket, Stats,
+                    cache_hit, cache_write_share, ctx_growth, timeline_kind)
+from .tips import avoidable_count, avoidable_waste, tips
 from .transcripts import TranscriptFile, load
 from .waste import advice, bash_note, skills_note
 
@@ -199,7 +199,10 @@ def _summary(out: _Lines, stats: Stats) -> None:
          highlight=True)
     if hit is not None:
         item(L("trafienia w cache", "cache hit rate"), f"{hit:.1f}%",
-             L("powyżej ~90% to dobry wynik", "above ~90% is good"))
+             L(f"powyżej ~90% to dobry wynik; zapisy do cache to {cache_write_share(stats):.0f}% "
+               f"zużycia ważonego",
+               f"above ~90% is good; cache writes are {cache_write_share(stats):.0f}% of "
+               f"weighted usage"))
     if stats.n_calls:
         ctx_tokens = raw - stats.tokens["output"]
         item(L("średnio na wywołanie", "average per call"), fmt_tok(stats.weighted / stats.n_calls),
@@ -520,7 +523,8 @@ def _session_phases(out: _Lines, ctx: ReportContext) -> None:
         weighted = sum(c.weighted for c in calls)
         raw = sum(c.raw for c in calls)
         max_ctx = max((c.context for c in calls if not c.is_subagent), default=0)
-        tag = L("powiad.", "notif.") if prompt.kind == "notif" else L("prośba", "request")
+        tag = {"notif": L("powiad.", "notif."), "command": L("polec.", "command")}.get(
+            prompt.kind, L("prośba", "request"))
         out.add(f" {s.dim(f'{prompt.time.astimezone():%m-%d %H:%M}')}  {tag:<8}{len(calls):>5} "
                 f"{L('wyw.', 'calls')}{fmt_tok(raw):>8} {L('sur.', 'raw')}"
                 f"{s.bold(f'{fmt_tok(weighted):>7}')} "
@@ -531,7 +535,10 @@ def _session_phases(out: _Lines, ctx: ReportContext) -> None:
 def cause_name(cause: str) -> str:
     return {CAUSE_MODEL: L("zmiana modelu", "model changed"),
             CAUSE_COMPACT: L("po kompakcji", "after compaction"),
+            CAUSE_SUB_EXPIRED: L("przerwa w subagencie (długie narzędzie)",
+                                 "pause inside a subagent (long tool)"),
             CAUSE_EXPIRED: L("przerwa dłuższa niż cache", "pause longer than the cache"),
+            CAUSE_BG_WAIT: L("czekanie na zadanie w tle", "waiting for a background task"),
             CAUSE_OTHER: L("inne", "other")}[cause]
 
 
@@ -541,10 +548,14 @@ def _expired_cache(out: _Lines, stats: Stats) -> None:
     rb = stats.rebuilds
     out.header(L("WYGASŁY CACHE — rozmowa zapisana od nowa",
                  "EXPIRED CACHE — conversation written again"))
-    out.add(" " + s.bold(L(f"takich wywołań: {rb.count}   nadmiarowe zużycie: {fmt_tok(rb.waste)} "
-                           f"({pct(rb.waste, total):.1f}% całości)",
-                           f"such calls: {rb.count}   extra usage: {fmt_tok(rb.waste)} "
-                           f"({pct(rb.waste, total):.1f}% of the total)")), kind="text")
+    # the habit card and the tip count only what could have been avoided (tips.avoidable_*)
+    n_avoid, avoid = avoidable_count(rb), avoidable_waste(rb)
+    out.add(" " + s.bold(L(f"takich wywołań: {rb.count} (do uniknięcia: {n_avoid})   nadmiarowe "
+                           f"zużycie: {fmt_tok(rb.waste)} ({pct(rb.waste, total):.1f}% całości), "
+                           f"do uniknięcia: {fmt_tok(avoid)} ({pct(avoid, total):.1f}%)",
+                           f"such calls: {rb.count} (avoidable: {n_avoid})   extra usage: "
+                           f"{fmt_tok(rb.waste)} ({pct(rb.waste, total):.1f}% of the total), "
+                           f"avoidable: {fmt_tok(avoid)} ({pct(avoid, total):.1f}%)")), kind="text")
     out.add()
     out.note(L(
         "Cache trzyma rozmowę 5 minut albo 1 godzinę od ostatniego użycia (transkrypt "

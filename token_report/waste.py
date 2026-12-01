@@ -1,27 +1,34 @@
 """Avoidable noise: shell commands that dump long output into the conversation, and skills
 that are listed in every conversation but never used (or named in a request and not invoked).
 
-Sizes are estimated from the text of tool results (4 characters ≈ 1 token); a result then
+Sizes are estimated from the text of tool results (≈ 2.1 characters per token); a result then
 stays in the conversation and is re-read on every following call, which the weight accounts for.
 """
 from __future__ import annotations
 
+import bisect
 import collections
+import dataclasses
+import datetime
 import os
 import re
 from dataclasses import dataclass, field
-from typing import (TYPE_CHECKING, DefaultDict, Dict, Iterable, List, Mapping, NamedTuple,
-                    Set, Tuple)
+from typing import (TYPE_CHECKING, Any, DefaultDict, Dict, Iterable, Iterator, List, Mapping,
+                    NamedTuple, Optional, Set, Tuple)
 
 from .classify import command_family, file_commands, limits_output
 from .i18n import L
-from .pricing import W_CACHE_READ, W_WRITE_5M, model_weight
+from .periods import local_day
+from .pricing import REF_PRICE, W_WRITE_1H, W_WRITE_5M, price_for
 
 if TYPE_CHECKING:
     from .transcripts import Call, SessionKey, SessionMeta
 
-CHARS_PER_TOKEN = 4
-NOISY_TOKENS = 2000  # a result this long (≈ 8000 characters) counts as noise ...
+# Measured on real transcripts (context growth after one tool result / its characters):
+# Bash median 2.0 characters per token, Read 2.15 -- Polish text, code and the current
+# tokenizer give about half the classic "4 characters per token".
+CHARS_PER_TOKEN = 2.1
+NOISY_TOKENS = 2000  # a result this long (≈ 4200 characters) counts as noise ...
 TOP_FAMILIES = 8
 TOP_SKILLS = 10
 MIN_NOISY_RUNS = 2  # ... and a command kind is reported after this many such results
@@ -107,6 +114,24 @@ class Skills:
     available: Dict[str, int] = field(default_factory=dict)  # skill -> listing tokens
     used: DefaultDict[str, int] = field(default_factory=lambda: collections.defaultdict(int))
     named: DefaultDict[str, int] = field(default_factory=lambda: collections.defaultdict(int))
+    listings: Dict[Tuple, Dict[str, int]] = field(default_factory=dict)  # session -> skill -> tokens
+
+    def unused_tokens_of(self, key: Tuple) -> int:
+        """tokens of the unused skills' listing lines in one conversation (its own list: project
+        and plugin skills are only in some conversations)"""
+        return sum(t for n, t in self.listings.get(key, {}).items() if not self.used.get(n))
+
+    def mean_unused_tokens(self) -> int:
+        """the same, averaged over the conversations that have a skill listing"""
+        if not self.listings:
+            return 0
+        return round(sum(self.unused_tokens_of(k) for k in self.listings) / len(self.listings))
+
+    def mean_listing_tokens(self) -> int:
+        """tokens of the whole skill listing in a conversation, averaged over those that have one"""
+        if not self.listings:
+            return 0
+        return round(sum(sum(v.values()) for v in self.listings.values()) / len(self.listings))
 
     def unused(self) -> List[SkillRow]:
         rows = [SkillRow(n, t, 0, self.named.get(n, 0)) for n, t in self.available.items()
@@ -131,6 +156,7 @@ class Waste:
     bash_tokens: int = 0  # estimated tokens of all of them
     noisy_tokens: int = 0  # of the unlimited noisy ones
     noisy_weighted: float = 0.0
+    noisy_excess_weighted: float = 0.0  # the part of them above NOISY_TOKENS: what a limit would save
     families: List[Family] = field(default_factory=list)
     skills: Skills = field(default_factory=Skills)
 
@@ -141,35 +167,103 @@ class Waste:
 
 # --------------------------------------------------------------------------- bash noise
 
-def _bash_noise(calls: Iterable["Call"], out: Waste) -> None:
+class ToolResult(NamedTuple):
+    """one tool use of a call, with the estimated size of its result"""
+    call: "Call"
+    tool_id: Any
+    name: str
+    input: Dict[str, Any]
+    tokens: Optional[int]  # None when the transcript has no result for it
+    later: int  # calls after this one in the same conversation file (they re-read the result)
+
+
+def compaction_times(sessions: Optional[Mapping["SessionKey", "SessionMeta"]]
+                     ) -> Dict[Any, List[datetime.datetime]]:
+    """/compact times per conversation file, sorted"""
+    out: DefaultDict[Any, List[datetime.datetime]] = collections.defaultdict(list)
+    for meta in (sessions or {}).values():
+        for c in meta.compactions:
+            out[c[1]].append(c[0])
+    for times in out.values():
+        times.sort()
+    return out
+
+
+def iter_tool_results(calls: Iterable["Call"],
+                      sessions: Optional[Mapping["SessionKey", "SessionMeta"]] = None
+                      ) -> Iterator[ToolResult]:
+    """every tool use, conversation file by file in time order. The re-reads (`later`) of a
+    loaded call come from the whole loaded window (`Call.later`: up to the next /compact, which
+    drops the result), so a filter does not cut them; for a call built by hand they are counted
+    in `calls`, and with `sessions` stop at the next /compact of the conversation."""
+    compactions = compaction_times(sessions)
     by_file: DefaultDict[Tuple, List["Call"]] = collections.defaultdict(list)
     for call in calls:
         by_file[call.file_key].append(call)
-    families: Dict[str, Family] = {}
-    for file_calls in by_file.values():
+    for file_key, file_calls in by_file.items():
         file_calls.sort(key=lambda c: c.time)
+        comp = compactions.get(file_key)
+        times = [c.time for c in file_calls] if comp else []
         for index, call in enumerate(file_calls):
             later = len(file_calls) - index - 1
+            if comp:
+                i = bisect.bisect_right(comp, call.time)
+                if i < len(comp):
+                    later = min(later, max(0, bisect.bisect_left(times, comp[i]) - index - 1))
+            if call.later is not None:
+                later = call.later
             for tool_id, (name, tool_input) in call.tools.items():
-                if name != "Bash" or tool_id not in call.result_chars:
-                    continue
-                command = str((tool_input or {}).get("command") or "")
-                tokens = call.result_chars[tool_id] // CHARS_PER_TOKEN
-                out.bash_results += 1
-                out.bash_tokens += tokens
-                fam = families.setdefault(command_family(command), Family(""))
-                fam.runs += 1
-                if tokens < NOISY_TOKENS:
-                    continue
-                fam.noisy += 1
-                if limits_output(command):
-                    continue
-                weighted = tokens * model_weight(call.model) * (W_WRITE_5M + W_CACHE_READ * later)
-                fam.unlimited += 1
-                fam.tokens += tokens
-                fam.weighted += weighted
-                if tokens > fam.biggest:
-                    fam.biggest, fam.example = tokens, command
+                chars = call.result_chars.get(tool_id)
+                yield ToolResult(call, tool_id, name, tool_input or {},
+                                 None if chars is None else int(chars / CHARS_PER_TOKEN), later)
+
+
+def result_weight(tokens: float, res: ToolResult) -> float:
+    """what a result costs in weighted tokens. The next call of the conversation writes it to
+    the cache (1 h when that call writes the 1 h cache, else 5 min) and every call after that
+    reads it again (`later - 1` reads), at the price of the writing call's model and prompt
+    length. Nothing when no call follows. For a call built by hand (`Call.later` unknown) the
+    write is assumed 5 min, at the result call's model without the long-prompt price."""
+    later = res.later
+    if later <= 0:
+        return 0.0
+    call = res.call
+    writer = call.next if call.later is not None else None
+    if call.later is not None and writer is None:
+        return 0.0
+    if writer is None:
+        p_in, _p_out, p_cache_read = price_for(call.model)
+        w_write = W_WRITE_5M
+    else:
+        p_in, _p_out, p_cache_read = price_for(writer.model, writer.context)
+        w_write = W_WRITE_1H if writer.tokens.get("cache_write_1h", 0) > 0 else W_WRITE_5M
+    return tokens * (p_in * w_write + p_cache_read * (later - 1)) / REF_PRICE
+
+
+def _bash_noise(calls: Iterable["Call"], out: Waste,
+                sessions: Optional[Mapping["SessionKey", "SessionMeta"]] = None) -> None:
+    families: Dict[str, Family] = {}
+    for res in iter_tool_results(calls, sessions):
+        if res.name != "Bash" or res.tokens is None:
+            continue
+        command = str(res.input.get("command") or "")
+        tokens = res.tokens
+        out.bash_results += 1
+        out.bash_tokens += tokens
+        fam = families.setdefault(command_family(command), Family(""))
+        fam.runs += 1
+        if tokens < NOISY_TOKENS:
+            continue
+        fam.noisy += 1
+        if limits_output(command):
+            continue
+        weighted = result_weight(tokens, res)
+        fam.unlimited += 1
+        fam.tokens += tokens
+        fam.weighted += weighted
+        out.noisy_excess_weighted += result_weight(tokens - NOISY_TOKENS, res)
+        if tokens > fam.biggest:
+            fam.biggest, fam.example = tokens, command
     for name, fam in families.items():
         fam.name = name
     reported = [f for f in families.values() if f.unlimited >= MIN_NOISY_RUNS]
@@ -207,17 +301,24 @@ def _session_mentions(skill_names: Iterable[str], prompts: str, tools: List[Tupl
 
 
 def _skill_usage(calls: Iterable["Call"], sessions: Mapping["SessionKey", "SessionMeta"],
-                 out: Waste) -> None:
+                 out: Waste, span: Tuple[Optional[datetime.date], Optional[datetime.date]] = (None, None)
+                 ) -> None:
+    """only the sessions that have calls here, and only their requests inside `span` (local days)"""
     tools_by_session: DefaultDict[Tuple, List[Tuple[str, dict]]] = collections.defaultdict(list)
     for call in calls:
         tools_by_session[call.session_key].extend(call.tools.values())
 
     skills = out.skills
-    for key, meta in sessions.items():
+    for key in tools_by_session:
+        meta = sessions.get(key)
+        if meta is None:
+            continue
+        meta = dataclasses.replace(meta, prompts=[p for p in meta.prompts
+                                                  if _day_in_span(p.time, span)])
         used = {str((i or {}).get("skill") or "") for n, i in tools_by_session.get(key, [])
                 if n == "Skill"}
         used.update(p.text.split()[0].lstrip("/") for p in meta.prompts  # typed /skill-name
-                    if p.kind == "prompt" and p.text.startswith("/")
+                    if p.kind in ("command", "skill_command") and p.text.startswith("/")
                     and p.text.split()[0].lstrip("/") in meta.skills)
         used.discard("")
         for skill in used:
@@ -225,29 +326,39 @@ def _skill_usage(calls: Iterable["Call"], sessions: Mapping["SessionKey", "Sessi
         if not meta.skills:
             continue
         skills.conversations += 1
+        skills.listings[key] = {skill: int(chars / CHARS_PER_TOKEN)
+                                for skill, chars in meta.skills.items()}
         for skill, chars in meta.skills.items():
-            skills.available[skill] = max(skills.available.get(skill, 0), chars // CHARS_PER_TOKEN)
+            skills.available[skill] = max(skills.available.get(skill, 0), int(chars / CHARS_PER_TOKEN))
         prompts = " ".join(p.text for p in meta.prompts if p.kind == "prompt")
         for skill in _session_mentions(meta.skills, prompts, tools_by_session.get(key, [])):
             if skill not in used:
                 skills.named[skill] += 1
 
 
-def find_waste(calls: List["Call"], sessions: Mapping["SessionKey", "SessionMeta"]) -> Waste:
+def _day_in_span(t: datetime.datetime,
+                 span: Tuple[Optional[datetime.date], Optional[datetime.date]]) -> bool:
+    first, last = span
+    day = local_day(t)
+    return not ((first and day < first) or (last and day > last))
+
+
+def find_waste(calls: List["Call"], sessions: Mapping["SessionKey", "SessionMeta"],
+               span: Tuple[Optional[datetime.date], Optional[datetime.date]] = (None, None)) -> Waste:
     out = Waste()
-    _bash_noise(calls, out)
-    _skill_usage(calls, sessions, out)
+    _bash_noise(calls, out, sessions)
+    _skill_usage(calls, sessions, out, span)
     return out
 
 
 def bash_note() -> str:
     return L(
-        "Rozmiary to szacunek z długości wyników narzędzi (4 znaki ≈ 1 token); wynik zostaje w "
+        "Rozmiary to szacunek z długości wyników narzędzi (ok. 2,1 znaku ≈ 1 token); wynik zostaje w "
         "rozmowie i jest czytany ponownie przy kolejnych wywołaniach (do /compact), stąd kolumna "
         "„ważone”. „Szum” = wynik ≥ " + str(NOISY_TOKENS) + " tokenów z polecenia bez flagi "
         "ciszy, filtra w potoku ani przekierowania; nie każdy taki wynik jest zbędny — czasem "
         "potrzebujesz całości. W łańcuchu poleceń (a && b) liczone jest ostatnie.",
-        "Sizes are estimated from the length of tool results (4 characters ≈ 1 token); a result "
+        "Sizes are estimated from the length of tool results (about 2.1 characters ≈ 1 token); a result "
         "stays in the conversation and is re-read on later calls (until /compact), hence the "
         "'weighted' column. 'Noise' = a result of ≥ " + str(NOISY_TOKENS) + " tokens from a "
         "command with no quiet flag, pipe filter or redirect; not every such result is "

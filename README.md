@@ -9,6 +9,99 @@ looking up in every new conversation, with a draft of what to add to `CLAUDE.md`
 - sends nothing and calls no API, so it uses **0 tokens**
 - Python 3.8+, standard library only, no dependencies
 - English by default, Polish with `-l pl`
+- Supported systems: Linux (tested by hand); macOS and Windows are covered by CI
+  ([![tests](https://github.com/dgrebowiec/claude-token-report/actions/workflows/tests.yml/badge.svg)](https://github.com/dgrebowiec/claude-token-report/actions/workflows/tests.yml))
+
+## Dashboard
+
+An interactive dashboard in the browser: a local server recalculates the data on the fly and runs as long
+as the command does (Ctrl+C stops it). It shows the same numbers as the report, with filters, charts over
+time and a habit card that tells you what to change to use fewer tokens.
+
+![Dashboard](docs/screenshots/dashboard-overview.png)
+
+<table>
+<tr>
+<td><img src="docs/screenshots/dashboard-habits.png" alt="Habits"><br><sub>Habits: what to change, ranked by cost</sub></td>
+<td><img src="docs/screenshots/dashboard-sessions.png" alt="Sessions"><br><sub>Sessions: every conversation, heaviest first</sub></td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/dashboard-session.png" alt="One session"><br><sub>One session: context, compactions, cache rewrites</sub></td>
+<td><img src="docs/screenshots/dashboard-trend.png" alt="Trend"><br><sub>Trend: habit score week by week</sub></td>
+</tr>
+<tr>
+<td><img src="docs/screenshots/dashboard-cache.png" alt="Cache"><br><sub>Cache: hit rate, rewrites after pauses</sub></td>
+<td><img src="docs/screenshots/dashboard-tools.png" alt="Tools"><br><sub>Tools: tool usage, biggest results, Bash noise</sub></td>
+</tr>
+</table>
+
+<sub>Screenshots use synthetic demo data.</sub>
+
+```bash
+claude-token-report dashboard                 # starts the server and opens the browser
+python3 -m token_report dashboard -l pl       # from a clone, in Polish
+claude-token-report dashboard --no-browser --port 9000 --days 30 --private
+claude-token-dashboard --session current   # shortcut command, same options
+```
+
+`claude-token-dashboard` is the same as `claude-token-report dashboard` (also `python3 -m token_report.dashboard`).
+The default port is `8765`, so a second start does not fail when the dashboard already runs there (same with an explicit `--port`): it prints
+"Dashboard already running at ..." and just opens the browser (the running server keeps its own `--days`;
+`--private` is never served by a server started without it, so that is an error). `--session current` opens the
+newest session of the current directory's project right away (`--session ID` opens that one); it works with a
+new and with a running server. With `claude-token-report`, `dashboard` must be the **first** argument. Options:
+
+**Remembered port.** Without `--port` the port is taken from, in order: env `CLAUDE_TOKEN_REPORT_PORT`, the saved
+setting `dashboard_port` (`claude-token-dashboard --port 9000 --save-port` writes it), then `8765`. Such a port
+behaves like the default (our running dashboard is reused, a foreign program means a free port plus one line),
+and one line names the source when it is not the default. An invalid value (not 1-65535) is ignored with a warning.
+
+| option | meaning |
+|---|---|
+| `--port N` | server port (default `8765`: our own dashboard there is reused; if another program holds it, a free port is used and one line says so. An explicit `--port N` has no fallback: a foreign program is an error. `--port 0` = any free port) |
+| `--save-port` | with `--port N`: save N as the default port (setting `dashboard_port` in the settings file next to the report settings) and start. Without `--port` it is an error |
+| `--no-browser` | don't open the browser, only print the address |
+| `--days N` | load only the last N days (default: the whole history) |
+| `--dir DIR` | transcripts dir (default `~/.claude/projects`) |
+| `--private` | hide project names and prompt text |
+| `--session ID\|current` | open this session (or the newest of the current directory's project) |
+| `-l en\|pl` | interface language (default `en`) |
+
+The filters at the top (7 days, 30 days, all, a custom range, project, model) apply to every view, and
+the view and filters live in the address, so a link or a refresh keeps them. It opens on the last 7 days
+(an address without `p` means 7 days; 30 days is `p=30d`); the Trend view without `p` covers the whole loaded history. Views:
+
+- **Overview**: weighted tokens, cache hit, calls, sessions, usage over time and the top signals from the habit card.
+- **Habits**: the habit card: for each area good / needs work / bad, what it costs, what to do first and the data behind it, plus an overall score.
+- **Efficiency**: how much work you get for the tokens (tasks, commits, lines, files, sessions), over time and before / after a date you pick.
+- **Cache**: cache hit, rewrites after pauses, re-read files and the constant overhead.
+- **Context**: how usage grows with conversation length and which long conversations lack `/compact`.
+- **Tools**: tool usage, the biggest results, Bash noise, used and unused skills.
+- **Models and projects**: usage by model and project; a click sets the filter.
+- **Sessions**: a searchable session list; open one for its timeline of calls, context, cache rewrites and tools.
+- **Trend**: the habit card week by week and recent weeks against earlier ones (or full weeks before / after a split date you pick; partial weeks are always left out).
+
+Every tab except Overview has a chart over time, and every metric has a `?` with an explanation. Drag across
+a chart over time with the mouse to narrow the whole screen to the selected days or weeks (a bar at the top says
+so); “Back to the chosen range” or a double-click on the chart returns to the period chosen in the filters.
+On a session, dragging across its timeline narrows the rest of the session screen to those calls.
+
+**Language and raw tokens.** The `PL | EN` button in the header switches the language; the choice is remembered in the browser (`-l` sets the default). Next to the weighted token counts, the raw count is shown in brackets.
+
+**Privacy.** The server listens on `127.0.0.1` only (there is no option to change that), rejects requests
+with a foreign `Host` header, loads nothing from outside and sends nothing anywhere. It uses no tokens.
+Use `--private` before sharing a screenshot. Details: [docs/references/dashboard.md](docs/references/dashboard.md).
+
+## What's new
+
+**v1.4.0**: the [interactive dashboard](#dashboard) (`claude-token-report dashboard`). It is opt-in, runs only
+on your machine (localhost) and nothing starts automatically. See [CHANGELOG.md](CHANGELOG.md).
+
+A one-line notice about it appears at the top of the reports for a while: in the terminal report
+(only when it is shown on a terminal) for a week after it first appeared there, in the HTML report for
+a day after the first HTML report showed it. The first-shown times are kept in
+`~/.claude/claude-token-report-news.json`. It is never shown with `--dry-run`, `--no-news`,
+a redirected text report or the `dashboard` command. `--no-news` switches it off.
 
 ## Example
 
@@ -24,7 +117,7 @@ Real usage from one week, with project names, file names and prompts hidden (`--
  model calls                      5 386   42 conversations, 88 subagents
  raw tokens                      778.8M   all tokens counted equally
  weighted tokens                  85.7M   main measure — load on your limit (--explain)
- cache hit rate                   96.5%   above ~90% is good
+ cache hit rate                   96.5%   above ~90% is good; cache writes are 37% of weighted usage
  average per call                   16k   weighted; avg context 144k
 
 -- TOKEN TYPES — raw vs weighted -----------------------------------------------------------
@@ -90,7 +183,7 @@ The bar after `│` shows the row's share of the total (in the period table: of 
  model calls                      5 386   42 conversations, 88 subagents
  raw tokens                      778.8M   all tokens counted equally
  weighted tokens                  85.7M   main measure — load on your limit (--explain)
- cache hit rate                   96.5%   above ~90% is good
+ cache hit rate                   96.5%   above ~90% is good; cache writes are 37% of weighted usage
  average per call                   16k   weighted; avg context 144k
 
 -- TOKEN TYPES — raw vs weighted -----------------------------------------------------------
@@ -263,7 +356,7 @@ The bar after `│` shows the row's share of the total (in the period table: of 
 
 **HTML** (`--html report.html`), the top of the page; every number has a `?` with an explanation:
 
-![HTML report](docs/report-html.png)
+![HTML report](docs/screenshots/report-html.png)
 
 ## Install
 
@@ -307,8 +400,8 @@ python3 claude_token_report.py --short          # main numbers, activities, mode
 python3 claude_token_report.py --bash --long    # the default report + Bash noise, longer tables
 python3 claude_token_report.py --only models,cache      # only these elements (and the summary)
 python3 claude_token_report.py --list           # recent sessions
-python3 claude_token_report.py --session 1a2b   # one session in detail (no value = the latest)
-python3 claude_token_report.py --session 1a2b --short    # the session details, activities and phases
+python3 claude_token_report.py --session 1a2b3c   # one session in detail (no value = the latest)
+python3 claude_token_report.py --session 1a2b3c --short  # the session details, activities and phases
 python3 claude_token_report.py --html report.html --private   # shareable HTML, no names or prompts
 python3 claude_token_report.py --md report.md --daily            # Markdown for Claude to analyze (every section by default, with task and glossary)
 python3 claude_token_report.py --short --diff --dry-run          # what the report would contain, nothing read
@@ -323,11 +416,11 @@ In the HTML report every metric has a `?` you can hover over or tap for an expla
 
 ## One session in detail
 
-`--session <id>` (an id or its prefix from `--list`) adds **SESSION DETAILS** to the report:
+`--session <id>` (the full id from `--list`, or a prefix of at least 6 characters; a piece from the middle of an id does not match) adds **SESSION DETAILS** to the report:
 
 - project, git branch, Claude Code version, start, end and duration, requests and compactions
 - cache rewrites (how many times the conversation was written again, the extra usage and the
-  longest pause before one) and calls at a context of 150k tokens or more
+  longest pause before one) and calls at a context of 200k tokens or more
 - every model with its calls (and how many of them subagents made), input, cache read, cache write,
   output and weighted tokens
 - the effort level of the calls (`low` ... `max`), whether **ultracode** was on (when it was switched
@@ -384,6 +477,11 @@ cannot work stops with an error; nothing is dropped without a word.
 | elements | the summary (always) + `activities`, `models`, `sessions`, `tips`, `time`, `breakdown`, `cache`, `bash`, `skills`, `map` | saved configuration, `--short` / `--full`, `--only`, section flags |
 | table length | `compact` (rankings of 5 rows) or `long` (10 rows) | saved configuration, `--full`, `--long` |
 | modifiers | `--diff`, `--daily` | flags |
+
+### Output flags
+
+`--html FILE`, `--md FILE`, `--dry-run`, `--private` and `--no-news` (no what's-new notice; see
+[What's new](#whats-new)).
 
 ### Elements
 
@@ -544,7 +642,7 @@ writes the new format.
 
 Two sections look for avoidable cost:
 
-- **BASH NOISE**: shell results of 2000 tokens or more (estimated as 4 characters per token)
+- **BASH NOISE**: shell results of 2000 tokens or more (estimated as ~2.1 characters per token, measured on real transcripts)
   from a command with no quiet flag (`-q`, `--stat`, `--oneline` ...), no filter in the pipe
   (`head`, `tail`, `grep`, `wc` ...) and no redirect to a file. A result stays in the
   conversation and is re-read on every following call, so the report also gives it a
@@ -571,7 +669,7 @@ only what the transcripts record, with no estimated savings:
   A pause shorter than that lifetime (`< 5 min`, and with the 1-hour cache also `5-60 min`) means the rewrite was not caused by
   time (for example a model switch or a change earlier in the conversation). Next come the sessions with
   the most rewrites, and the largest single events.
-- **LONG CONVERSATIONS**: calls made at a context of 150k tokens or more, how many conversations
+- **LONG CONVERSATIONS**: calls made at a context of 200k tokens or more, how many conversations
   reached that size, and how many of them were never compacted with `/compact`. It is the weighted
   usage of those calls. It is not what `/compact` would save: the context after compaction is unknown,
   so that number cannot be calculated.

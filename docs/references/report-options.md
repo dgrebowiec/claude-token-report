@@ -202,7 +202,7 @@ Przykład — `--short --diff` (en):
 
 - katalog (`--dir` albo `~/.claude/projects`) nie jest sprawdzany — `--dir /nieistniejący --dry-run` działa,
   wynik mówi „(nie sprawdzano)”;
-- `--session ID` nie jest szukana („szukana dopiero przy raporcie”); bez okresu — „cała sesja”;
+- `--session ID`: pełne id albo prefiks min. 6 znaków (bez dopasowania w środku id), `latest`/`last` bez zmian; nie jest szukana („szukana dopiero przy raporcie”); bez okresu — „cała sesja”;
 - plik z `--html` / `--md` nie powstaje („(nie zapisano)”).
 
 Treść (`options.describe_dry_run`, dwujęzyczna): okres (`periods.period_label`, ten sam co w nagłówku raportu),
@@ -257,6 +257,17 @@ Przykład — konfiguracja `{"level":"compact","elements":["activities","session
    Więcej szczegółów: --time --breakdown --cache --project-map  albo --full (wszystko)
    Bez konfiguracji: --no-config · zmiana: --configure · tokeny surowe i ważone: --explain
 ```
+
+## Wiadomość o nowościach (`--no-news`)
+
+`token_report/news.py`: jednowierszowa wiadomość na górze raportu tekstowego (tylko na terminalu) i
+baner w HTML. Pokazuje się przez pewien czas od pierwszego wyświetlenia: w terminalu 7 dni (`TEXT_DAYS`),
+w HTML 1 dzień (`HTML_DAYS`), każdy rodzaj raportu liczony osobno. Przy pierwszym wyświetleniu zapisuje
+`{"announced": NEWS_ID, "version": ..., "text"|"html": <czas unix>}` w
+`~/.claude/claude-token-report-news.json` (obok konfiguracji; `CLAUDE_TOKEN_REPORT_NEWS` ustawia ścieżkę,
+`CLAUDE_TOKEN_REPORT_CONFIG` przenosi też ten plik). Nowe ogłoszenie = nowy `NEWS_ID` (zegar startuje od nowa; zapis w starym formacie bez czasów też). Nie pokazuje się
+i nie zapisuje przy `--no-news`, `--dry-run`, `--md`, przekierowanym tekście ani w `dashboard`. Błąd zapisu
+jest ignorowany. Testy: `tests/test_news.py`.
 
 ## Konfigurator (`--configure`): ekran podsumowania
 

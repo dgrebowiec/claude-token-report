@@ -1,6 +1,7 @@
 __pycache__/
 *.pyc
 *.html
+!/token_report/assets/dashboard/*.html
 build/
 *.egg-info/
 dist/

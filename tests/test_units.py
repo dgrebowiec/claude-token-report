@@ -7,7 +7,20 @@ from token_report.classify import NO_TOOL, classify_bash, classify_tool
 from token_report.formatting import arrow, bar, fmt_change, fmt_tok, short, short_right
 from token_report.naming import Namer
 from token_report.periods import parse_day, resolve_window
-from token_report.pricing import model_weight, split_usage, weighted_by_type
+from token_report.pricing import approx_models, model_weight, price_for, split_usage, weighted_by_type
+
+
+class CtxGrowthTest(unittest.TestCase):
+    def test_only_buckets_above_100k_count(self):
+        from token_report.stats import Stats, ctx_growth
+        s = Stats()
+        for name, calls in (("< 50k", 34), ("50-100k", 72)):
+            s.by_context[name].calls = calls
+            s.by_context[name].weighted = calls * 10.0
+        self.assertIsNone(ctx_growth(s))
+        s.by_context["100-200k"].calls = 40
+        s.by_context["100-200k"].weighted = 40 * 15.0
+        self.assertEqual(ctx_growth(s)[2], "100-200k")
 
 
 class ClassifyBashTest(unittest.TestCase):
@@ -56,6 +69,17 @@ class ClassifyToolTest(unittest.TestCase):
 
 
 class PricingTest(unittest.TestCase):
+    def test_family_only_models_are_approximate(self):
+        for model in ("claude-haiku-5", "claude-opus-4-9", "claude-sonnet-9"):
+            price_for(model)
+        price_for("claude-opus-5-5")
+        price_for("claude-sonnet-4-5")
+        approx = approx_models()
+        self.assertIn("claude-haiku-5", approx)
+        self.assertIn("claude-opus-4-9", approx)
+        self.assertNotIn("claude-opus-5-5", approx)
+        self.assertNotIn("claude-sonnet-4-5", approx)
+
     def test_split_usage_with_and_without_ttl_split(self):
         new = split_usage({"input_tokens": 3, "cache_read_input_tokens": 100,
                            "cache_creation_input_tokens": 30, "output_tokens": 7,
@@ -96,6 +120,10 @@ class FormattingTest(unittest.TestCase):
         self.assertEqual(fmt_tok(12_345), "12k")
         self.assertEqual(fmt_tok(3_400_000), "3.4M")
         self.assertEqual(fmt_tok(2_500_000_000), "2.50B")
+        # unit boundaries: round first, then pick the unit
+        self.assertEqual(fmt_tok(999.6), "1k")
+        self.assertEqual(fmt_tok(999_600), "1.0M")
+        self.assertEqual(fmt_tok(999_960_000), "1.00B")
 
     def test_change_and_arrow(self):
         self.assertEqual(fmt_change(150, 100), "+50%")
@@ -132,6 +160,23 @@ class NamerTest(unittest.TestCase):
         self.assertEqual(namer.agent_type("my-reviewer"), "agent-1")
         self.assertEqual(namer.agent_type("my-reviewer"), "agent-1")
         self.assertEqual(Namer(private=False).agent_type("my-reviewer"), "my-reviewer")
+
+    def test_plural_forms(self):
+        forms = (("wynik", "wyniki", "wyników"), ("result", "results"))
+        i18n.set_lang("pl")
+        try:
+            self.assertEqual([i18n.plural(n, *forms) for n in (1, 2, 5, 12, 22, 25)],
+                             ["wynik", "wyniki", "wyników", "wyników", "wyniki", "wyników"])
+        finally:
+            i18n.set_lang("en")
+        self.assertEqual([i18n.plural(n, *forms) for n in (1, 2)], ["result", "results"])
+
+    def test_private_hides_mcp_servers_in_activities(self):
+        namer = Namer(private=True)
+        self.assertEqual(namer.activity("mcp:secret-server"), "mcp:mcp-1")
+        self.assertEqual(namer.mcp("secret-server"), "mcp-1")  # the same name as in Tools
+        self.assertEqual(namer.activity("read"), "read")
+        self.assertEqual(Namer(private=False).activity("mcp:secret-server"), "mcp:secret-server")
 
 
 class PeriodsTest(unittest.TestCase):
@@ -171,3 +216,15 @@ class PeriodsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FmtTokLocalTest(unittest.TestCase):
+    def test_decimal_comma_in_polish(self):
+        from token_report.formatting import fmt_tok_local
+        try:
+            i18n.set_lang("pl")
+            self.assertEqual(fmt_tok_local(20_000_000), "20,0M")
+            i18n.set_lang("en")
+            self.assertEqual(fmt_tok_local(20_000_000), "20.0M")
+        finally:
+            i18n.set_lang("en")

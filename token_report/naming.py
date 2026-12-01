@@ -26,6 +26,7 @@ class Namer:
         self._files: Dict[str, str] = {}
         self._agents: Dict[str, str] = {}
         self._skills: Dict[str, str] = {}
+        self._mcp: Dict[str, str] = {}
 
     def project(self, meta: Optional[SessionMeta], proj_dir: str) -> str:
         cwd = meta.cwd if meta else None
@@ -66,6 +67,15 @@ class Namer:
         if name not in self._agents:
             self._agents[name] = f"agent-{len(self._agents) + 1}"
         return self._agents[name]
+
+    def mcp(self, server: str) -> str:
+        if not self.private:
+            return server
+        return self._mcp.setdefault(server, f"mcp-{len(self._mcp) + 1}")
+
+    def activity(self, key: str) -> str:
+        """an activity key (classify) with the MCP server anonymised (`mcp:mcp-N`) when private"""
+        return "mcp:" + self.mcp(key[4:]) if key.startswith("mcp:") else key
 
     def skill(self, name: str) -> str:
         if not self.private:

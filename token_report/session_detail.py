@@ -13,7 +13,7 @@ from .hotspots import bash_read_files
 from .i18n import L
 from .naming import Namer
 from .stats import LONG_CONTEXT, SessionRebuilds, iter_rebuilds
-from .transcripts import Call, SessionKey, SessionMeta
+from .transcripts import REQUEST_KINDS, Call, SessionKey, SessionMeta
 
 TOP_FILES = 15
 TOP_SEARCHES = 8
@@ -196,7 +196,7 @@ def session_detail(key: SessionKey, calls: List[Call], meta: Optional[SessionMet
     long_calls = [c for c in calls if not c.is_subagent and c.context >= LONG_CONTEXT]
 
     prompts = meta.prompts if meta else []
-    requests = [p for p in prompts if p.kind == "prompt"]
+    requests = [p for p in prompts if p.kind in REQUEST_KINDS]
     effort_rank = {level: i for i, level in enumerate(EFFORT_ORDER)}
     return SessionDetail(
         session_id=key[1],
@@ -210,7 +210,7 @@ def session_detail(key: SessionKey, calls: List[Call], meta: Optional[SessionMet
         raw=sum(c.raw for c in calls),
         max_context=max((c.context for c in calls if not c.is_subagent), default=0),
         requests=len(requests),
-        notifications=len(prompts) - len(requests),
+        notifications=sum(1 for p in prompts if p.kind == "notif"),
         compactions=len(meta.compactions) if meta else 0,
         rebuilds=rebuilds,
         long_calls=len(long_calls),

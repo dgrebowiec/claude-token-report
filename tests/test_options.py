@@ -263,7 +263,7 @@ class DescribePlanTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {"CLAUDE_TOKEN_REPORT_CONFIG":
                                           os.path.join(home, ".claude", "x.json")}):
             line = describe_plan(plan(saved=Settings(elements=["models"])))[0]
-        self.assertIn("(~/.claude/x.json)", line)
+        self.assertIn("(~/.claude/x.json)", line.replace("\\", "/"))
 
 
 class WarningsForTest(unittest.TestCase):

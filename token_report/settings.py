@@ -60,9 +60,13 @@ def describe_level(level: str) -> str:
 class Settings:
     level: str = "compact"
     elements: List[str] = field(default_factory=lambda: list(DEFAULT_ELEMENTS))
+    dashboard_port: Any = None  # raw saved value (validated by dashboard_port()); kept so the configurator doesn't drop it
 
     def to_dict(self) -> Dict[str, Any]:
-        return {"level": self.level, "elements": list(self.elements)}
+        data: Dict[str, Any] = {"level": self.level, "elements": list(self.elements)}
+        if self.dashboard_port is not None:
+            data["dashboard_port"] = self.dashboard_port
+        return data
 
     def shown(self) -> List[str]:
         """Elements that end up in the report, in report order."""
@@ -88,7 +92,8 @@ def from_dict(data: Any) -> Settings:
         if keep is not None:  # minimal was the short report: only these three fitted in
             elements = [e for e in elements if e in keep] or list(keep)
     return Settings(level=level if level in LEVELS else "compact",
-                    elements=elements or list(DEFAULT_ELEMENTS))
+                    elements=elements or list(DEFAULT_ELEMENTS),
+                    dashboard_port=data.get("dashboard_port"))
 
 
 def load(path: Optional[Path] = None) -> Optional[Settings]:
@@ -105,3 +110,28 @@ def save(settings: Settings, path: Optional[Path] = None) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(settings.to_dict(), indent=2) + "\n", encoding="utf-8")
     return path
+
+
+def parse_port(value: Any) -> Optional[int]:
+    """a TCP port 1-65535 from an int or a numeric string, None for anything else"""
+    if isinstance(value, bool):
+        return None
+    try:
+        port = int(value)
+    except (TypeError, ValueError):
+        return None
+    return port if 1 <= port <= 65535 else None
+
+
+def saved_dashboard_port(path: Optional[Path] = None) -> Any:
+    """the raw `dashboard_port` setting (None when not saved) -- validate with parse_port"""
+    saved = load(path)
+    return saved.dashboard_port if saved else None
+
+
+def save_dashboard_port(port: int, path: Optional[Path] = None) -> Path:
+    """saves the port and keeps the report settings as they are"""
+    path = path or settings_path()
+    current = load(path) or Settings()
+    current.dashboard_port = port
+    return save(current, path)

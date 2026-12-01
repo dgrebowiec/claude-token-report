@@ -68,7 +68,7 @@ class InstructionFilesTest(unittest.TestCase):
             _write(os.path.join(root, ".claude", "rules", "ui", "views.md"), "views\n")
             _write(os.path.join(root, "AGENTS.md"), "agents\n")
             _write(os.path.join(home, ".claude", "CLAUDE.md"), "user prefs\n")
-            names = [os.path.relpath(p, tmp) for p, _ in instruction_files(root, home)]
+            names = [os.path.relpath(p, tmp).replace(os.sep, "/") for p, _ in instruction_files(root, home)]
             self.assertEqual(names, ["home/proj/CLAUDE.md", "home/proj/docs/map.md",
                                      "home/.claude/CLAUDE.md",
                                      "home/proj/.claude/rules/ui/views.md"])

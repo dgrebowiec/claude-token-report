@@ -24,6 +24,13 @@ class Window:
         return self.start is not None and not self.rolling
 
 
+def local_day(t: datetime.datetime) -> datetime.date:
+    """THE day a moment belongs to: its local calendar day. A call or a request that spans
+    midnight belongs to the day of its own timestamp; the text report and the dashboard both use
+    this one rule."""
+    return t.astimezone().date()
+
+
 def midnight(d: datetime.date) -> datetime.datetime:
     """local midnight at the start of calendar day d"""
     return datetime.datetime.combine(d, datetime.time(0)).astimezone()

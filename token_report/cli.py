@@ -15,6 +15,7 @@ from .explain import explain_text
 from .formatting import fmt_tok
 from .i18n import L
 from .naming import Namer
+from . import news
 from .options import OptionsError, ReportPlan, describe_dry_run, parse_only, resolve
 from .periods import (Window, midnight, parse_day, period_label, picked_options,
                       previous_window_start, resolve_window)
@@ -43,7 +44,7 @@ def build_parser() -> argparse.ArgumentParser:
             "zużywa tokenów.\n\n"
             "Dwie miary:\n"
             "  tokeny surowe   cały tekst, który przeszedł przez model, każdy token po równo\n"
-            "  tokeny ważone   te same tokeny liczone wg obciążenia limitu: odczyt z cache x0.1,\n"
+            "  tokeny ważone   te same tokeny liczone wg obciążenia limitu: odczyt z cache x0.1 (x0.05 w Opus 5.5),\n"
             "                  zapis x1.25 (x2 przy cache 1 h), odpowiedź x5, razy waga modelu\n"
             "                  (Opus 5 x1, Sonnet 5 x0.4)\n"
             "Pełne wyjaśnienie i skąd wagi: --explain",
@@ -52,7 +53,7 @@ def build_parser() -> argparse.ArgumentParser:
             "tokens.\n\n"
             "Two measures:\n"
             "  raw tokens       all text that went through the model, every token counted the same\n"
-            "  weighted tokens  the same tokens counted by load on your limit: cache read x0.1,\n"
+            "  weighted tokens  the same tokens counted by load on your limit: cache read x0.1 (x0.05 in Opus 5.5),\n"
             "                   write x1.25 (x2 at 1 h cache), output x5, times the model weight\n"
             "                   (Opus 5 x1, Sonnet 5 x0.4)\n"
             "Full explanation and where the weights come from: --explain"),
@@ -70,9 +71,10 @@ def build_parser() -> argparse.ArgumentParser:
             "  %(prog)s -l pl --only models,cache     tylko te elementy (i podsumowanie)\n"
             "  %(prog)s -l pl --long                  długie tabele, te same elementy\n"
             "  %(prog)s -l pl --full                  wszystkie elementy, długie tabele\n"
-            "  %(prog)s -l pl --session 1a2b3c        szczegóły jednej sesji (id lub prefiks)\n"
+            "  %(prog)s -l pl --session 1a2b3c        szczegóły jednej sesji (id lub prefiks 6+)\n"
             "  %(prog)s -l pl --html raport.html --daily --private   HTML do udostępnienia\n"
-            "  %(prog)s -l pl --short --diff --dry-run   co pokaże raport, bez czytania transkryptów\n\n"
+            "  %(prog)s -l pl --short --diff --dry-run   co pokaże raport, bez czytania transkryptów\n"
+            "  %(prog)s dashboard -l pl               interaktywny dashboard w przeglądarce\n"
             "jak łączą się opcje (okres, zakres, elementy, długość tabel, --diff/--daily):\n"
             "  1. sprzeczne opcje to błąd, np. --short --full, --session --diff, --list --bash\n"
             "  2. --short, --full albo --only zastępują zestaw zapisany przez --configure\n"
@@ -94,9 +96,10 @@ def build_parser() -> argparse.ArgumentParser:
             "  %(prog)s --only models,cache           only these elements (and the summary)\n"
             "  %(prog)s --long                        long tables, the same elements\n"
             "  %(prog)s --full                        every element, long tables\n"
-            "  %(prog)s --session 1a2b3c              one session in detail (id or prefix)\n"
+            "  %(prog)s --session 1a2b3c              one session in detail (id or 6+ prefix)\n"
             "  %(prog)s --html report.html --daily --private   shareable HTML\n"
             "  %(prog)s --short --diff --dry-run      what the report would show, nothing read\n"
+            "  %(prog)s dashboard                     interactive dashboard in the browser\n"
             "  %(prog)s -l pl                         Polish output\n\n"
             "how the options combine (period, scope, elements, table length, --diff/--daily):\n"
             "  1. conflicting options are an error, e.g. --short --full, --session --diff, --list --bash\n"
@@ -136,9 +139,9 @@ def build_parser() -> argparse.ArgumentParser:
     g = ap.add_argument_group(L("zakres i widok", "scope and view"))
     g.add_argument("--session", "-s", metavar="ID", nargs="?", const="latest",
                    help=L("jedna sesja w szczegółach: modele, effort, ultracode, subagenci, "
-                          "pliki (id/prefiks; bez wartości = najnowsza)",
+                          "pliki (id albo prefiks min. 6 znaków; bez wartości = najnowsza)",
                           "one session in detail: models, effort, ultracode, subagents, files "
-                          "(id/prefix; no value = latest)"))
+                          "(id or a prefix of 6+ characters; no value = latest)"))
     g.add_argument("--short", action="store_true",
                    help=L("krótki zestaw: activities, models, sessions (czynności, modele, najcięższe "
                           "rozmowy); zastępuje zapisany zestaw, flagi sekcji dopisują się",
@@ -196,6 +199,9 @@ def build_parser() -> argparse.ArgumentParser:
                           "show what the report would contain (period, elements and where they "
                           "come from, tables, comparison, output) without reading the transcripts "
                           "or writing files"))
+    g.add_argument("--no-news", action="store_true",
+                   help=L("nie pokazuj jednorazowej wiadomości o nowościach na górze raportu",
+                          "do not show the one-time what's-new notice at the top of the report"))
     g.add_argument("--private", action="store_true",
                    help=L("ukryj nazwy projektów, plików i treść próśb (do udostępniania)",
                           "hide project/file names and prompt text (for sharing)"))
@@ -255,12 +261,13 @@ def _load_from(window: Window, args: argparse.Namespace,
     return load_from
 
 
-def _daily_rows(window: Window, calls: List[Call], current: List[Call]) -> List[DayRow]:
+def _daily_rows(window: Window, calls: List[Call], current: List[Call],
+                namer: Namer) -> List[DayRow]:
     first = window.first or current[0].time.astimezone().date()
     last = window.last if window.start is not None else current[-1].time.astimezone().date()
     has_base = window.has_base_day
     series_from = first - datetime.timedelta(days=1) if has_base else first
-    return daily_rows(daily_series(calls, series_from, last), has_base)
+    return daily_rows(daily_series(calls, series_from, last, namer), has_base)
 
 
 def _write_file(path: str, page: str, n_calls: int, weighted: float) -> None:
@@ -299,6 +306,18 @@ def _dry_run(args: argparse.Namespace, plan: ReportPlan, window: Window, root: s
 
 def main(argv: Optional[Sequence[str]] = None) -> None:
     argv = sys.argv[1:] if argv is None else list(argv)
+    if argv and argv[0] == "dashboard":  # a separate command with its own options
+        from .dashboard import server
+        server.main(argv[1:])
+        return
+    if argv and argv[0] == "install-skills":  # opt-in copy of the Claude Code skills
+        from . import install_skills
+        install_skills.main(argv[1:])
+        return
+    if argv and argv[0] == "skill-data":  # plain-text lines for the skills (see skill_data.py)
+        from . import skill_data
+        skill_data.main(argv[1:])
+        return
     i18n.set_lang(i18n.detect_lang(argv))  # an invalid value is reported by argparse below
     ap = build_parser()
     args = ap.parse_args(argv)
@@ -364,7 +383,9 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
                         calls=current, session=args.session, session_key=session_key, plan=plan)
     if session_key:
         ctx.detail = session_detail(session_key, current, sessions.get(session_key), namer)
-    stats = aggregate(current, sessions, namer)
+    # the same day rule as the dashboard: requests of the loaded --diff / --daily baseline days
+    # do not count as this period's
+    stats = aggregate(current, sessions, namer, span=(window.first, window.last))
     prev_stats = None
     if prev_start is not None:
         prev_calls = [c for c in calls if prev_start <= c.time < start]
@@ -372,16 +393,22 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         if plan.has("bash"):  # --diff compares the share of Bash noise
             prev_stats.waste = find_waste(prev_calls, sessions)
         ctx.prev_label = period_label(prev_start, start)
-    daily = _daily_rows(window, calls, current) if args.daily else None
+    daily = _daily_rows(window, calls, current, namer) if args.daily else None
 
     if args.html:
-        _write_file(args.html, html_report(stats, ctx, prev_stats, daily),
+        show_news = not args.no_news and news.is_due("html")
+        _write_file(args.html, html_report(stats, ctx, prev_stats, daily, news=show_news),
                     stats.n_calls, stats.weighted)
+        if show_news:
+            news.mark_seen("html")
     if args.md:
         _write_file(args.md, md_report(stats, ctx, prev_stats, daily),
                     stats.n_calls, stats.weighted)
     if args.html or args.md:
         return
+    if not args.no_news and sys.stdout.isatty() and news.is_due("text"):
+        print(news.text_box(color) + "\n")
+        news.mark_seen("text")
     if prev_stats is not None:
         print(text_diff(stats, prev_stats, ctx, color=color))
         print()
@@ -392,6 +419,8 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
 
 
 def run() -> None:
+    if os.name == "nt":
+        os.system("")  # switches the Windows console to ANSI escape handling (colours, links)
     # e.g. a Windows console or a redirected stdout that can't encode ▲ ▼ … — don't crash
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")
