@@ -8,6 +8,7 @@ from __future__ import annotations
 import collections
 import glob
 import os
+import posixpath
 import re
 from dataclasses import dataclass, field
 from typing import (TYPE_CHECKING, DefaultDict, Dict, Iterable, Iterator, List, Mapping,
@@ -195,14 +196,15 @@ _Lookups = Iterator[Tuple[str, str, List[str]]]
 
 
 def _bash_lookups(command: str) -> _Lookups:
+    # a shell command uses POSIX paths (Git Bash on Windows too): join them with '/'
     for words, base in _with_cd(file_commands(command)):
         for kind, value, paths in _command_lookups(words):
             if base is None:
                 yield kind, value, paths
             elif kind == "symbol":
-                yield kind, value, [os.path.join(base, p) for p in paths] or [base]
+                yield kind, value, [posixpath.join(base, p) for p in paths] or [base]
             else:
-                yield kind, os.path.join(base, value), paths
+                yield kind, posixpath.join(base, value), paths
 
 
 def _with_cd(commands: List[Sequence[str]]) -> Iterator[Tuple[Sequence[str], Optional[str]]]:
@@ -211,7 +213,7 @@ def _with_cd(commands: List[Sequence[str]]) -> Iterator[Tuple[Sequence[str], Opt
     for words in commands:
         if words[0] in ("cd", "pushd"):
             target = words[1] if len(words) > 1 else "~"
-            base = os.path.join(base, target) if base else target
+            base = posixpath.join(base, target) if base else target
         else:
             yield words, base
 

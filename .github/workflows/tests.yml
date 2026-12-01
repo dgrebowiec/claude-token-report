@@ -17,16 +17,32 @@ jobs:
           # macos-latest is arm64: Python 3.8 has no build for it, so 3.9 is the oldest tested there
           - os: macos-latest
             python-version: "3.8"
+          # actions/setup-python has no 3.8 for the current Ubuntu image: uv installs it instead
+          - os: ubuntu-latest
+            python-version: "3.8"
         include:
           - os: macos-latest
             python-version: "3.9"
+          - os: ubuntu-latest
+            python-version: "3.8"
+            uv: true
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
+        if: ${{ !matrix.uv }}
         with:
           python-version: ${{ matrix.python-version }}
+      - uses: astral-sh/setup-uv@v6
+        if: ${{ matrix.uv }}
+        with:
+          python-version: ${{ matrix.python-version }}
+          activate-environment: true
       - name: Install pytest
+        if: ${{ !matrix.uv }}
         run: python -m pip install pytest
+      - name: Install pytest (uv)
+        if: ${{ matrix.uv }}
+        run: uv pip install pytest && python --version
       - name: Smoke test
         run: python -m token_report --help
       - name: Tests

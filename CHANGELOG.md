@@ -39,4 +39,8 @@ All notable changes to this project are documented here. The format follows
 - One local-day rule for the text report and the dashboard; partial weeks are marked and left out
   of trend comparisons.
 
+### Fixed
+- Windows: file paths in session details and `cd` paths in hotspots use `/`, so project files are
+  recognised and no backslashes appear.
+
 Earlier versions: see the git history.
