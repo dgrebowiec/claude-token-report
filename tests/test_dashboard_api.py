@@ -8,7 +8,7 @@ import unittest
 from unittest import mock
 from urllib.parse import quote
 
-from tests.test_end_to_end import (PROJECT, SESSION, _assistant, _ts, _usage, _user,
+from tests.test_end_to_end import (T0 as _T0, PROJECT, SESSION, _assistant, _ts, _usage, _user,
                                    _write_jsonl, make_transcripts)
 from token_report import habits as habits_module, i18n
 from token_report.dashboard import api
@@ -44,12 +44,16 @@ def make_two_projects(root):
 class _ServerCase(unittest.TestCase):
     private = False
 
+    @staticmethod
+    def make(root):
+        make_two_projects(root)
+
     @classmethod
     def setUpClass(cls):
         i18n.set_lang("en")
         cls.tmp = tempfile.TemporaryDirectory()
         cls.root = os.path.join(cls.tmp.name, "projects")
-        make_two_projects(cls.root)
+        cls.make(cls.root)
         cls.srv = dash.DashboardServer(0, root=cls.root, private=cls.private)
         cls.thread = threading.Thread(target=cls.srv.serve_forever, daemon=True)
         cls.thread.start()
@@ -104,23 +108,44 @@ class ApiTest(_ServerCase):
     def test_timeline_has_every_day_of_the_range(self):
         data = self.get_json("/api/overview?from=2026-08-30&to=2026-09-04")
         per = data["timeline"]["periods"]
-        self.assertEqual([p["key"] for p in per], ["2026-08-30", "2026-08-31", "2026-09-01",
-                                                    "2026-09-02", "2026-09-03", "2026-09-04"])
-        self.assertEqual([p["calls"] for p in per][:2] + [p["calls"] for p in per][4:], [0, 0, 0, 0])
-        self.assertEqual(per[0]["weighted"], 0)
-        self.assertGreater(per[2]["weighted"], 0)
+        # the days before the first call of the store are not drawn (K4)
+        self.assertEqual([p["key"] for p in per], ["2026-09-01", "2026-09-02", "2026-09-03", "2026-09-04"])
+        self.assertEqual([p["calls"] for p in per][2:], [0, 0])
+        self.assertGreater(per[0]["weighted"], 0)
         cache = self.get_json("/api/cache?from=2026-08-30&to=2026-09-04")
-        self.assertEqual(len(cache["series"]["keys"]), 6)
+        self.assertEqual(len(cache["series"]["keys"]), 4)
 
     def test_timeline_by_week_has_every_week(self):
-        data = self.get_json("/api/overview?from=2026-07-01&to=2026-09-30")
+        data = self.get_json("/api/overview?from=2026-07-01&to=2026-10-31")
         tl = data["timeline"]
         self.assertEqual(tl["kind"], "week")
         keys = [p["key"] for p in tl["periods"]]
-        self.assertEqual(keys[0], "2026-06-29")
-        self.assertEqual(keys[-1], "2026-09-28")
-        self.assertEqual(len(keys), 14)
+        self.assertEqual(keys[0], "2026-08-31")  # Monday of the first day of data
+        self.assertEqual(keys[-1], "2026-10-26")
+        self.assertEqual(len(keys), 9)
         self.assertEqual(sum(1 for p in tl["periods"] if p["calls"]), 1)
+
+    def test_span_before_the_data_starts_at_the_first_day_and_kind_follows(self):
+        data = self.get_json("/api/overview?from=2020-01-01&to=2026-09-10")
+        tl = data["timeline"]
+        self.assertEqual(tl["kind"], "day")  # 10 days, not 2400
+        self.assertEqual(tl["periods"][0]["key"], "2026-09-01")
+        self.assertEqual(len(tl["periods"]), 10)
+
+    def test_span_in_the_future_ends_today(self):
+        import datetime
+        data = self.get_json("/api/overview?from=2026-09-01&to=2099-01-31")
+        tl = data["timeline"]
+        today = datetime.date.today()
+        last = tl["periods"][-1]["key"]
+        if tl["kind"] == "week":
+            today -= datetime.timedelta(days=today.weekday())
+        self.assertEqual(last, today.isoformat())
+
+    def test_project_starting_later_keeps_the_empty_days_at_the_start(self):
+        data = self.get_json("/api/overview?project=" + quote(OTHER_CWD, safe=""))
+        self.assertEqual([p["key"] for p in data["timeline"]["periods"]], ["2026-09-01", "2026-09-02"])
+        self.assertEqual(data["timeline"]["periods"][0]["calls"], 0)
 
     def test_open_timeline_covers_first_to_last_day_with_data(self):
         data = self.get_json("/api/overview")
@@ -193,14 +218,16 @@ class ApiTest(_ServerCase):
     def test_long_sessions(self):
         stats = Stats()
         stats.by_session[("p", "short")] = SessionStats(weighted=10, calls=3)
-        stats.by_session[("p", "a")] = SessionStats(weighted=500, long_calls=2, long_weighted=300,
-                                                     max_context=170_000)
+        stats.by_session[("p", "a")] = SessionStats(weighted=500, raw=4_000, long_calls=2, long_weighted=300,
+                                                     long_raw=2_500.4, max_context=170_000)
         stats.by_session[("p", "b")] = SessionStats(weighted=900, long_calls=1, long_weighted=400,
                                                      max_context=160_000, compactions=1)
         rows = api.context_json(stats)["long_sessions"]
         self.assertEqual([r["session"] for r in rows], ["b", "a"])  # costliest long calls first
         self.assertEqual((rows[1]["long_calls"], rows[1]["compactions"], rows[1]["max_context"]),
                          (2, 0, 170_000))
+        # raw tokens for the "raw" switch: the whole session and the long calls alone
+        self.assertEqual((rows[1]["raw"], rows[1]["long_raw"]), (4_000, 2_500))
 
     def test_tools(self):
         data = self.get_json("/api/tools")
@@ -340,6 +367,11 @@ class ApiTest(_ServerCase):
         only = self.get_json("/api/sessions?project=" + quote(OTHER_CWD))["points"]
         self.assertEqual([p[0] for p in only], [OTHER_SESSION])
 
+    def test_session_card_skills_for_period_only(self):
+        card = {h["key"]: h for h in self.get_json("/api/session/" + SESSION)["habits"]["habits"]}
+        self.assertEqual(card["skills"]["status"], "na")
+        self.assertIn("Rated for a period, not for one conversation", card["skills"]["verdict"])
+
     def test_session_call_range(self):
         whole = self.get_json("/api/session/" + SESSION)
         n = len(whole["timeline"])
@@ -401,6 +433,7 @@ class ApiTest(_ServerCase):
                          ["fix the login bug ultracode", "now add a test"])
         self.assertEqual([p["text"] for p in data["prompts"] if p["kind"] == "command"], ["/compact"])
         self.assertEqual(len(data["compactions"]), 1)
+        self.assertEqual((data["compactions"][0]["status"], data["compactions"][0]["pre"]), ("warm", None))
         self.assertEqual([h["key"] for h in data["habits"]["habits"]], list(AREA_KEYS))
         self.assertEqual({r["key"] for r in data["tools"]},
                          {"Read", "Agent", "Bash", "Edit", "Grep", "Workflow"})
@@ -490,6 +523,92 @@ class ApiTest(_ServerCase):
     def test_unknown_post_is_404(self):
         resp, _ = self.request("/api/meta", method="POST")
         self.assertEqual(resp.status, 404)
+
+
+class LanguageTest(_ServerCase):
+    """the language of a request comes from the ctr-lang cookie; the caches keep the languages apart"""
+
+    def get_lang(self, path, lang, status=200):
+        resp, body = self.request(path, headers={"Cookie": f"ctr-lang={lang}"} if lang else None)
+        self.assertEqual(resp.status, status, body)
+        return json.loads(body)
+
+    def test_meta_follows_the_cookie(self):
+        self.assertEqual(self.get_lang("/api/meta", "pl")["lang"], "pl")
+        self.assertEqual(self.get_lang("/api/meta", "en")["lang"], "en")
+        self.assertEqual(self.get_lang("/api/meta", None)["lang"], "en")  # the server's --lang
+        self.assertEqual(self.get_lang("/api/meta", "de")["lang"], "en")  # unknown -> --lang
+        pl, en = self.get_lang("/api/meta", "pl")["help"], self.get_lang("/api/meta", "en")["help"]
+        self.assertEqual(set(pl), set(en))
+        self.assertNotEqual(pl, en)
+
+    def test_cached_answers_do_not_mix_languages(self):
+        for path in ("/api/overview?model=claude-opus-5", "/api/habits", "/api/trends", "/api/work",
+                     "/api/sessions", "/api/session/" + SESSION):
+            pl = self.get_lang(path, "pl")
+            en = self.get_lang(path, "en")
+            self.assertNotEqual(pl, en, path)
+            self.assertEqual(self.get_lang(path, "pl"), pl, path)  # the second call, from the cache
+            self.assertEqual(self.get_lang(path, "en"), en, path)
+        self.assertEqual(i18n.get_lang(), "en")  # the requests leave the default alone
+
+    def test_errors_in_the_language_of_the_request(self):
+        self.assertIn("nieznany parametr", self.get_lang("/api/overview?bogus=1", "pl", 400)["error"])
+        self.assertIn("unknown parameter", self.get_lang("/api/overview?bogus=1", "en", 400)["error"])
+        self.assertIn("nie znaleziono", self.get_lang("/api/session/zzzzzzzz", "pl", 404)["error"])
+
+    def test_threads_keep_their_own_language(self):
+        seen = {"pl": set(), "en": set()}
+        barrier = threading.Barrier(2)
+
+        def worker(lang):
+            with i18n.use_lang(lang):
+                for _ in range(200):
+                    barrier.wait()  # both threads call L() in turns, between the same switches
+                    seen[lang].add(i18n.L("polski", "english"))
+                    seen[lang].add(i18n.plural(2, ("plik", "pliki", "plików"), ("file", "files")))
+
+        threads = [threading.Thread(target=worker, args=(lang,)) for lang in ("pl", "en")]
+        for th in threads:
+            th.start()
+        for th in threads:
+            th.join(10)
+        self.assertEqual(seen, {"pl": {"polski", "pliki"}, "en": {"english", "files"}})
+        self.assertEqual(i18n.get_lang(), "en")
+
+    def test_use_lang_restores_the_previous_language(self):
+        with i18n.use_lang("pl"):
+            with i18n.use_lang("en"):
+                self.assertEqual(i18n.L("pl", "en"), "en")
+            self.assertEqual(i18n.L("pl", "en"), "pl")
+            with i18n.use_lang("xx"):  # unknown -> the default of the process
+                self.assertEqual(i18n.get_lang(), "en")
+        self.assertEqual(i18n.get_lang(), "en")
+
+
+class SlashSkillTest(_ServerCase):
+    """a skill called by /name is a request in the sessions list and on the session page"""
+
+    @staticmethod
+    def make(root):
+        cmd = "<command-name>/koordynator</command-name><command-args>plan.md</command-args>"
+        compact = "<command-name>/compact</command-name><command-args></command-args>"
+        _write_jsonl(os.path.join(root, PROJECT, SESSION + ".jsonl"), [
+            _user(0, cmd),
+            {"type": "attachment", "timestamp": _ts(0.5),
+             "attachment": {"type": "skill_listing", "content": "- koordynator: Runs plans.",
+                            "names": ["koordynator"]}},
+            _assistant(1, "k1", _usage(write=5_000)),
+            _user(2, compact),
+        ])
+
+    def test_requests(self):
+        data = self.get_json("/api/sessions")
+        self.assertEqual([r["prompts"] for r in data["rows"]], [1])
+        page = self.get_json("/api/session/" + SESSION)
+        self.assertEqual(page["detail"]["requests"], 1)
+        self.assertEqual([(p["kind"], p["text"]) for p in page["prompts"]],
+                         [("prompt", "/koordynator plan.md"), ("command", "/compact")])
 
 
 class PrivateApiTest(_ServerCase):
@@ -799,3 +918,22 @@ class ContextPopulationsTest(unittest.TestCase):
         self.assertAlmostEqual(data["long_buckets_sub_pct"], 100 * sub / long_w, places=1)
         self.assertEqual(data["long_context"]["threshold"], 200_000)
         self.assertEqual(data["long_context"]["calls"], 1)  # 180k of the main conversation is not long
+
+
+class WorkTodayLeftOutTest(unittest.TestCase):
+    """K7: a period that reaches today drops today's partial day and says so"""
+
+    def test_today_left_out(self):
+        i18n.set_lang("en")
+        now = api.datetime.datetime.now(api.datetime.timezone.utc)
+        base = int((now - _T0).total_seconds() // 60)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = os.path.join(tmp, "projects")
+            _write_jsonl(os.path.join(root, PROJECT, SESSION + ".jsonl"), [
+                _user(base - 2 * 24 * 60, "earlier work"),
+                _assistant(base - 2 * 24 * 60 + 1, "a1", _usage(write=10_000)),
+                _user(base - 1, "today's work"),
+                _assistant(base, "a2", _usage(write=10_000)),
+            ])
+            data = api.DataStore(root).work({})
+        self.assertTrue(data["compare"]["today_left_out"])

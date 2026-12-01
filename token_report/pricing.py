@@ -157,3 +157,11 @@ def cache_rewrite_waste(tokens: Mapping[str, int], model: str) -> float:
     p_in, _p_out, p_cache_read = price_for(model, context_size(tokens))
     return (tokens["cache_write_5m"] * (p_in * W_WRITE_5M - p_cache_read)
             + tokens["cache_write_1h"] * (p_in * W_WRITE_1H - p_cache_read)) / REF_PRICE
+
+
+def compact_cold_extra(tokens: int, model: str, ttl: float) -> float:
+    """how much more it weighs to compact `tokens` of conversation after the cache expired
+    (a full cache write for that lifetime) than before (a cache read)"""
+    p_in, _p_out, p_cache_read = price_for(model, tokens)
+    w_write = W_WRITE_1H if ttl > TTL_MINUTES["5m"] else W_WRITE_5M
+    return tokens * (p_in * w_write - p_cache_read) / REF_PRICE

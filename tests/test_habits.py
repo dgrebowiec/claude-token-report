@@ -2,6 +2,8 @@
 "do first" list, the JSON shape and the tips() texts the card shares."""
 import datetime
 import json
+import math
+import random
 import unittest
 from unittest import mock
 
@@ -15,7 +17,7 @@ from token_report.naming import Namer
 from token_report.pricing import price_for
 from token_report.waste import (CHARS_PER_TOKEN, NOISY_TOKENS, ToolResult, Waste, find_waste,
                                 iter_tool_results, result_weight)
-from token_report.stats import CAUSE_COMPACT, CAUSE_EXPIRED, CAUSE_MODEL, CAUSE_SUB_EXPIRED, FEW_CALLS, RebuildEvent, Stats, aggregate
+from token_report.stats import CAUSE_BG_WAIT, CAUSE_COMPACT, CAUSE_EXPIRED, CAUSE_MODEL, CAUSE_SUB_EXPIRED, FEW_CALLS, RebuildEvent, Stats, aggregate
 from token_report.tips import tips
 from token_report.transcripts import Call, SessionMeta
 from token_report.waste import Family
@@ -167,6 +169,21 @@ class AreaTest(_Case):
         self.assertEqual(h.cost_weighted, 50.0)
         self.assertEqual(h.detail["value"], 1)
 
+    def test_cache_verdict_names_background_wait(self):
+        for lang, text in (("en", "background task"), ("pl", "zadanie w tle")):
+            i18n.set_lang(lang)
+            s = stats_of()
+            s.rebuilds.count, s.rebuilds.waste = 3, 150.0
+            s.rebuilds.waste_by_cause[CAUSE_EXPIRED] = 50.0
+            s.rebuilds.waste_by_cause[CAUSE_BG_WAIT] = 100.0
+            s.rebuilds.by_cause[CAUSE_EXPIRED] = 1
+            s.rebuilds.by_cause[CAUSE_BG_WAIT] = 2
+            self.assertIn(text, area("cache", s).verdict)
+            s.rebuilds.by_cause[CAUSE_EXPIRED] = 0
+            s.rebuilds.waste_by_cause[CAUSE_EXPIRED] = 0.0
+            s.rebuilds.count = 2
+            self.assertIn(text, area("cache", s).verdict)
+
     def test_cache_tip_ignores_compact_waste(self):
         s = stats_of(weighted=1000.0)
         s.rebuilds.count, s.rebuilds.waste = 3, 400.0
@@ -276,7 +293,24 @@ class AreaTest(_Case):
         calls = mixed + simple_sub
         h = area("model", aggregated(calls), calls)
         self.assertEqual(h.detail["value"], 100.0)
-        self.assertIn("usage): 1.", h.verdict)
+        self.assertIn("of their usage: 1.", h.verdict)
+
+    def test_model_names_the_agent_type_with_the_biggest_saving(self):
+        small = calls_of(tools=[READ], sub=True)
+        big = calls_of(tools=[READ], sub=True)
+        for c in small:
+            c.agent_type, c.file_key = "analityk-x", ("f", "small")
+        for c in big:
+            c.agent_type, c.file_key = "Explore", ("f", "big")
+        for c in small[len(small) // 2:]:
+            c.weighted = 0.0
+        h = area("model", aggregated(small + big), small + big)
+        self.assertIn("Explore", h.verdict)
+        self.assertIn("fetches data or judges it", h.verdict)
+        base = area("model", aggregated(small + big), small + big)
+        self.assertEqual(h.cost_weighted, base.cost_weighted)
+        h = area("model", aggregated(small + big), small + big, namer=Namer(True))
+        self.assertIn("Explore", h.verdict)
 
     def test_overhead_counts_only_real_starts(self):
         def meta(call, first=None, continued=False):
@@ -430,6 +464,27 @@ class AreaTest(_Case):
         s.turns = 0
         self.assertStatus(area("output", s, calls), NA)
 
+    def test_output_total_over_threshold_while_parts_under(self):
+        # 15k output x 5 = 75k per call; main 75k + subagent 75k per request = 150k > 100k
+        calls = self._output_calls(15_000, n=FEW_CALLS)
+        s = stats_of(n=FEW_CALLS)
+        s.turns = FEW_CALLS // 2
+        h = area("output", s, calls)
+        f = h.detail["value"]
+        self.assertGreater(f, 100_000)
+        self.assertIn("exceeds", h.verdict)
+        self.assertIn("subagents 0)", h.verdict)
+        self.assertNotIn("does not exceed", h.verdict)
+        self.assertStatus(h, BAD)
+
+    def test_output_is_not_rated_with_a_model_filter(self):
+        calls = self._output_calls(20_000, n=FEW_CALLS)
+        s = stats_of(n=FEW_CALLS)
+        s.turns = FEW_CALLS // 2
+        h = area("output", s, calls, by_model=True)
+        self.assertStatus(h, NA)
+        self.assertIn("With a model filter the requests cannot be attributed", h.verdict)
+
     def test_output_does_not_depend_on_the_rest_of_usage(self):
         calls = self._output_calls(20_000)
         s = stats_of(weighted=1000.0)
@@ -452,7 +507,7 @@ class AreaTest(_Case):
         self.assertTrue(any("targeted edits" in a for a in h.actions))
         self.assertIn("shorter answers change little", h.verdict)
         self.assertFalse(any("shorter answers change little" in a for a in h.actions))
-        self.assertIn("Per request: the main conversation", h.verdict)
+        self.assertIn("The per-request total", h.verdict)
 
     def test_thinking_advice_is_an_estimate(self):
         calls = self._output_calls(10_000)
@@ -462,7 +517,7 @@ class AreaTest(_Case):
         s.turns = FEW_CALLS
         with mock.patch("token_report.habits.concise_rule_found", return_value=False):
             h = area("output", s, calls)
-        self.assertTrue(h.actions[0].startswith("By estimate"), h.actions)
+        self.assertTrue(h.actions[0].startswith("Thinking is the biggest part of the output. This is an estimate"), h.actions)
 
     def test_concise_rule_detection(self):
         import os
@@ -628,34 +683,56 @@ def _habit(key, status, cost):
 
 
 class ScoreTest(_Case):
-    def test_score_range_and_weights(self):
-        self.assertIsNone(habit_score([_habit("a", NA, 0)]).score)
-        self.assertEqual(habit_score([_habit("a", GOOD, 0), _habit("b", NA, 0)]).score, 100)
-        self.assertEqual(habit_score([_habit("a", BAD, 5)]).score, 0)
-        costly_bad = habit_score([_habit("a", GOOD, 0), _habit("b", BAD, 1000)]).score
-        cheap_bad = habit_score([_habit("a", GOOD, 1000), _habit("b", BAD, 0)]).score
-        self.assertLess(costly_bad, 50)
-        self.assertGreater(cheap_bad, 50)
-        for sc in (costly_bad, cheap_bad):
-            self.assertTrue(0 <= sc <= 100)
+    def test_score_formula(self):
+        self.assertIsNone(habit_score([_habit("a", NA, 0)], 100.0).score)
+        self.assertIsNone(habit_score([], 100.0).score)
+        self.assertEqual(habit_score([_habit("a", GOOD, 0), _habit("b", NA, 50)], 100.0).score, 100)
+        # S = 22% -> 100 * e^(-22/25) = 41.5 -> 41; "na" does not count
+        items = [_habit("a", BAD, 12), _habit("b", WARN, 7), _habit("c", MINOR, 3), _habit("d", NA, 40)]
+        self.assertEqual(habit_score(items, 100.0).score, 41)
+        self.assertEqual(habit_score([_habit("a", BAD, 1000)], 100.0).score, 0)  # rounds to 0, never < 0
+        self.assertGreater(100 * math.exp(-1000 / habits_module.SCORE_TAU), 0)
+        self.assertEqual(habit_score([_habit("a", BAD, 5)], 0.0).score, 100)  # no total: no loss
+
+    def test_cases_from_the_verification(self):
+        s = lambda *items: habit_score(list(items), 100.0).score  # noqa: E731
+        a = s(_habit("a", BAD, 7), _habit("b", GOOD, 0))
+        b = s(_habit("a", BAD, 7), _habit("b", MINOR, 1.9))
+        c = s(_habit("a", BAD, 7), _habit("b", WARN, 4.9))
+        self.assertGreaterEqual(a, b)
+        self.assertGreaterEqual(b, c)
+        self.assertGreater(a, c)
+
+    def test_higher_cost_never_raises_the_score(self):
+        rnd = random.Random(7)
+        total = 1000.0
+        for _ in range(300):
+            items = [_habit(f"k{i}", rnd.choice((GOOD, MINOR, WARN, BAD, NA)), rnd.uniform(0, 80))
+                     for i in range(rnd.randint(1, 8))]
+            i = rnd.randrange(len(items))
+            if items[i].status == NA:
+                continue
+            before = habit_score(items, total).score
+            more = items[i].cost_weighted + rnd.uniform(0, 200)
+            # the status follows the cost share, as in the card (it may get worse)
+            items[i] = _habit(items[i].key, _cost_status(more, total), more)
+            self.assertLessEqual(habit_score(items, total).score, before)
 
     def test_do_first_sorted_by_cost(self):
         items = [_habit("a", WARN, 10), _habit("b", BAD, 300), _habit("c", GOOD, 900),
                  _habit("d", WARN, 500), _habit("e", BAD, 0), _habit("f", NA, 0)]
-        sc = habit_score(items)
+        sc = habit_score(items, 1000.0)
         self.assertEqual([h.key for h in sc.do_first], ["d", "b", "a"])
         self.assertEqual(len(sc.do_first), DO_FIRST)
         self.assertEqual(sc.counts, {BAD: 2, WARN: 2, MINOR: 0, GOOD: 1, NA: 1})
 
-    def test_minor_points_and_do_first_fallback(self):
-        self.assertEqual(habit_score([_habit("a", MINOR, 5)]).score, 90)
-        self.assertEqual(habit_score([_habit("a", WARN, 5)]).score, 50)
+    def test_do_first_fallback_to_minor(self):
         items = [_habit("a", MINOR, 10), _habit("b", GOOD, 900), _habit("c", MINOR, 50),
                  _habit("d", MINOR, 30), _habit("e", MINOR, 20)]
-        sc = habit_score(items)
+        sc = habit_score(items, 1000.0)
         self.assertEqual([h.key for h in sc.do_first], ["c", "d", "e"])  # no bad/warn: minor ones
         items.append(_habit("f", WARN, 1))
-        self.assertEqual([h.key for h in habit_score(items).do_first], ["f"])  # minor not mixed in
+        self.assertEqual([h.key for h in habit_score(items, 1000.0).do_first], ["f"])  # minor not mixed in
 
     def test_thresholds_of_the_cost_share(self):
         for share, status in ((0.05, GOOD), (0.5, MINOR), (3, WARN), (6, BAD)):
@@ -673,19 +750,19 @@ class ScoreTest(_Case):
         self.assertTrue(bad)
         for h in bad:
             self.assertNotIn("start here", h.conclusion)
-            self.assertIn("small sample (13 calls)", h.conclusion)
+            self.assertIn("The sample is small (13 calls)", h.conclusion)
         self.assertNotIn("start here", conclusion_text(BAD, 6.0, few_calls=13))
-        self.assertIn("small sample", conclusion_text(WARN, 3.0, few_calls=13))
+        self.assertIn("The sample is small", conclusion_text(WARN, 3.0, few_calls=13))
         # enough calls: the text as before
-        self.assertIn("start here", conclusion_text(BAD, 6.0, few_calls=None))
+        self.assertIn("Start here.", conclusion_text(BAD, 6.0, few_calls=None))
         for h in habits(stats_of(n=FEW_CALLS), calls_of(FEW_CALLS, tools=[READ]), min_sample=False):
-            self.assertNotIn("small sample", h.conclusion)
+            self.assertNotIn("The sample is small", h.conclusion)
         # a card of a range relies on MIN_SAMPLE instead: no "small sample" text there
         for h in habits(s, calls_of(13, tools=[READ])):
-            self.assertNotIn("small sample", h.conclusion)
+            self.assertNotIn("The sample is small", h.conclusion)
 
     def test_warn_conclusion_shows_cost_good_pct(self):
-        self.assertIn(f"from {COST_GOOD_PCT}% it is", conclusion_text(WARN, 3.0))
+        self.assertIn(f"From {COST_GOOD_PCT}% it is", conclusion_text(WARN, 3.0))
 
     def test_conclusion_by_status(self):
         self.assertEqual(conclusion_text(NA, 0.0), "")
@@ -756,10 +833,10 @@ class TipsTextTest(_Case):
             "/clear and shorten long work with /compact.",
             "Searching and reading code in the main conversation is 40% of usage. Name concrete files or functions in your "
             "request, describe the project layout in CLAUDE.md, and hand broad searches to a "
-            "subagent (e.g. \"use a subagent to find…\"). Its working reads stay out of the main "
-            "conversation; only the result comes back.",
-            "90% of usage is claude-opus-5. A cheaper model (Sonnet) uses the limit about 2× "
-            "slower, much more with Haiku, so pick it via /model for simple tasks."])
+            "subagent (e.g. “use a subagent to find…”). Its working reads stay out of the main "
+            "conversation. Only the result comes back.",
+            "90% of usage is claude-opus-5. A cheaper model (Sonnet) uses up the limit about 2× "
+            "more slowly, and Haiku much more slowly still. Pick it via /model for simple tasks."])
 
     def test_polish(self):
         i18n.set_lang("pl")
@@ -943,6 +1020,17 @@ class MinSampleTest(_Case):
         self.assertIn("2 conversations with a skill listing (needs ≥ 3)", h.verdict)
         s.waste.skills.conversations = 3
         self.assertNotEqual(area("skills", s).status, NA)
+
+    def test_skills_session_card_is_not_rated(self):
+        s = stats_of()
+        s.waste.skills.available = {"a": 10}
+        s.waste.skills.conversations = 1
+        h = area("skills", s, min_sample=False)
+        self.assertStatus(h, NA)
+        self.assertIn("Rated for a period, not for one conversation", h.verdict)
+        self.assertNotIn("Not enough data", h.verdict)
+        s.waste.skills.conversations = 5
+        self.assertNotIn("Rated for a period", area("skills", s).verdict)
 
     def test_own_reason_wins_and_score_skips_na(self):
         # an area that is "na" for its own reason keeps it

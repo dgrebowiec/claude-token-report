@@ -94,6 +94,20 @@ class WorkTest(unittest.TestCase):
         self.assertEqual(totals["tasks"], 2)
         self.assertEqual(totals["sessions"], 1)
 
+    def test_skill_called_by_slash_is_a_task(self):
+        cmd = "<command-name>/koordynator</command-name><command-args>plan.md</command-args>"
+        with tempfile.TemporaryDirectory() as root:
+            _write_jsonl(os.path.join(root, PROJECT, SESSION + ".jsonl"), [
+                _user(0, cmd),
+                {"type": "attachment", "timestamp": "2026-09-01T10:02:00Z",
+                    "attachment": {"type": "skill_listing", "content": "- koordynator: Runs plans.",
+                                   "names": ["koordynator"]}},
+                _assistant(3, "b1", _usage(write=5_000),
+                           tools=[_edit(CWD + "/app.py", "one\ntwo")]),
+            ])
+            calls, sessions = load(root, None, None)
+        self.assertEqual(work.totals(work.work_units(calls, sessions))["tasks"], 1)
+
     def test_coordinator_run_counts_one_task_per_agent(self):
         sub = [c for c in self.calls if c.is_subagent]
         main = [c for c in self.calls if not c.is_subagent]

@@ -12,7 +12,7 @@ from tests.test_dashboard_api import _ServerCase
 from tests.test_end_to_end import PROJECT, _assistant, _usage, _user, _write_jsonl
 from token_report import i18n
 from token_report.dashboard import api, trends
-from token_report.habits import AREA_KEYS, NEEDS_HOTSPOTS
+from token_report.habits import AREA_KEYS, NEEDS_HOTSPOTS, Habit, habit_score
 from token_report.stats import FEW_CALLS
 
 CALLS = FEW_CALLS + 5
@@ -119,6 +119,15 @@ class TrendsStoreTest(unittest.TestCase):
         self.assertFalse(data["weeks"][0]["partial"])
         self.assertEqual(data["weeks"][0]["days"], 2)
 
+    def test_output_is_not_rated_with_a_model_filter(self):
+        store = self._model_store([1, 2])
+        data = store.trends({"from": ["2026-08-31"], "model": ["claude-sonnet-5"]})
+        self.assertEqual(self.area(data, "output")["statuses"], ["na"])
+        card = store.habits(api.Filters(model="claude-sonnet-5"))
+        h = {h.key: h for h in card}["output"]
+        self.assertEqual(h.status, "na")
+        self.assertIn("model filter", h.verdict)
+
     def test_week_is_partial_when_the_period_starts_inside_it(self):
         # (c) the period starts on a Wednesday
         store = self._model_store([2, 4])
@@ -195,9 +204,16 @@ class TrendsStoreTest(unittest.TestCase):
         self.assertEqual(data["compare"]["earlier"], {"from": "2026-08-31", "to": "2026-09-06",
                                                       "weeks": 1})
         self.assertEqual(data["compare"]["recent"]["from"], "2026-09-07")
-        # the score weighs areas by cost; here the overhead area (rated by cost too) is bad in the
-        # first week, so the weeks' scores may be equal
+        # the score falls with the sum of the rated costs (test_week_score_is_the_habit_score_of_its_card)
         self.assertEqual(len(data["weeks"][0]["counts"]), 5)
+
+    def test_week_score_is_the_habit_score_of_its_card(self):
+        data = self.store.trends({})
+        for i, w in enumerate(data["weeks"]):
+            card = [Habit(a["key"], a["key"], a["statuses"][i], {}, {}, a["costs"][i], "", "", [])
+                    for a in data["areas"]]
+            self.assertEqual(w["score"], habit_score(card, w["weighted"]).score, w)
+        self.assertIsNotNone(data["weeks"][0]["score"])
 
     def test_own_split_date(self):
         full = lambda weeks, *a: {m: (7, False) for m in weeks}  # noqa: E731
@@ -281,6 +297,8 @@ class ChangeTest(unittest.TestCase):
         self.assertEqual(trends.change(9, 9.3, "%"), "same")  # within the noise
         self.assertEqual(trends.change(30, 60, "%", higher_is_better=True), "better")
         self.assertEqual(trends.change(84.4, 93.3, "%"), "worse")  # capped tolerance
+        self.assertEqual(trends.change(3, 3.9, "%"), "same")  # 0.9 p.p. is below the 1 p.p. tolerance
+        self.assertEqual(trends.change(3, 4.2, "%"), "worse")
         self.assertEqual(trends.change(48_000, 47_000, "tokens"), "same")
         self.assertIsNone(trends.change(None, 3, "%"))
 

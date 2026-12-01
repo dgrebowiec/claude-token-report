@@ -92,6 +92,11 @@ border:1px solid var(--line2);background:var(--card);cursor:pointer;font-weight:
 .btn:hover{border-color:var(--acc);color:var(--acc)}
 .btn svg{width:16px;height:16px;flex:none}
 .btn.icon{width:34px;padding:0;justify-content:center}
+.lang-btn{gap:5px;padding:0 10px;font-size:12px;letter-spacing:.04em}
+.lang-btn span{opacity:.55}
+.lang-btn span.on{opacity:1;font-weight:700;color:var(--acc)}
+.lang-btn span+span::before{content:"|";margin-right:5px;opacity:.5;font-weight:400;color:var(--mut)}
+.card .val small{white-space:nowrap}
 .btn.primary{background:var(--acc);border-color:var(--acc);color:var(--accfg)}
 .btn.primary:hover{filter:brightness(1.08);color:var(--accfg)}
 .btn[disabled]{opacity:.6;cursor:progress}
@@ -539,6 +544,8 @@ border:1px solid var(--line)}
 .tl-chart .tl-pr.notif{fill:none;stroke:var(--acc)}
 .tl-chart .tl-cmp{stroke:var(--s5);stroke-width:1.5;opacity:.8}
 .tl-chart .tl-cmpm{fill:var(--s5)}
+.tl-chart .tl-cmp.cold{stroke:var(--warn)}
+.tl-chart .tl-cmpm.cold{fill:var(--warn)}
 .tl-chart .legend button{cursor:default}
 .tbl .tp{max-width:170px}
 .tbl td.tp a{display:block;overflow:hidden;text-overflow:ellipsis}

@@ -25,6 +25,19 @@ def _call(n, tools, results, session="s1"):
 
 
 class CommandTest(unittest.TestCase):
+    def test_shell_variable_and_heredoc_header(self):
+        self.assertEqual(command_family("B=agent-browser; $B eval x"), "$B")
+        self.assertEqual(command_family("cat <<EOF > f\nrun(1)\nEOF"), "cat")
+
+    def test_heredoc_body_is_not_commands(self):
+        from token_report.classify import file_commands
+        cmd = "python3 - <<'EOF'\nrun(1)\nEOF"
+        self.assertEqual(command_family(cmd), "python3")
+        words = [w[0] for w in file_commands(cmd)]
+        self.assertNotIn("run(1)", words)
+        self.assertNotIn("EOF", words)
+        self.assertEqual(words, ["python3"])
+
     def test_family(self):
         self.assertEqual(command_family("git -C x diff HEAD"), "git diff")
         self.assertEqual(command_family("cd a && npm run test -- --bail"), "npm run test")
@@ -180,6 +193,38 @@ class SlashCommandTest(unittest.TestCase):
         self.assertEqual([p.kind for p in prompts],
                          ["prompt", "command", "command", "command", "prompt"])
         self.assertEqual(sessions[("proj", "s1")].topic, "fix the bug")
+
+    def test_a_skill_called_by_slash_is_a_request(self):
+        from token_report.naming import Namer
+        from token_report.stats import aggregate
+        from token_report.transcripts import REQUEST_KINDS
+
+        def user(n, text):
+            return {"type": "user", "timestamp": f"2026-09-01T10:0{n}:00Z", "cwd": "/p",
+                    "message": {"role": "user", "content": text}}
+
+        def cmd(name, args=""):
+            return f"<command-name>/{name}</command-name><command-args>{args}</command-args>"
+        records = [user(0, cmd("koordynator", "plan.md")), user(1, cmd("model", "opus")),
+                   user(2, cmd("compact")),
+                   # the skill listing comes after the command
+                   {"type": "attachment", "timestamp": "2026-09-01T10:03:00Z",
+                    "attachment": {"type": "skill_listing", "content": "- koordynator: Runs plans.",
+                                   "names": ["koordynator"]}},
+                   {"type": "assistant", "timestamp": "2026-09-01T10:04:00Z", "cwd": "/p",
+                    "message": {"id": "m1", "model": "claude-opus-5",
+                                "usage": {"input_tokens": 1, "output_tokens": 1}, "content": []}}]
+        with tempfile.TemporaryDirectory() as root:
+            path = os.path.join(root, "proj", "s1.jsonl")
+            os.makedirs(os.path.dirname(path))
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("\n".join(json.dumps(r) for r in records))
+            calls, sessions = load(root, None, None)
+        prompts = sessions[("proj", "s1")].prompts
+        self.assertEqual([p.kind for p in prompts], ["skill_command", "command", "command"])
+        self.assertEqual([p.kind in REQUEST_KINDS for p in prompts], [True, False, False])
+        self.assertEqual(aggregate(calls, sessions, Namer(False), hotspots=False).turns, 1)
+        self.assertEqual(dict(find_waste(calls, sessions).skills.used), {"koordynator": 1})
 
 
 class RenderTest(unittest.TestCase):

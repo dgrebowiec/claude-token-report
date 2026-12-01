@@ -16,7 +16,7 @@ from .naming import Namer
 from .options import describe_plan, no_comparison_note
 from .pricing import TOKEN_TYPES, TYPE_WEIGHTS, model_weight, type_name, unknown_models
 from .session_detail import SessionDetail, effort_name, fmt_duration, ultracode_text
-from .stats import (CAUSE_COMPACT, CAUSE_EXPIRED, CAUSE_MODEL, CAUSE_OTHER, CAUSE_SUB_EXPIRED,
+from .stats import (CAUSE_BG_WAIT, CAUSE_COMPACT, CAUSE_EXPIRED, CAUSE_MODEL, CAUSE_OTHER, CAUSE_SUB_EXPIRED,
                     CAUSES, CTX_BUCKETS, FEW_CALLS, GAP_BUCKETS, LONG_CONTEXT, TOP_REBUILDS, Bucket, Stats,
                     cache_hit, cache_write_share, ctx_growth, timeline_kind)
 from .tips import avoidable_count, avoidable_waste, tips
@@ -538,6 +538,7 @@ def cause_name(cause: str) -> str:
             CAUSE_SUB_EXPIRED: L("przerwa w subagencie (długie narzędzie)",
                                  "pause inside a subagent (long tool)"),
             CAUSE_EXPIRED: L("przerwa dłuższa niż cache", "pause longer than the cache"),
+            CAUSE_BG_WAIT: L("czekanie na zadanie w tle", "waiting for a background task"),
             CAUSE_OTHER: L("inne", "other")}[cause]
 
 

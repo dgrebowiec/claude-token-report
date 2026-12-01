@@ -28,10 +28,10 @@ if TYPE_CHECKING:
 COMPARE_WEEKS = 4  # "the last 4 weeks vs the 4 before"
 MIN_WEEKS = 2  # fewer weeks in the range: too little history for a trend
 # "no change": a difference within STABLE_SHARE of the smaller value, but at least STABLE_ABS and
-# at most STABLE_CAP in the metric's unit (an assumption: about the week-to-week noise of the
-# owner's history; the cap keeps 84% -> 93% a change)
+# at most STABLE_CAP in the metric's unit (an assumption: the week-to-week noise of the owner's
+# history is 0.3-2.0 p.p., so 1 p.p. is its middle; the cap keeps 84% -> 93% a change)
 STABLE_SHARE = 0.1
-STABLE_ABS = {"%": 0.5, "count": 0.5, "tokens": 1000.0, "points": 3.0}
+STABLE_ABS = {"%": 1.0, "count": 0.5, "tokens": 1000.0, "points": 3.0}
 STABLE_CAP = {"%": 3.0, "points": 5.0}
 BETTER, WORSE, SAME = "better", "worse", "same"
 
@@ -71,15 +71,15 @@ class WeekCard:
 
 
 def card_of(calls: Sequence["Call"], sessions: Mapping["SessionKey", "SessionMeta"],
-            namer: "Namer", span: Tuple[Optional[datetime.date], Optional[datetime.date]] = (None, None)
-            ) -> WeekCard:
+            namer: "Namer", span: Tuple[Optional[datetime.date], Optional[datetime.date]] = (None, None),
+            by_model: bool = False) -> WeekCard:
     """the habit card of a set of calls without the project map (fast); the Namer is used, so the
     caller holds the DataStore lock"""
     stats = aggregate(list(calls), sessions, namer, hotspots=False, span=span)
     _skill_usage(calls, sessions, stats.waste, span)  # cheap: the overhead area subtracts its cost
-    full = habits(stats, calls, sessions, namer, hotspots=False)
+    full = habits(stats, calls, sessions, namer, hotspots=False, by_model=by_model)
     card = [h for h in full if h.key not in NEEDS_HOTSPOTS]
-    sc = habit_score(card)
+    sc = habit_score(card, stats.weighted)
     return WeekCard(len(calls), stats.weighted, sc.score, sc.counts, card,
                     [(h.key, h.title) for h in full if h.key in NEEDS_HOTSPOTS])
 
@@ -216,12 +216,12 @@ def trends_json(weeks: Sequence[Tuple[datetime.date, WeekCard]],
         score = {"earlier": a, "recent": b, "change": change(a, b, "points", True)}
     enough = windows is not None
     if split is not None:
-        message = L(f"Brak pełnych tygodni po obu stronach daty {split.isoformat()} (niepełne się nie liczą). Wybierz inną datę albo wróć do domyślnego porównania.",
-                    f"No full weeks on both sides of {split.isoformat()} (partial weeks do not count). Pick another date or reset to the default comparison.")
+        message = L(f"Brak pełnych tygodni po obu stronach daty {split.isoformat()} . Niepełne tygodnie się nie liczą. Wybierz inną datę albo wróć do domyślnego porównania.",
+                    f"No full weeks on both sides of {split.isoformat()} . Partial weeks do not count. Pick another date or reset to the default comparison.")
     else:
         message = L(
-            f"Za mało historii: trend potrzebuje co najmniej {MIN_WEEKS} pełnych tygodni danych (niepełne się nie liczą).",
-            f"Too little history: a trend needs at least {MIN_WEEKS} full weeks of data (partial weeks do not count).")
+            f"Za mało historii: trend potrzebuje co najmniej {MIN_WEEKS} pełnych tygodni danych. Niepełne tygodnie się nie liczą.",
+            f"Too little history: a trend needs at least {MIN_WEEKS} full weeks of data. Partial weeks do not count.")
     return {
         "weeks": week_rows,
         "areas": areas,

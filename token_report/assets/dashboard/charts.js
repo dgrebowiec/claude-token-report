@@ -16,6 +16,8 @@
  * (and then scales to include it).
  * stacked and line also take marker: {index, label} (a dashed vertical line before column index);
  * stacked takes line: {name, values, color?, fmt?} drawn over the bars on its own right axis.
+ * stacked takes footExtra(i): text added after the tooltip total of column i, only while no series is hidden
+ *   (e.g. the raw token count, which belongs to the whole column).
  * Charts.tip.show(x, y, content) / hide() is the shared tooltip, also used for the "?" marks.
  */
 (function () {
@@ -469,7 +471,8 @@
         rows.reverse();
         if (ln) rows.push({ color: lcolor, label: ln.name, value: ln.values[i] == null ? '—' : lfmt(ln.values[i]) });
         tip.show(ev.clientX, hit.getBoundingClientRect().top, { title: title(i), rows: rows,
-          foot: opts.totalLabel === false ? null : [opts.totalLabel || 'Σ', fmt(sums[i])] });
+          foot: opts.totalLabel === false ? null : [opts.totalLabel || 'Σ', fmt(sums[i]) +
+            (opts.footExtra && !hidden.some(Boolean) ? opts.footExtra(i + off) || '' : '')] });
       }, function () { if (hot >= 0) cols[hot].classList.remove('hot'); hot = -1; },
       opts.onClick ? function (i) { opts.onClick(i + off); } : null);
       brush(el, root, hit, N, off, n, x0, x1, yTop, yb, function (a, b) { return span(labelAll, a, b); }, opts);
@@ -868,8 +871,8 @@
       (d.marks || []).forEach(function (mk) {
         var mx = x0 + mk.i * band + (mk.kind === 'compact' ? 0 : band / 2), my = mTop + MR / 2;
         if (mk.kind === 'compact') {
-          svg('line', { x1: mx, x2: mx, y1: top1, y2: b2, 'class': 'tl-cmp' }, g);
-          svg('rect', { x: mx - 4, y: my - 4, width: 8, height: 8, rx: 1.5, 'class': 'tl-cmpm' }, g);
+          svg('line', { x1: mx, x2: mx, y1: top1, y2: b2, 'class': 'tl-cmp' + (mk.cold ? ' cold' : '') }, g);
+          svg('rect', { x: mx - 4, y: my - 4, width: 8, height: 8, rx: 1.5, 'class': 'tl-cmpm' + (mk.cold ? ' cold' : '') }, g);
         } else {
           svg('path', { d: 'M' + (mx - 4.5) + ',' + (my - 4) + 'L' + (mx + 4.5) + ',' + (my - 4) + 'L' + mx + ',' + (my + 4) + 'Z',
             'class': 'tl-pr' + (mk.notif ? ' notif' : '') }, g);

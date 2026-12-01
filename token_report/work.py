@@ -14,16 +14,16 @@ import datetime
 import re
 from typing import Any, Dict, Iterable, List, Mapping, NamedTuple, Optional, Set, Tuple
 
+from .classify import HEREDOC
 from .i18n import L
 from .periods import local_day
-from .transcripts import Call, SessionKey, SessionMeta
+from .transcripts import REQUEST_KINDS, Call, SessionKey, SessionMeta
 
 MEASURES = ("tasks", "commits", "lines", "files", "sessions")
 FEW_UNITS = 5  # fewer units than this in one part of a comparison make its numbers uncertain
 
 EDIT_TOOLS = ("Edit", "MultiEdit", "Write", "NotebookEdit")
 _SEGMENT = re.compile(r"&&|;|\n|(?<!\|)\|(?!\|)")
-_HEREDOC = re.compile(r"(<<-?[ \t]*(['\"]?)(\w+)\2[^\n]*)\n.*?(?:\n[ \t]*\3(?=\s|$)|\Z)", re.DOTALL)
 _QUOTED = re.compile(r"\"(?:\\.|[^\"\\])*\"|'[^']*'")
 _GIT_COMMIT = re.compile(r"^\s*(?:\w+=\S*\s+)*git\s+(?:-[Cc]\s+\S+\s+|--?[\w-]+(?:=\S+)?\s+)*commit(?:\s|$)")
 
@@ -32,7 +32,7 @@ def measure_name(key: str) -> str:
     return {
         "tasks": L("zadania", "tasks"),
         "commits": L("commity", "commits"),
-        "lines": L("zmienione linie", "changed lines"),
+        "lines": L("zapisane linie", "written lines"),
         "files": L("edytowane pliki", "edited files"),
         "sessions": L("sesje z efektem", "sessions with an effect"),
     }[key]
@@ -51,19 +51,19 @@ def measure_unit(key: str) -> str:
 
 def measure_definition(key: str) -> str:
     return {
-        "tasks": L("Twoja prośba, po której w tej samej sesji, przed następną prośbą, Claude coś edytował "
-                   "albo zrobił commit. Jeśli zlecił to subagentom (np. koordynator z wykonawcami), liczy się "
+        "tasks": L("Twoja prośba, po której Claude coś edytował albo zrobił commit. Dzieje się to "
+                   "w tej samej sesji, przed następną prośbą. Jeśli zlecił to subagentom (np. koordynator z wykonawcami), liczy się "
                    "każdy przebieg subagenta z edycją. Prośba bez żadnej zmiany (pytanie, rozmowa) się nie liczy.",
-                   "A prompt of yours after which, in the same session and before your next prompt, Claude "
-                   "edited something or made a commit. If the work went to subagents (e.g. a coordinator with "
+                   "A prompt of yours after which Claude edited something or made a commit. This happens "
+                   "in the same session, before your next prompt. If the work went to subagents (e.g. a coordinator with "
                    "executors), every subagent run with an edit counts. A prompt with no change (a question, "
                    "a chat) does not count."),
         "commits": L("Polecenia Bash z „git commit” (bez --amend), także w subagentach. Nieudany commit też się liczy.",
                      "Bash commands with “git commit” (not --amend), subagents included. A failed commit counts too."),
         "lines": L("Linie tekstu zapisane przez Edit, MultiEdit, Write i NotebookEdit (nowa treść, nie różnica).",
                    "Lines of text written by Edit, MultiEdit, Write and NotebookEdit (the new text, not a diff)."),
-        "files": L("Różne pliki edytowane danego dnia; ten sam plik w dwa dni liczy się dwa razy.",
-                   "Distinct files edited on a day; the same file on two days counts twice."),
+        "files": L("Różne pliki edytowane danego dnia. Ten sam plik edytowany w dwa dni liczy się dwa razy.",
+                   "Distinct files edited on a day. The same file edited on two days counts twice."),
         "sessions": L("Sesje (z subagentami), w których była co najmniej jedna edycja albo commit.",
                       "Sessions (with their subagents) with at least one edit or commit."),
     }[key]
@@ -73,12 +73,12 @@ def limits() -> str:
     """what the measures of work cannot see (the "?" of the Efficiency view)"""
     return L("Liczy się tylko praca widoczna w transkryptach Claude Code: Twoja praca poza Claude i zmiany "
              "zrobione ręcznie nie wchodzą. Duże i małe zadanie liczą się tak samo, a linie to zapisany tekst, "
-             "nie jakość zmian. Porównuj więc okresy o podobnym rodzaju pracy; przy kilku jednostkach w części "
+             "nie jakość zmian. Porównuj więc okresy o podobnym rodzaju pracy. Gdy część ma tylko kilka jednostek, "
              "wynik jest niepewny.",
              "Only work visible in the Claude Code transcripts counts: your work outside Claude and changes made "
              "by hand are not included. A large and a small task count the same, and lines are written text, not "
-             "the quality of a change. So compare periods with a similar kind of work; with only a few units in a "
-             "part the result is uncertain.")
+             "the quality of a change. So compare periods with a similar kind of work. When a part has only a few units, "
+             "the result is uncertain.")
 
 
 COMMIT_RATIO_WARN = 0.25  # commits per editing session below this: commits are not the unit of work
@@ -91,9 +91,9 @@ def commit_warning(totals: Dict[str, int], few: int = FEW_UNITS) -> Optional[str
     if sessions < few or totals.get("commits", 0) >= COMMIT_RATIO_WARN * sessions:
         return None
     return L(f"Commity: tylko {totals.get('commits', 0)} na {sessions} sesji z edycjami. Przy zasadzie "
-             f"„agenci nie commitują” commity nie są miarą pracy; porównuj zadania, pliki lub linie.",
+             f"„agenci nie commitują” commity nie są miarą pracy. Porównuj zadania, pliki lub linie.",
              f"Commits: only {totals.get('commits', 0)} for {sessions} sessions with edits. With a "
-             f"“agents do not commit” policy commits are not a measure of work; compare tasks, files "
+             f"“agents do not commit” policy commits are not a measure of work. Compare tasks, files "
              f"or lines.")
 
 
@@ -110,7 +110,7 @@ def count_commits(command: object) -> int:
     if not isinstance(command, str) or "commit" not in command:
         return 0
     # a heredoc body and quoted text are not commands; `a || b` alternatives count as one commit
-    command = _QUOTED.sub('""', _HEREDOC.sub(r"\1", command))
+    command = _QUOTED.sub('""', HEREDOC.sub(r"\1", command))
     n = 0
     for seg in _SEGMENT.split(command):
         if any(_GIT_COMMIT.search(alt) and "--amend" not in alt for alt in seg.split("||")):
@@ -189,7 +189,7 @@ def work_units(calls: Iterable[Call], sessions: Mapping[SessionKey, SessionMeta]
         times.sort()
         out.append(Unit(times[0], "sessions", 1))
         meta = sessions.get(key)
-        prompts = sorted(p.time for p in (meta.prompts if meta else []) if p.kind == "prompt")
+        prompts = sorted(p.time for p in (meta.prompts if meta else []) if p.kind in REQUEST_KINDS)
         for i, start in enumerate(prompts):
             end = prompts[i + 1] if i + 1 < len(prompts) else None
             agent_times = sorted(t for t in runs[key].values()

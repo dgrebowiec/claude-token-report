@@ -26,12 +26,13 @@ from ..pricing import TOKEN_TYPES, approx_models, long_prompt_weight, model_weig
 from ..report_text import cause_name
 from ..session_detail import SessionDetail, effort_name, session_detail, ultracode_text
 from ..stats import (CAUSES, CTX_BUCKETS, FEW_CALLS, LONG_CONTEXT, Bucket, Period, Stats, TTL_PAST, TTL_WITHIN,
-                     _in_span, aggregate, cache_hit, cache_write_share, ctx_growth, day_range, filled_periods, iter_rebuilds,
+                     _in_span, aggregate, cache_hit, cache_write_share, ctx_growth, day_range, filled_periods, iter_rebuilds, rate_compactions,
                      rebuild_cause, ttl_kind_main, ttl_kind_sub, MAX_TIMELINE_DAYS)
+from ..tips import avoidable_waste
 from ..tooltips import HELP
 from ..tools_usage import (ToolRow, TopResult, describe_input, iter_tool_weights, tool_key,
                            tool_totals, tool_usage, top_results)
-from ..transcripts import Call, SessionKey, SessionMeta, load
+from ..transcripts import REQUEST_KINDS, Call, SessionKey, SessionMeta, load
 from ..waste import advice, bash_note, iter_tool_results, skills_note
 from .. import work as _work
 
@@ -124,18 +125,34 @@ class DataStore:
             self.project_of = project_of
             self.by_session: Dict[SessionKey, List[Call]] = dict(by_session)  # in time order
             self.loaded_at = datetime.datetime.now().astimezone()
-            self._stats: Dict[Filters, Stats] = {}
-            self._tools: Dict[Filters, Tuple[List[ToolRow], List[TopResult]]] = {}
-            self._habits: Dict[Filters, List[Habit]] = {}
-            self._session_rows: Dict[Filters, List[Dict[str, Any]]] = {}
-            self._session_json: Dict[Tuple[SessionKey, Optional[Tuple[int, int]]], Dict[str, Any]] = {}
-            self._trends: Dict[tuple, Dict[str, Any]] = {}
-            self._series: Dict[Tuple[str, Filters], Dict[str, Any]] = {}
-            self._work: Dict[Tuple[Filters, Optional[datetime.date], datetime.date], Dict[str, Any]] = {}
+            # the cached answers hold texts, so each language has its own set (see _cache())
+            self._caches: Dict[str, Dict[str, Dict[Any, Any]]] = {}
             # cards of finished weeks survive a reload: their calls do not change any more
-            self._weeks: Dict[tuple, _trends.WeekCard] = getattr(self, "_weeks", {})
+            self._weeks_by_lang: Dict[str, Dict[tuple, _trends.WeekCard]] = getattr(
+                self, "_weeks_by_lang", {})
             self.models = collections.Counter(c.model for c in calls)
             self.projects = collections.Counter(project_of[c.session_key] for c in calls)
+
+    def _cache(self, name: str) -> Dict[Any, Any]:
+        """the cache `name` of the current language (i18n.get_lang() of this thread)"""
+        with self._lock:
+            return self._caches.setdefault(get_lang(), {}).setdefault(name, {})
+
+    # stats, tools, ...: answers per filter set; session_json per (session, calls range);
+    # trends per (filters, split); series per (name, filters); work per (filters, split, today)
+    _stats = property(lambda self: self._cache("stats"))
+    _tools = property(lambda self: self._cache("tools"))
+    _habits = property(lambda self: self._cache("habits"))
+    _session_rows = property(lambda self: self._cache("session_rows"))
+    _session_json = property(lambda self: self._cache("session_json"))
+    _trends = property(lambda self: self._cache("trends"))
+    _series = property(lambda self: self._cache("series"))
+    _work = property(lambda self: self._cache("work"))
+
+    @property
+    def _weeks(self) -> Dict[tuple, "_trends.WeekCard"]:
+        with self._lock:
+            return self._weeks_by_lang.setdefault(get_lang(), {})
 
     # ------------------------------------------------------------------ filters
 
@@ -223,7 +240,7 @@ class DataStore:
         with self._lock:  # the Namer is shared and not thread-safe
             out = self._habits.get(f)
             if out is None:
-                out = habits(stats, calls, self.sessions, self.namer)
+                out = habits(stats, calls, self.sessions, self.namer, by_model=f.model is not None)
                 self._habits[f] = out
             return out
 
@@ -283,7 +300,7 @@ class DataStore:
                     "ratio": _r(s.weighted / s.raw, 4) if s.raw > 0 else 0.0,
                     "sub_pct": _r(pct(s.subagent_weighted, s.weighted)),
                     "max_context": s.max_context, "compactions": s.compactions,
-                    "prompts": sum(1 for p in meta.prompts if p.kind == "prompt"
+                    "prompts": sum(1 for p in meta.prompts if p.kind in REQUEST_KINDS
                                    and _in_span(p.time, (f.from_, f.to))) if meta else 0,
                     "rebuilds": rb.count if rb else 0,
                     "rebuild_waste": _r(rb.waste) if rb else 0.0,
@@ -407,7 +424,8 @@ class DataStore:
             if windows:
                 earlier, recent = (
                     _trends.card_of([c for m in ms for c in weeks[m]], self.sessions, self.namer,
-                                    (min(ms), max(ms) + datetime.timedelta(days=6)))
+                                    (min(ms), max(ms) + datetime.timedelta(days=6)),
+                                    by_model=f.model is not None)
                     for ms in windows)
             out = _trends.trends_json(cards, earlier, recent, windows, coverage, split)
             out["filters"] = _filters_json(f)
@@ -436,7 +454,8 @@ class DataStore:
         key = (monday, first, last, f.project, f.model)
         card = self._weeks.get(key)
         if card is None:
-            card = _trends.card_of(calls, self.sessions, self.namer, (monday, sunday))
+            card = _trends.card_of(calls, self.sessions, self.namer, (monday, sunday),
+                                   by_model=f.model is not None)
             if finished:
                 self._weeks[key] = card
         return card
@@ -600,17 +619,18 @@ def week_coverage(stats: Stats, periods: Sequence[Period],
             for p in periods]
 
 
-def dashboard_kind(stats: Stats) -> str:
-    """day or week, by the length of the whole period (not the days that have data)"""
-    rng = day_range(stats)
+def dashboard_kind(stats: Stats, clip: Optional[Tuple[datetime.date, datetime.date]] = None) -> str:
+    """day or week, by the length of the whole period (not the days that have data), clipped
+    to the data of the store and today"""
+    rng = day_range(stats, clip)
     return "week" if rng and (rng[1] - rng[0]).days + 1 > MAX_TIMELINE_DAYS else "day"
 
 
 def timeline_json(stats: Stats, span: Optional[Tuple[datetime.date, datetime.date]] = None
                   ) -> Dict[str, Any]:
-    kind = dashboard_kind(stats)
+    kind = dashboard_kind(stats, span)
     periods = []
-    shown = filled_periods(stats, kind)
+    shown = filled_periods(stats, kind, span)
     cover = week_coverage(stats, [p for _, p in shown], span) if kind == "week" else None
     for i, (label, p) in enumerate(shown):
         periods.append({"key": p.date.isoformat() if p.date else label, "label": label,
@@ -629,8 +649,8 @@ class Axis:
     """the days or weeks of the overview timeline (dashboard_kind), shared by every view's series"""
 
     def __init__(self, stats: Stats, span: Optional[Tuple[datetime.date, datetime.date]] = None) -> None:
-        self.kind = dashboard_kind(stats)
-        periods = filled_periods(stats, self.kind)
+        self.kind = dashboard_kind(stats, span)
+        periods = filled_periods(stats, self.kind, span)
         self.labels = [label for label, _ in periods]
         self.periods = [p for _, p in periods]
         self.dates = [p.date for p in self.periods]
@@ -828,10 +848,12 @@ def work_json(stats: Stats, calls: List[Call], sessions: Mapping[SessionKey, Ses
         # the later part ends at the last day with data: idle days after it, and today's partial
         # day, would only lower its per-day values
         last = f.to
+        today_left_out = False
         if last is None or last >= today:  # a period that reaches today
             last = last_call
             if last == today and last > first:
                 last -= datetime.timedelta(days=1)
+                today_left_out = True
                 calls = [c for c in calls if local_day(c.time) <= last]
                 units = [u for u in units if local_day(u.time) <= last]
         auto = split is None
@@ -854,7 +876,7 @@ def work_json(stats: Stats, calls: List[Call], sessions: Mapping[SessionKey, Ses
                                                            after["per_unit"][m])])[0],
                 }
             compare = {"split": cut.isoformat(), "auto": auto,
-                       "outside": not first < cut <= last,
+                       "outside": not first < cut <= last, "today_left_out": today_left_out,
                        "before": before, "after": after, "change": change,
                        "weighted_per_day": _rounded([_work.change_pct(before["weighted_per_day"],
                                                                       after["weighted_per_day"])])[0]}
@@ -937,8 +959,11 @@ def cache_json(stats: Stats, store: Optional[DataStore] = None,
         "cache_hit": None if hit is None else _r(hit),
         "cache_write_share": _r(cache_write_share(stats)),
         "tokens": {t: stats.tokens[t] for t in TOKEN_TYPES},
+        "compact": {"warm": stats.compact.warm, "cold": stats.compact.cold,
+                    "unknown": stats.compact.unknown, "extra": _r(stats.compact.extra)},
         "rebuilds": {
             "count": rb.count, "waste": _r(rb.waste), "waste_pct": _r(pct(rb.waste, total), 2),
+            "avoidable_pct": _r(pct(avoidable_waste(rb), total), 2),
             "by_cause": [{"key": c, "name": cause_name(c), "count": rb.by_cause[c],
                           "waste": _r(rb.waste_by_cause[c])} for c in CAUSES],
             "by_gap": [{"key": key, "name": name, "count": rb.by_ttl_gap[key]} for key, name in
@@ -999,7 +1024,8 @@ def _long_sessions_json(stats: Stats, store: Optional[DataStore]) -> List[Dict[s
         out.append({"session": key[1], "project": store.project_of.get(key, "") if store else "",
                     "topic": store.namer.topic(meta.topic if meta else None)[:120] if store else "",
                     "long_calls": s.long_calls, "long_weighted": _r(s.long_weighted),
-                    "weighted": _r(s.weighted), "max_context": s.max_context,
+                    "long_raw": int(round(s.long_raw)),
+                    "weighted": _r(s.weighted), "raw": int(round(s.raw)), "max_context": s.max_context,
                     "compactions": s.compactions})
     return out
 
@@ -1115,14 +1141,30 @@ def _detail_json(d: SessionDetail, topic: str, namer: Namer) -> Dict[str, Any]:
     }
 
 
+def _compactions_json(calls: List[Call], meta: Optional[SessionMeta]) -> List[Dict[str, Any]]:
+    """each /compact of the session with its rating against the cache (see rate_compactions);
+    `extra` is an estimate in weighted tokens, not part of any total"""
+    by_file: Dict[Any, List[Call]] = collections.defaultdict(list)
+    for c in calls:
+        by_file[c.file_key].append(c)
+    for file_calls in by_file.values():  # the call before a narrowed part is the previous one
+        if file_calls[0].prev is not None:
+            file_calls.insert(0, file_calls[0].prev)
+    return [{"time": _iso(r.time), "sub": r.file_key[2] is not None, "status": r.status,
+             "trigger": r.trigger, "pre": r.pre, "post": r.post,
+             "gap_min": None if r.gap_min is None else _r(r.gap_min), "extra": _r(r.extra)}
+            for r in rate_compactions(meta.compactions if meta else [], by_file)]
+
+
 def _timeline_calls(calls: List[Call], meta: Optional[SessionMeta], namer: Namer,
                     first: int = 0) -> List[Dict[str, Any]]:
     """every call of the session in time order, with its tools and the cache rebuild it made;
     `first` is the index of calls[0] in the whole session (`i` counts from it)"""
-    compactions = [t for t, _ in meta.compactions] if meta else []
     rebuilt: Dict[int, Dict[str, Any]] = {}
     for call, prev, gap, waste, ttl in iter_rebuilds(calls):
-        cause = rebuild_cause(prev, call, compactions, ttl)
+        # only compactions of the same file (a subagent's compaction is not the cause in the main one)
+        compactions = [c[0] for c in meta.compactions if c[1] == call.file_key] if meta else []
+        cause = rebuild_cause(prev, call, compactions, ttl, meta.prompts if meta else ())
         rebuilt[id(call)] = {"cause": cause, "cause_name": cause_name(cause), "gap": _r(gap),
                              "waste": _r(waste), "ttl": int(ttl)}
     tools: Dict[int, List[Dict[str, Any]]] = collections.defaultdict(list)
@@ -1164,10 +1206,10 @@ def session_json(d: SessionDetail, calls: List[Call], meta: Optional[SessionMeta
     return {
         "detail": detail,
         "timeline": _timeline_calls(calls, whole or meta, namer, first),
-        "prompts": [{"time": _iso(p.time), "kind": p.kind,
+        # a skill called by /name is a request: the page (views.js) treats kind "prompt" as one
+        "prompts": [{"time": _iso(p.time), "kind": "prompt" if p.kind in REQUEST_KINDS else p.kind,
                      "text": "" if namer.private else p.text[:PROMPT_CHARS]} for p in prompts],
-        "compactions": [{"time": _iso(t), "sub": fk[2] is not None}
-                        for t, fk in (meta.compactions if meta else [])],
+        "compactions": _compactions_json(calls, meta),
         "tools": [_tool_row_json(r, total) for r in rows],
         "top_results": [{"tool": t.tool, "name": t.name, "i": index_of[id(t.call)],
                          "time": _iso(t.call.time), "subagent": t.call.is_subagent,

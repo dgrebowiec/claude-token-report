@@ -182,8 +182,8 @@ def compaction_times(sessions: Optional[Mapping["SessionKey", "SessionMeta"]]
     """/compact times per conversation file, sorted"""
     out: DefaultDict[Any, List[datetime.datetime]] = collections.defaultdict(list)
     for meta in (sessions or {}).values():
-        for t, file_key in meta.compactions:
-            out[file_key].append(t)
+        for c in meta.compactions:
+            out[c[1]].append(c[0])
     for times in out.values():
         times.sort()
     return out
@@ -318,7 +318,7 @@ def _skill_usage(calls: Iterable["Call"], sessions: Mapping["SessionKey", "Sessi
         used = {str((i or {}).get("skill") or "") for n, i in tools_by_session.get(key, [])
                 if n == "Skill"}
         used.update(p.text.split()[0].lstrip("/") for p in meta.prompts  # typed /skill-name
-                    if p.kind == "command" and p.text.startswith("/")
+                    if p.kind in ("command", "skill_command") and p.text.startswith("/")
                     and p.text.split()[0].lstrip("/") in meta.skills)
         used.discard("")
         for skill in used:

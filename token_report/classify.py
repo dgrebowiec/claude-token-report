@@ -20,6 +20,7 @@ _PREFIX = {"while", "until", "if", "elif", "then", "do", "else", "!", "time", "n
 _TRIVIAL = {"cd", "echo", "printf", "export", "source", ".", "set", "true", "false", ":",
             "pwd", "unset", "alias", "which", "command", "type", "test", "[", "[[", "date",
             "yes", "clear", "read", "let", "local", "declare", "shift", "exit", "return"}
+HEREDOC = re.compile(r"(<<-?[ \t]*(['\"]?)(\w+)\2[^\n]*)\n.*?(?:\n[ \t]*\3(?=\s|$)|\Z)", re.DOTALL)
 _REDIR = re.compile(r"\d*>>?&?\s*[^\s;&|()]+|<\s*[^\s;&|()]+")
 _ASSIGNMENT = re.compile(r"[A-Za-z_]\w*=")
 _SCRIPT_FILE = re.compile(r"\.(sh|py|js|mjs|ts|rb|pl|bash)$")
@@ -113,7 +114,7 @@ def activity_name(key: str) -> str:
 
 
 def _shell_tokens(command: str) -> List[str]:
-    text = command.replace("\n", " ; ")
+    text = HEREDOC.sub(r"\1", command).replace("\n", " ; ")
     for candidate in (_REDIR.sub(" ", text), text):
         try:
             lex = shlex.shlex(candidate, posix=True, punctuation_chars=";&|()")

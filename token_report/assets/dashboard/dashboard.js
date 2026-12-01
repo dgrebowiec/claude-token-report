@@ -19,10 +19,12 @@
       p_7d: '7 dni', p_30d: '30 dni', p_all: 'Wszystko', p_custom: 'Zakres',
       period: 'Okres', from: 'od', to: 'do', all_projects: 'Wszystkie projekty', all_models: 'Wszystkie modele',
       project: 'Projekt', model: 'Model',
-      reload: 'Odśwież', reloading: 'Wczytuję…', reloaded: 'Wczytano ponownie: {n} wywołań',
+      reload: 'Odśwież', reloading: 'Wczytuję…', reloaded: 'Wczytano ponownie: {n} {n|wywołanie|wywołania|wywołań}',
       theme_dark: 'Włącz ciemny motyw', theme_light: 'Włącz jasny motyw', menu: 'Menu',
+      lang_switch: 'Switch to English (język: polski)',
+      raw_short: 'surowe',
       private: 'Tryb prywatny', private_tip: 'Nazwy projektów i plików są zastąpione, treść próśb ukryta.',
-      loaded: 'Wczytano {t}', calls_n: '{n} wywołań', last_days: 'ostatnie {n} dni', whole: 'cała historia',
+      loaded: 'Wczytano {t}', calls_n: '{n} {n|wywołanie|wywołania|wywołań}', last_days: 'ostatnie {n} {n|dzień|dni|dni}', whole: 'cała historia',
       computing: 'Liczę dane dla tego filtra… {s} s',
       computing_hint: 'Pierwsze zapytanie z nowym filtrem liczy wszystko od zera, kolejne są natychmiastowe.',
       err_title: 'Nie udało się pobrać danych', err_conn: 'Brak połączenia z serwerem. Czy polecenie „claude-token-report dashboard” nadal działa?',
@@ -32,7 +34,7 @@
       soon_title: 'Ten widok jest w przygotowaniu', soon_text: 'Pojawi się w kolejnej wersji dashboardu.',
       c_weighted: 'Tokeny ważone', c_calls: 'Wywołania', c_sessions: 'Sesje', c_hit: 'Trafienie cache',
       c_raw: 'Tokeny surowe', c_days: 'Aktywne dni', c_turns: 'Twoje prośby', c_turns_model: 'Prośby w sesjach z tym modelem',
-      per_day: '{v} na aktywny dzień', per_call: '{v} na wywołanie', subagents: '+ {n} subagentów',
+      per_day: '{v} na aktywny dzień', per_call: '{v} na wywołanie', subagents: '+ {n} {n|subagent|subagenty|subagentów}',
       hit_good: 'z odczytu cache', hit_writes: 'zapisy do cache: {v}% zużycia ważonego', raw_sub: 'przeczytane i napisane przez model', per_turn: '{v} wywołań na prośbę',
       range_sub: '{a} – {b}', explain: 'wyjaśnienie', total: 'Razem', no_data: 'brak danych',
       st_good: 'dobrze', st_minor: 'drobne', st_warn: 'do poprawy', st_bad: 'źle', st_na: 'brak oceny',
@@ -45,12 +47,14 @@
       p_7d: '7 days', p_30d: '30 days', p_all: 'All', p_custom: 'Range',
       period: 'Period', from: 'from', to: 'to', all_projects: 'All projects', all_models: 'All models',
       project: 'Project', model: 'Model',
-      reload: 'Reload', reloading: 'Loading…', reloaded: 'Reloaded: {n} calls',
+      reload: 'Reload', reloading: 'Loading…', reloaded: 'Reloaded: {n} {n|call|calls}',
       theme_dark: 'Switch to dark theme', theme_light: 'Switch to light theme', menu: 'Menu',
+      lang_switch: 'Przełącz na polski (language: English)',
+      raw_short: 'raw',
       private: 'Private mode', private_tip: 'Project and file names are replaced, prompt text is hidden.',
-      loaded: 'Loaded {t}', calls_n: '{n} calls', last_days: 'last {n} days', whole: 'whole history',
+      loaded: 'Loaded {t}', calls_n: '{n} {n|call|calls}', last_days: 'last {n} {n|day|days}', whole: 'whole history',
       computing: 'Computing this filter… {s} s',
-      computing_hint: 'The first request with a new filter computes everything from scratch; later ones are instant.',
+      computing_hint: 'The first request with a new filter computes everything from scratch. Later ones are instant.',
       err_title: 'Could not load the data', err_conn: 'No connection to the server. Is "claude-token-report dashboard" still running?',
       retry: 'Try again', empty_title: 'No data in this period',
       empty_text: 'The filters matched no calls. Pick a longer period or another project or model.',
@@ -58,7 +62,7 @@
       soon_title: 'This view is coming', soon_text: 'It arrives in a later version of the dashboard.',
       c_weighted: 'Weighted tokens', c_calls: 'Calls', c_sessions: 'Sessions', c_hit: 'Cache hit',
       c_raw: 'Raw tokens', c_days: 'Active days', c_turns: 'Your prompts', c_turns_model: 'Prompts in sessions with this model',
-      per_day: '{v} per active day', per_call: '{v} per call', subagents: '+ {n} subagents',
+      per_day: '{v} per active day', per_call: '{v} per call', subagents: '+ {n} {n|subagent|subagents}',
       hit_good: 'read from cache', hit_writes: 'cache writes: {v}% of weighted usage', raw_sub: 'read and written by the model', per_turn: '{v} calls per prompt',
       range_sub: '{a} – {b}', explain: 'explain', total: 'Total', no_data: 'no data',
       st_good: 'good', st_minor: 'minor', st_warn: 'needs work', st_bad: 'bad', st_na: 'not rated',
@@ -534,7 +538,10 @@
     F.reload.appendChild(h('span', t('reload')));
     F.theme = h('button.btn.icon.theme-btn', { type: 'button', onclick: toggleTheme,
       html: icon('sun', 'sun') + icon('moon', 'moon') });
-    [F.seg, F.range, F.project, F.model, h('div.acts', [F.reload, F.theme])].forEach(function (e) { box.appendChild(e); });
+    F.lang = h('button.btn.lang-btn', { type: 'button', onclick: toggleLang,
+      title: t('lang_switch'), 'aria-label': t('lang_switch') },
+      ['pl', 'en'].map(function (l) { return h('span' + (l === lang ? '.on' : ''), l.toUpperCase()); }));
+    [F.seg, F.range, F.project, F.model, h('div.acts', [F.reload, F.lang, F.theme])].forEach(function (e) { box.appendChild(e); });
     fillSelects();
   }
 
@@ -609,6 +616,20 @@
   }
   if (dark && dark.addEventListener) dark.addEventListener('change', syncTheme);
 
+  /* The raw token count in brackets next to the weighted one: always shown where the API gives `raw`. */
+  function rawPart(raw) {
+    return raw != null && isFinite(raw) ? ' (' + t('raw_short') + ': ' + fmt.tok(raw) + ')' : '';
+  }
+  function wtok(weighted, raw) { return fmt.tok(weighted) + rawPart(raw); }
+
+  /* the language lives in a cookie: the server answers the page and the API in it (texts of the
+     API too), so a reload is enough; the hash keeps the view and the filters */
+  function toggleLang() {
+    var next = lang === 'pl' ? 'en' : 'pl';
+    document.cookie = 'ctr-lang=' + next + '; path=/; max-age=31536000; SameSite=Lax';
+    location.reload();
+  }
+
   function redrawCharts() { // colours come from CSS variables, nothing to redraw; kept for views that cache SVG
     Array.prototype.forEach.call(document.querySelectorAll('.chart'), function (c) { if (c._draw) c._draw(); });
   }
@@ -646,7 +667,8 @@
     Charts.tip.hide();
     var ctx = { route: r, filters: filters, meta: S.meta, arg: r.arg, extra: r.extra, zoom: zoomOf(r) };
     var eps = typeof view.endpoints === 'function' ? view.endpoints(ctx) : (view.endpoints || []);
-    if (!eps.length) { root.textContent = ''; view.render(root, {}, ctx); S.view = r.view; return; }
+    S.last = null;
+    if (!eps.length) { root.textContent = ''; S.view = r.view; S.last = { key: key, view: r.view, def: view, data: {}, ctx: ctx }; view.render(root, {}, ctx); return; }
 
     // keep the old content dimmed when only the filters changed, else show the view's skeleton
     var sameView = S.view === r.view && root.firstChild;
@@ -689,6 +711,7 @@
           : null));
         return;
       }
+      S.last = { key: key, view: r.view, def: view, data: data, ctx: ctx };
       view.render(root, data, ctx);
     }).catch(function (e) {
       if (e && e.name === 'AbortError') return;
@@ -781,6 +804,7 @@
   window.Dash = { view: view, h: h, t: t, fmt: fmt, table: table, help: help, status: status, card: card,
     panel: panel, stateBox: stateBox, link: link, go: go, zoomDates: zoomDates, zoomCalls: zoomCalls,
     zoomReset: zoomReset, get zoomed() { return !!(S.route && zoomOf(S.route)); }, api: api, icon: icon, toast: toast,
+    wtok: wtok, rawPart: rawPart,
     i18n: I18N, get lang() { return lang; }, get meta() { return S.meta; }, get route() { return S.route; } };
   start();
 })();

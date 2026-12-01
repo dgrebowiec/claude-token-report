@@ -1,12 +1,13 @@
 """Aggregating model calls into the numbers shown in the reports."""
 from __future__ import annotations
 
+import bisect
 import collections
 import datetime
 import os
 from dataclasses import dataclass, field
 from typing import (Any, Counter, DefaultDict, Dict, Iterable, Iterator, List, Mapping, NamedTuple,
-                    Optional, Set, Tuple)
+                    Optional, Sequence, Set, Tuple)
 
 from .classify import call_activities
 from .formatting import pct
@@ -14,8 +15,8 @@ from .hotspots import ProjectHotspots, find_hotspots
 from .i18n import L, weekday
 from .naming import Namer
 from .periods import local_day
-from .pricing import TTL_MINUTES, cache_rewrite_waste, context_size, ttl_after
-from .transcripts import Call, FileKey, SessionKey, SessionMeta
+from .pricing import TTL_MINUTES, cache_rewrite_waste, compact_cold_extra, context_size, ttl_after
+from .transcripts import REQUEST_KINDS, Call, Compaction, FileKey, Prompt, SessionKey, SessionMeta
 from .waste import Waste, find_waste
 
 # (from, to, label) — calls are grouped by how long the conversation was at that moment
@@ -93,6 +94,7 @@ class SessionStats:
     max_context: int = 0  # of the main conversation
     long_calls: int = 0  # main-conversation calls with context >= LONG_CONTEXT
     long_weighted: float = 0.0
+    long_raw: float = 0.0
     compactions: int = 0
     writes_5m: int = 0  # cache writes with the 5-minute lifetime
     writes_1h: int = 0  # cache writes with the 1-hour lifetime
@@ -114,8 +116,10 @@ CAUSE_MODEL = "model"  # the model changed since the previous call
 CAUSE_COMPACT = "compact"  # the conversation was compacted in between
 CAUSE_SUB_EXPIRED = "expired_sub"  # a subagent paused longer than the cache lifetime (long tool)
 CAUSE_EXPIRED = "expired"  # the pause was longer than the cache lifetime
+CAUSE_BG_WAIT = "bg_wait"  # main conversation idle past the cache lifetime, only a background-task
+# notification came in between (no user request)
 CAUSE_OTHER = "other"  # none of the above: the transcript does not say
-CAUSES = (CAUSE_MODEL, CAUSE_COMPACT, CAUSE_SUB_EXPIRED, CAUSE_EXPIRED, CAUSE_OTHER)
+CAUSES = (CAUSE_MODEL, CAUSE_COMPACT, CAUSE_SUB_EXPIRED, CAUSE_EXPIRED, CAUSE_BG_WAIT, CAUSE_OTHER)
 
 
 def gap_bucket(minutes: float) -> str:
@@ -142,6 +146,30 @@ class Rebuilds:
         default_factory=lambda: collections.defaultdict(float))
     by_session: DefaultDict[SessionKey, SessionRebuilds] = field(
         default_factory=lambda: collections.defaultdict(SessionRebuilds))
+
+
+COMPACT_WARM, COMPACT_COLD, COMPACT_UNKNOWN = "warm", "cold", "unknown"
+
+
+class CompactRating(NamedTuple):
+    """a /compact against the cache: made while it was alive (warm), after it expired (cold) or
+    with no earlier call to tell (unknown)"""
+    time: datetime.datetime
+    file_key: FileKey
+    status: str
+    trigger: Optional[str]
+    pre: Optional[int]
+    post: Optional[int]
+    gap_min: Optional[float]  # pause before the summarising call started
+    extra: float  # estimated extra weight of a cold compaction (not part of any total)
+
+
+@dataclass
+class CompactStats:
+    warm: int = 0
+    cold: int = 0
+    unknown: int = 0
+    extra: float = 0.0  # of the cold ones
 
 
 @dataclass
@@ -187,6 +215,7 @@ class Stats:
     by_session: DefaultDict[SessionKey, SessionStats] = field(
         default_factory=lambda: collections.defaultdict(SessionStats))
     rebuilds: Rebuilds = field(default_factory=Rebuilds)
+    compact: CompactStats = field(default_factory=CompactStats)
     long_context: LongContext = field(default_factory=LongContext)
     rereads: Rereads = field(default_factory=Rereads)
     hotspots: List[ProjectHotspots] = field(default_factory=list)
@@ -219,20 +248,30 @@ class Stats:
         return sum(self.by_context[k].sub_weighted for k in LONG_CTX_BUCKETS)
 
 
-def day_range(stats: Stats) -> Optional[Tuple[datetime.date, datetime.date]]:
+def day_range(stats: Stats, clip: Optional[Tuple[datetime.date, datetime.date]] = None
+              ) -> Optional[Tuple[datetime.date, datetime.date]]:
     """first and last calendar day of the period: the requested span, where open ends (and a
-    period without any filter) are the first / last day with data; None when there is no data"""
+    period without any filter) are the first / last day with data; None when there is no data.
+    clip (the first day of the store's data .. today) cuts the requested span, so a span reaching
+    before the data or past today adds no empty days; an open start is the clip's start (a project
+    that began later keeps its empty days)"""
     days = [p.date for p in stats.by_day.values() if p.date]
     if not days:
         return None
+    if clip:
+        first = max(stats.span[0] or clip[0], clip[0])
+        last = min(stats.span[1] or max(days), clip[1])
+        if first <= last:
+            return first, last
     first, last = stats.span[0] or min(days), stats.span[1] or max(days)
     return (first, last) if first <= last else (min(days), max(days))
 
 
-def filled_periods(stats: Stats, kind: str) -> List[Tuple[str, Period]]:
+def filled_periods(stats: Stats, kind: str, clip: Optional[Tuple[datetime.date, datetime.date]] = None
+                   ) -> List[Tuple[str, Period]]:
     """like Stats.periods, but with every day (or week) of the period: an empty Period for the
     ones without calls, so gaps show in a chart instead of vanishing"""
-    rng = day_range(stats)
+    rng = day_range(stats, clip)
     if rng is None:
         return []
     first, last = rng
@@ -308,11 +347,15 @@ def aggregate(calls: List[Call], sessions: Mapping[SessionKey, SessionMeta],
         _add_call(stats, call, sessions, namer)
         by_file[call.file_key].append(call)
     stats.rebuilds = _find_rebuilds(by_file, sessions)
+    for meta in sessions.values():
+        for r in rate_compactions([c for c in meta.compactions if _in_span(c[0], span)], by_file):
+            stats.compact.extra += r.extra
+            setattr(stats.compact, r.status, getattr(stats.compact, r.status) + 1)
     for key, sess in stats.by_session.items():
         meta = sessions.get(key)
-        sess.compactions = sum(1 for t, _ in meta.compactions if _in_span(t, span)) if meta else 0
+        sess.compactions = sum(1 for c in meta.compactions if _in_span(c[0], span)) if meta else 0
         if meta:
-            stats.turns += sum(1 for p in meta.prompts if p.kind == "prompt" and _in_span(p.time, span))
+            stats.turns += sum(1 for p in meta.prompts if p.kind in REQUEST_KINDS and _in_span(p.time, span))
         ttl = _ttl_kind(sess)
         if ttl:
             stats.ttl_sessions[ttl] += 1
@@ -392,6 +435,7 @@ def _add_call(stats: Stats, call: Call, sessions: Mapping[SessionKey, SessionMet
         if call.context >= LONG_CONTEXT:
             s.long_calls += 1
             s.long_weighted += w
+            s.long_raw += raw
 
 
 def iter_rebuilds(calls: Iterable[Call]) -> Iterator[Tuple[Call, Call, float, float, float]]:
@@ -420,6 +464,8 @@ def iter_rebuilds(calls: Iterable[Call]) -> Iterator[Tuple[Call, Call, float, fl
             written = call.tokens["cache_write_5m"] + call.tokens["cache_write_1h"]
             if call.context < MIN_REBUILD_CTX or written < 0.5 * call.context:
                 continue
+            if call.tokens["cache_read"] >= 0.5 * prev.context:
+                continue  # the cache hit: the new content is not a rebuild
             gap = (call.time - prev.time).total_seconds() / 60
             rewritten = max(0, written - max(0, call.context - prev.context))
             waste = cache_rewrite_waste(call.tokens, call.model) * rewritten / written
@@ -427,7 +473,7 @@ def iter_rebuilds(calls: Iterable[Call]) -> Iterator[Tuple[Call, Call, float, fl
 
 
 def rebuild_cause(prev: Call, call: Call, compactions: List[datetime.datetime],
-                  ttl: float) -> str:
+                  ttl: float, prompts: Sequence[Prompt] = ()) -> str:
     """what made the cache miss: the transcript shows the model and compactions, and the pause
     against the lifetime of the cache; the rest changed the start of the conversation"""
     if prev.model != call.model:
@@ -435,8 +481,40 @@ def rebuild_cause(prev: Call, call: Call, compactions: List[datetime.datetime],
     if any(prev.time < t <= call.time for t in compactions):
         return CAUSE_COMPACT
     if (call.time - prev.time).total_seconds() / 60 > ttl:
-        return CAUSE_SUB_EXPIRED if call.is_subagent else CAUSE_EXPIRED
+        if call.is_subagent:
+            return CAUSE_SUB_EXPIRED
+        between = [p.kind for p in prompts if prev.time < p.time <= call.time]
+        if "notif" in between and not any(k in REQUEST_KINDS for k in between):
+            return CAUSE_BG_WAIT
+        return CAUSE_EXPIRED
     return CAUSE_OTHER
+
+
+def rate_compactions(compactions: Iterable[Sequence[Any]],
+                     by_file: Mapping[FileKey, Sequence[Call]]) -> List[CompactRating]:
+    """rates every /compact: the summarising call starts `duration` before the boundary record, and
+    the cache is alive if the pause since the last call of the file is within its lifetime. A cold
+    one reads the whole conversation (preTokens, else the context of the last call) at the price of
+    a cache write instead of a cache read; the call is not in the transcript, so this is an
+    estimate, kept apart from the logged cost. `compactions`: Compaction or (time, file_key)."""
+    out = []
+    for item in compactions:
+        c = Compaction(*item)
+        calls = by_file.get(c.file_key) or ()
+        start = c.time - datetime.timedelta(milliseconds=c.duration_ms or 0)
+        i = bisect.bisect_left([x.time for x in calls], start)  # calls before the start
+        prev = calls[i - 1] if i else None
+        if prev is None:
+            out.append(CompactRating(c.time, c.file_key, COMPACT_UNKNOWN, c.trigger, c.pre, c.post,
+                                     None, 0.0))
+            continue
+        gap = (start - prev.time).total_seconds() / 60
+        ttl = ttl_after(prev.tokens, prev.ttl_before if prev.ttl_before is not None else TTL_MINUTES["5m"])
+        cold = gap > ttl
+        extra = compact_cold_extra(c.pre if c.pre else prev.context, prev.model, ttl) if cold else 0.0
+        out.append(CompactRating(c.time, c.file_key, COMPACT_COLD if cold else COMPACT_WARM,
+                                 c.trigger, c.pre, c.post, gap, extra))
+    return out
 
 
 def _find_rebuilds(by_file: Mapping[FileKey, List[Call]],
@@ -446,8 +524,8 @@ def _find_rebuilds(by_file: Mapping[FileKey, List[Call]],
     all_calls = (c for calls in by_file.values() for c in calls)
     for call, prev, gap, waste, ttl in iter_rebuilds(all_calls):
         meta = sessions.get(call.session_key)
-        compactions = [t for t, _ in meta.compactions] if meta else []
-        cause = rebuild_cause(prev, call, compactions, ttl)
+        compactions = [c[0] for c in meta.compactions if c[1] == call.file_key] if meta else []
+        cause = rebuild_cause(prev, call, compactions, ttl, meta.prompts if meta else ())
         out.count += 1
         out.waste += waste
         out.by_gap[gap_bucket(gap)] += 1
@@ -555,7 +633,8 @@ def _find_rereads(by_file: Mapping[FileKey, List[Call]],
                     events[file_key].append((call.time, "read", path, _read_range(tool_input),
                                              tool_id))
     for meta in sessions.values():
-        for t, file_key in meta.compactions:
+        for c in meta.compactions:
+            t, file_key = c[0], c[1]
             if file_key in events:
                 events[file_key].append((t, "compact", None, None, None))
 

@@ -57,12 +57,16 @@ def avoidable_count(rb) -> int:
 
 
 def action_cache() -> str:
-    return L("Przed dłuższą przerwą zrób /compact, póki cache jest ciepły. Po powrocie wybierz /clear "
-             "z krótkim podsumowaniem w prośbie, jeśli ciągłość nie jest potrzebna; /compact po "
-             "przerwie kosztuje jeden pełny odczyt rozmowy.",
-             "Run /compact before a long break, while the cache is warm. When you return, pick /clear "
-             "with a short summary in the prompt if you do not need the continuity; /compact after a "
-             "break costs one full read of the conversation.")
+    return L("Przed dłuższą przerwą zrób /compact. Póki cache żyje, kosztuje to co najmniej 10 razy mniej. "
+             "Po przerwie /compact kosztuje tyle, ile i tak zapłaciłbyś za pierwszą wiadomość, bo płacisz "
+             "za całą rozmowę od nowa. Mimo to się opłaca, jeśli chcesz jeszcze popracować: dalsze "
+             "wiadomości będą tańsze. Jeśli nie musisz wracać do wątku, najtaniej wyjdzie /clear "
+             "i krótkie przypomnienie w prośbie, czym się zajmujesz.",
+             "Run /compact before a long break. While the cache is alive, it costs at least ten times less. "
+             "After a break, /compact costs what you would pay for the first message anyway, because you "
+             "pay for the whole conversation again. It still pays off if you plan to keep working: the "
+             "messages after it are cheaper. If you do not need to pick up the thread, /clear with a short "
+             "note on what you are doing is cheapest.")
 
 
 def action_explore(delegate: bool = True) -> str:
@@ -75,21 +79,22 @@ def action_explore(delegate: bool = True) -> str:
              "CLAUDE.md, a szerokie przeszukiwanie zlecaj subagentowi (np. „użyj subagenta, "
              "żeby znalazł…”).",
              "Name concrete files or functions in your request, describe the project layout in "
-             "CLAUDE.md, and hand broad searches to a subagent (e.g. \"use a subagent to find…\").")
+             "CLAUDE.md, and hand broad searches to a subagent (e.g. “use a subagent to find…”).")
 
 
 def subagent_note() -> str:
     return L("Jego robocze odczyty nie trafiają do głównej rozmowy, wraca tylko wynik.",
-             "Its working reads stay out of the main conversation; only the result comes back.")
+             "Its working reads stay out of the main conversation. Only the result comes back.")
 
 
 def action_output() -> str:
     return L("Największe części wyjścia to myślenie, kod zapisywany przez Write/Edit i długie "
-             "skrypty w poleceniach: niższy effort, małe zmiany zamiast przepisywania plików i "
-             "skrypty w plikach zmniejszą je. Sam widoczny tekst to zwykle kilka procent.",
+             "skrypty w poleceniach. Zmniejszysz je, wybierając niższy effort, robiąc małe zmiany "
+             "zamiast przepisywania plików i trzymając skrypty w plikach. "
+             "Sam widoczny tekst to zwykle kilka procent.",
              "The biggest parts of the output are thinking, code written by Write/Edit and long "
-             "scripts in commands: a lower effort, small edits instead of rewriting files and "
-             "scripts kept in files reduce it. Visible text alone is usually a few percent.")
+             "scripts in commands. You can reduce them with a lower effort, small edits instead of "
+             "rewriting files, and scripts kept in files. Visible text alone is usually a few percent.")
 
 
 def cheaper_ratio() -> float:
@@ -99,20 +104,20 @@ def cheaper_ratio() -> float:
 
 def action_model() -> str:
     r = cheaper_ratio()
-    return L(f"Tańszy model (Sonnet) obciąża limit ok. {r:.0f}× słabiej, dużo więcej przy Haiku, "
-             f"więc do prostych zadań warto go wybrać przez /model.",
-             f"A cheaper model (Sonnet) uses the limit about {r:.0f}× slower, much more with "
-             f"Haiku, so pick it via /model for simple tasks.")
+    return L(f"Tańszy model (Sonnet) zużywa limit ok. {r:.0f}× wolniej, a Haiku jeszcze dużo wolniej. "
+             f"Do prostych zadań wybierz go przez /model.",
+             f"A cheaper model (Sonnet) uses up the limit about {r:.0f}× more slowly, and Haiku much "
+             f"more slowly still. Pick it via /model for simple tasks.")
 
 
 def action_bash_rule() -> str:
     return L("Regułę „ogranicz wyjście poleceń” możesz wpisać do CLAUDE.md albo skilla.",
-             "You can put a rule 'limit command output' in CLAUDE.md or a skill.")
+             "You can put a rule “limit command output” in CLAUDE.md or a skill.")
 
 
 def action_unused_skills() -> str:
     return L("Usuń lub wyłącz te, których nie potrzebujesz (w projekcie albo w ~/.claude/skills).",
-             "Remove or disable the ones you don't need (in the project or in ~/.claude/skills).")
+             "Remove or disable the ones you do not need (in the project or in ~/.claude/skills).")
 
 
 def action_named_skill(skill: str) -> str:
@@ -130,9 +135,9 @@ def action_project_map() -> str:
 
 
 def action_large_file() -> str:
-    return L("Tak duży plik Claude czyta kawałkami, szukając właściwego miejsca; podział na "
+    return L("Tak duży plik Claude czyta kawałkami, szukając właściwego miejsca. Podział na "
              "mniejsze pliki albo opis jego części w CLAUDE.md skraca te poszukiwania.",
-             "Claude reads a file this big in pieces, looking for the right place; splitting it "
+             "Claude reads a file this big in pieces, looking for the right place. Splitting it "
              "or describing its parts in CLAUDE.md shortens that search.")
 
 
@@ -168,11 +173,11 @@ def tips(stats: Stats, ctx: Optional["ReportContext"] = None) -> List[str]:
     waste = avoidable_waste(rb)
     if avoidable_count(rb) and pct(waste, total) > REBUILD_WASTE_PCT:
         out.append(L(
-            f"Wygasły cache: {avoidable_count(rb)} razy cała rozmowa była zapisywana od nowa (zwykle po "
-            f"przerwie dłuższej niż czas życia cache: 5 minut lub godzina). To {pct(waste, total):.0f}% zużycia, którego "
+            f"Wygasły cache: {avoidable_count(rb)} razy cała rozmowa była zapisywana od nowa. Zwykle działo się to po "
+            f"przerwie dłuższej niż czas życia cache (5 minut lub godzina). To {pct(waste, total):.0f}% zużycia, którego "
             f"dało się uniknąć. {action_cache()}{hint('cache', '--cache')}",
-            f"Expired cache: {avoidable_count(rb)} times the whole conversation was written again (usually "
-            f"after a break of more than the cache lifetime: 5 minutes or an hour). That is {pct(waste, total):.0f}% of "
+            f"Expired cache: {avoidable_count(rb)} times the whole conversation was written again. Usually "
+            f"this happened after a break longer than the cache lifetime (5 minutes or an hour). That is {pct(waste, total):.0f}% of "
             f"usage that could have been avoided. {action_cache()}{hint('cache', '--cache')}"))
 
     explore_all = sum(stats.by_activity[k].weighted for k in EXPLORE_KEYS if k in stats.by_activity)
@@ -194,9 +199,9 @@ def tips(stats: Stats, ctx: Optional["ReportContext"] = None) -> List[str]:
     if rr.reads >= REREAD_MIN_READS and pct(rr.repeats, rr.reads) > REREAD_PCT:
         out.append(L(
             f"{pct(rr.repeats, rr.reads):.0f}% odczytów plików dotyczyło fragmentów, które "
-            f"już były w rozmowie (bez zmian pomiędzy).{hint('cache', '--cache')}",
+            f"już były w rozmowie (plik nie zmienił się w międzyczasie).{hint('cache', '--cache')}",
             f"{pct(rr.repeats, rr.reads):.0f}% of file reads were for parts already in the "
-            f"conversation (unchanged in between).{hint('cache', '--cache')}"))
+            f"conversation (the file did not change in between).{hint('cache', '--cache')}"))
 
     per_request = stats.weighted_by_type["output"] / stats.turns if stats.turns else 0.0
     if per_request > OUTPUT_BAD_TOKENS:
@@ -217,8 +222,8 @@ def tips(stats: Stats, ctx: Optional["ReportContext"] = None) -> List[str]:
                 f"{share:.0f}% of usage is {top_model}. {action_model()}"))
 
     if not out:
-        out.append(L("Nic nie odstaje — rozkład zużycia wygląda zdrowo.",
-                     "Nothing stands out — the usage distribution looks healthy."))
+        out.append(L("Nic nie odstaje. Rozkład zużycia wygląda zdrowo.",
+                     "Nothing stands out. The usage distribution looks healthy."))
     return out
 
 
@@ -251,10 +256,10 @@ def _hotspot_tips(stats: Stats, compact: bool = False) -> List[str]:
                  else L("projekt nie ma CLAUDE.md (/init)", "the project has no CLAUDE.md (/init)"))
         out.append(L(
             f"{name}: Claude w kilku rozmowach szukał tych samych rzeczy, np. {examples}, a "
-            f"{where}. {action_project_map()} — szkic i ograniczenia sprawdzania są w sekcji "
+            f"{where}. {action_project_map()}. Szkic i ograniczenia sprawdzania są w sekcji "
             f"MAPA PROJEKTU.",
             f"{name}: Claude looked up the same things in several conversations, e.g. "
-            f"{examples}, and {where}. {action_project_map()} — the PROJECT MAP section has a "
+            f"{examples}, and {where}. {action_project_map()}. The PROJECT MAP section has a "
             f"draft and the limits of the check."))
 
     large = [(i, p) for p in stats.hotspots for i in p.files if (i.lines or 0) >= LARGE_FILE]
@@ -285,11 +290,11 @@ def _waste_tips(stats: Stats, total: float, hint) -> List[str]:
         out.append(L(
             f"Długie wyniki poleceń Bash bez ograniczenia to {pct(w.noisy_weighted, total):.1f}% "
             f"zużycia (ok. {w.noisy_tokens // 1000}k tokenów, czytane ponownie przy każdym "
-            f"kolejnym wywołaniu). Najwięcej: {top.name} ({top.unlimited}×) — {advice(top.name)}. "
+            f"kolejnym wywołaniu). Najwięcej: {top.name} ({top.unlimited}×). {top.name}: {advice(top.name)}. "
             f"{action_bash_rule()}{hint('bash', '--bash')}",
             f"Long Bash results with no limit are {pct(w.noisy_weighted, total):.1f}% of usage "
             f"(about {w.noisy_tokens // 1000}k tokens, re-read on every following call). The "
-            f"biggest: {top.name} ({top.unlimited}×) — {advice(top.name)}. "
+            f"biggest: {top.name} ({top.unlimited}×). {top.name}: {advice(top.name)}. "
             f"{action_bash_rule()}{hint('bash', '--bash')}"))
 
     sk = w.skills
@@ -309,6 +314,6 @@ def _waste_tips(stats: Stats, total: float, hint) -> List[str]:
         out.append(L(
             f"Skill „{top.name}” był wspomniany w {top.named_in} rozmowach (w prośbie, poleceniu "
             f"lub przez typ pliku), a nie został wywołany. {action_named_skill(top.name)}",
-            f"The skill '{top.name}' was named in {top.named_in} conversations (in a request, a "
+            f"The skill “{top.name}” was named in {top.named_in} conversations (in a request, a "
             f"command or by file type) and was not invoked. {action_named_skill(top.name)}"))
     return out

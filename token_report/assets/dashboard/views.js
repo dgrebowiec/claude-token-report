@@ -12,44 +12,44 @@
     v_session: 'Sesja', show_more: 'Pokaż wszystkie ({n})',
     // overview
     o_time: 'Zużycie w czasie', o_time_hint: 'Tokeny ważone w kolejnych dniach (albo tygodniach) według rodzaju. Kliknij pozycję legendy, żeby ukryć serię.',
-    o_act: 'Na co idą tokeny', o_act_hint: 'Czynności, do których model użył narzędzi; udział w tokenach ważonych.',
+    o_act: 'Na co idą tokeny', o_act_hint: 'Czynności, do których model użył narzędzi, i ich udział w tokenach ważonych.',
     o_side: 'Sesja główna i subagenci', o_side_hint: 'Twoja rozmowa i osobne instancje Claude uruchomione do zadań pobocznych.',
     o_avgctx: 'średni kontekst {v}',
     o_sig: 'Najważniejsze sygnały', o_sig_hint: 'Obszary z karty nawyków, które w tym okresie kosztują najwięcej.',
     o_sig_none: 'Nic pilnego: żaden obszar nie jest oceniony jako „źle”, „do poprawy” ani „drobne”.',
     o_sig_na: 'Za mało danych, żeby ocenić nawyki w tym okresie.',
-    o_sig_cost: '≈ {v} zużycia', o_sig_all: 'Wszystkie nawyki', o_score: 'wynik {v}/100',
+    o_sig_cost: '≈ {v} zużycia', o_hit_exp: 'wygasły cache: ≈ {v} zużycia ({s})', o_sig_all: 'Wszystkie nawyki', o_score: 'wynik {v}/100',
     t_input: 'Wejście', t_cache_read: 'Odczyt cache', t_cache_write_5m: 'Zapis cache 5 min',
     t_cache_write_1h: 'Zapis cache 1 h', t_output: 'Wyjście',
     // cache
     k_hit_sub: 'kontekstu z taniego odczytu cache', k_rb: 'Przebudowy cache', k_rb_sub: 'w {n} {n|sesji|sesjach|sesjach}',
-    k_waste: 'Nadmiar przez przebudowy', k_waste_sub: '{v} ważonych ponad zwykły odczyt',
+    k_waste: 'Nadmiar przez przebudowy', k_waste_sub: '{v} ważonych ponad zwykły odczyt', k_waste_avoid: 'do uniknięcia {v}% (przerwy w głównej rozmowie i zmiany modelu)',
     k_rr: 'Ponowne odczyty plików', k_rr_sub: '{a} z {b} odczytów',
     k_oh: 'Stały narzut', k_oh_sub: '{v} zużycia na jego czytanie w każdym wywołaniu',
-    k_mix: 'Skład kontekstu (surowe tokeny)', k_mix_hint: 'Odczyt z cache waży x0,1 zwykłego wejścia (x0,05 w Opus 5.5 i Sonnet 5.5), zapis x1,25 (5 min) albo x2 (1 h). Im większa część z odczytu, tym taniej — powyżej ~90% to orientacyjnie dobry wynik (heurystyka). Niski udział oznacza częste zapisy od nowa: przerwy, zmiany modelu, nowe rozmowy.',
-    k_cause: 'Przebudowy według przyczyny', k_cause_hint: 'Przebudowa = cała rozmowa zapisana do cache od nowa. Wywołuje ją przerwa dłuższa niż czas życia cache, zmiana modelu w środku rozmowy albo /compact. Przerwa w subagencie (długie narzędzie w jego trakcie) to koszt strukturalny — rada „dokończ wątek przed przerwą” dotyczy tylko głównej rozmowy. Zmiany modelu unikaj w długiej rozmowie.',
-    k_gap: 'Przebudowy według przerwy', k_gap_hint: 'Przerwa przed przebudową, porównana z czasem życia cache w tamtej chwili (5 min albo 1 h). „W czasie życia”: cache jeszcze żył, więc przyczyna była inna (np. zmiana modelu). „Po czasie życia”: cache wygasł. Przerwy w subagentach liczone osobno. /compact zrób przed przerwą, póki cache jest ciepły. Po powrocie: /clear (z krótkim podsumowaniem w prośbie), jeśli ciągłość nie jest potrzebna; /compact po przerwie kosztuje jeden pełny odczyt rozmowy.',
-    k_ttl: 'Czas życia cache w sesjach', k_ttl_hint: 'Liczba sesji według czasu życia, osobno dla zapisów głównej rozmowy i subagentów („mieszany”: żaden nie ma 90%). Czas życia wybiera Claude Code, nie ty: na subskrypcji główna rozmowa domyślnie dostaje 1 h (zapis x2), a subagenci i compaction 5 min (zapis x1,25). Zmienisz to ustawieniami promptCacheTtl i subagentPromptCacheTtl.',
+    k_mix: 'Skład kontekstu (surowe tokeny)', k_mix_hint: 'Odczyt z cache waży x0,1 zwykłego wejścia (x0,05 w Opus 5.5 i Sonnet 5.5). Zapis waży x1,25 (5 min) albo x2 (1 h). Im większa część z odczytu, tym taniej. Powyżej ~90% to orientacyjnie dobry wynik (heurystyka). Niski udział oznacza częste zapisy od nowa: przerwy, zmiany modelu, nowe rozmowy.',
+    k_cause: 'Przebudowy według przyczyny', k_cause_hint: 'Przebudowa to zapisanie całej rozmowy do cache od nowa. Wywołuje ją przerwa dłuższa niż czas życia cache, zmiana modelu w środku rozmowy albo /compact. Gdy w głównej rozmowie czekałeś tylko na zadanie w tle (samo powiadomienie, bez twojej prośby), to osobna przyczyna: „czekanie na zadanie w tle”. Przerwa w subagencie (długie narzędzie w jego trakcie) to koszt strukturalny. Rada „dokończ wątek przed przerwą” dotyczy tylko głównej rozmowy. W długiej rozmowie unikaj zmiany modelu.',
+    k_gap: 'Przebudowy według przerwy', k_gap_hint: 'Przerwa przed przebudową, porównana z czasem życia cache w tamtej chwili (5 min albo 1 h). „W czasie życia”: cache jeszcze żył, więc przyczyna była inna (np. zmiana modelu). „Po czasie życia”: cache wygasł. Tu przerwy subagentów są liczone razem z główną rozmową, a osobno pokazuje je wykres przyczyn. Samego streszczania przy /compact nie widać w transkrypcie, więc jego kosztu tu nie liczymy (zwykle poniżej 1%). Najtaniej zrobić /compact przed przerwą. Po przerwie kosztuje tyle, ile i tak zapłaciłbyś za pierwszą wiadomość, ale dalsze wiadomości są tańsze. Jeśli nie musisz wracać do wątku, wybierz /clear.',
+    k_ttl: 'Czas życia cache w sesjach', k_ttl_hint: 'Liczba sesji według czasu życia, osobno dla zapisów głównej rozmowy i subagentów („mieszany”: żaden czas życia nie ma 90% zapisów). Czas życia wybiera Claude Code, nie ty: na subskrypcji główna rozmowa domyślnie dostaje 1 h (zapis x2), a subagenci i kompaktowanie 5 min (zapis x1,25). Zmienisz to ustawieniami promptCacheTtl i subagentPromptCacheTtl. Dla subagentów zwykle się nie opłaca: dopłata do każdego zapisu jest większa niż oszczędność na rzadkich długich przerwach.',
     k_ttl_5m: '5 min', k_ttl_1h: '1 h', k_ttl_mixed: 'mieszany', k_sessions: 'sesje',
     k_ttl_main: 'Główna rozmowa', k_ttl_sub: 'Subagenci', k_ttl_none: 'Brak zapisów do cache.', k_ttl_n: '{n} {n|sesja|sesje|sesji}',
     k_top: 'Najdroższe przebudowy', k_top_hint: 'Pojedyncze zapisy rozmowy od nowa z największym nadmiarem. Kliknij sesję, żeby ją otworzyć.',
-    k_files: 'Najczęściej czytane ponownie', k_files_hint: 'Pliki, które Claude czytał drugi raz, choć ten sam fragment był już w rozmowie i się nie zmienił. Co możesz zrobić: wskazuj dokładne miejsce (plik:linie), długie plany i notatki, do których Claude wraca, skracaj albo dziel. Poniżej ok. 5% odczytów to nie problem.',
+    k_files: 'Najczęściej czytane ponownie', k_files_hint: 'Pliki, które Claude czytał drugi raz, choć ten sam fragment był już w rozmowie i się nie zmienił. Co możesz zrobić: wskazuj dokładne miejsce (plik:linie). Długie plany i notatki, do których Claude wraca, skracaj albo dziel. Czy to się opłaca, pokazuje koszt na karcie „Ponowne odczyty plików”.',
     k_files_none: 'Brak ponownych odczytów w tym okresie.', k_rb_none: 'Brak przebudów cache w tym okresie.',
     col_time: 'czas', col_session: 'sesja', col_project: 'projekt', col_where: 'gdzie', col_ctx: 'kontekst',
     col_gap: 'przerwa', col_cause: 'przyczyna', col_waste: 'nadmiar', col_file: 'plik', col_count: 'razy',
     sub: 'subagent', main: 'główna', min: '{v} min',
     // context
-    x_long: 'Na dużym kontekście', x_long_sub: '{v} ważonych przy kontekście ≥ 200k; w tym subagenci {p}%',
+    x_long: 'Na dużym kontekście', x_long_sub: '{v} ważonych przy kontekście ≥ 200k, w tym subagenci: {p}%',
     x_read: 'Czytanie rozmowy', x_read_sub: 'zużycia to ponowne czytanie rozmowy',
     x_growth: 'Wzrost kosztu wywołania', x_growth_sub: 'przy {b} wobec 50-100k', x_growth_na: 'za mało danych',
-    x_lc: 'Długie rozmowy', x_lc_sub: '≥ {v}; z nich {n} bez /compact w tym okresie',
+    x_lc: 'Długie rozmowy', x_lc_sub: '≥ {v}, z nich {n} bez /compact w tym okresie',
     x_split: 'Zużycie według długości rozmowy', x_split_hint: 'Każde wywołanie czyta całą rozmowę od nowa. Część „czytanie rozmowy” rośnie z długością kontekstu.',
     x_reading: 'czytanie rozmowy', x_rest: 'reszta (nowe wejście, wyjście, zapis)',
     x_avg: 'Średni koszt jednego wywołania', x_avg_hint: 'Wywołanie przy długim kontekście waży wielokrotnie więcej niż na początku rozmowy. Nowe, niezwiązane zadanie zaczynaj od /clear, a długą pracę skracaj przez /compact.',
     x_few: 'mało danych', x_table: 'Kubełki kontekstu',
     col_calls: 'wywołania', col_raw: 'surowe', col_weighted: 'ważone', col_share: '%', col_avg: 'śr./wyw.',
     col_reading: 'czytanie/wyw.',
-    x_sess: 'Rozmowy z długim kontekstem', x_sess_hint: 'Rozmowy, których główny kontekst przekroczył {v}, od najdroższych wywołań na takim kontekście. Bez /compact każde kolejne wywołanie czyta całość.',
+    x_sess: 'Rozmowy z długim kontekstem', x_sess_hint: 'Rozmowy, których główny kontekst przekroczył {v}. Na górze te z najdroższymi wywołaniami przy takim kontekście. Bez /compact każde kolejne wywołanie czyta całość.',
     x_sess_none: 'Żadna rozmowa nie urosła do tego rozmiaru.',
     col_topic: 'temat', col_maxctx: 'maks. ctx', col_long: 'długich wyw.', col_long_w: 'ważone na długim',
     col_compact: '/compact', compact_no: 'bez /compact w tym okresie', compact_yes: '{n}×',
@@ -58,8 +58,8 @@
     n_res: 'Tokeny wyników', n_res_sub: '{n} {n|wynik|wyniki|wyników} o znanym rozmiarze',
     n_cost: 'Koszt wyników', n_cost_sub: 'szacunek: {v} zużycia na zapis i ponowne czytanie wyników',
     n_noise: 'Szum z Bash', n_noise_sub: 'zużycia to długie wyniki bez ograniczenia',
-    n_skills: 'Nieużywane skille', n_skills_sub: 'z {n} na liście (~{v} tokenów opisów)',
-    n_share: 'Zużycie wywołań z danym narzędziem', n_share_hint: 'Tokeny ważone wywołań, w których model użył narzędzia (przy kilku narzędziach — po równo). To nie jest koszt samego narzędzia. Praca subagentów jest rozliczona na ich własne narzędzia; ich łączny udział: {s}% (Przegląd).',
+    n_skills: 'Nieużywane skille', n_skills_sub: 'z {n} na liście (średnio ~{v} tokenów opisów na rozmowę)',
+    n_share: 'Zużycie wywołań z danym narzędziem', n_share_hint: 'Tokeny ważone wywołań, w których model użył narzędzia. Gdy w wywołaniu było kilka narzędzi, dzielimy je po równo. To nie jest koszt samego narzędzia. Pracę subagentów liczymy przy ich własnych narzędziach. Ich łączny udział to {s}% (zobacz Przegląd).',
     n_none: 'bez narzędzi (odpowiedź tekstowa)', col_share_tip: 'Zużycie wywołań z danym narzędziem, % całości',
     n_other: 'pozostałe',
     n_costs: 'Najdroższe wyniki narzędzi', n_costs_hint: 'Wynik zostaje w rozmowie: trafia do cache, a potem jest czytany przy każdym kolejnym wywołaniu (do /compact).',
@@ -79,7 +79,7 @@
     m_hint: 'Kliknij wiersz albo słupek, żeby ustawić filtr dla całego dashboardu.',
     m_models: 'Modele', m_projects: 'Projekty', m_agents: 'Subagenci według typu', m_sides: 'Sesja główna i subagenci',
     m_unknown: 'Nieznane modele liczone z wagą Opus 5: {v}',
-    m_approx: 'Model {v} rozpoznany tylko po rodzinie — cena przybliżona', m_clear: 'Wyczyść filtr',
+    m_approx: 'Model {v} rozpoznany tylko po rodzinie, więc cena jest przybliżona', m_clear: 'Wyczyść filtr',
     m_active: 'Aktywny filtr: {v}', col_weight: 'waga', col_model: 'model', col_type: 'typ', col_avgctx: 'śr. kontekst',
     m_agents_none: 'Brak subagentów w tym okresie.'
   });
@@ -87,42 +87,42 @@
   Object.assign(D.i18n.en, {
     v_session: 'Session', show_more: 'Show all ({n})',
     o_time: 'Usage over time', o_time_hint: 'Weighted tokens per day (or week) by type. Click a legend item to hide a series.',
-    o_act: 'Where the tokens go', o_act_hint: 'Activities the model used tools for; share of the weighted tokens.',
+    o_act: 'Where the tokens go', o_act_hint: 'Activities the model used tools for, and their share of the weighted tokens.',
     o_side: 'Main session and subagents', o_side_hint: 'Your conversation and the separate Claude instances started for side tasks.',
     o_avgctx: 'average context {v}',
     o_sig: 'Top signals', o_sig_hint: 'Areas of the habit card that cost the most in this period.',
     o_sig_none: 'Nothing urgent: no area is rated “bad”, “needs work” or “minor”.',
     o_sig_na: 'Too little data to rate the habits in this period.',
-    o_sig_cost: '≈ {v} of usage', o_sig_all: 'All habits', o_score: 'score {v}/100',
+    o_sig_cost: '≈ {v} of usage', o_hit_exp: 'expired cache: ≈ {v} of usage ({s})', o_sig_all: 'All habits', o_score: 'score {v}/100',
     t_input: 'Input', t_cache_read: 'Cache read', t_cache_write_5m: 'Cache write 5 min',
     t_cache_write_1h: 'Cache write 1 h', t_output: 'Output',
     k_hit_sub: 'of the context from cheap cache reads', k_rb: 'Cache rewrites', k_rb_sub: 'in {n} {n|session|sessions}',
-    k_waste: 'Extra from rewrites', k_waste_sub: '{v} weighted above a plain read',
+    k_waste: 'Extra from rewrites', k_waste_sub: '{v} weighted above a plain read', k_waste_avoid: 'avoidable {v}% (pauses in the main conversation and model switches)',
     k_rr: 'Repeated file reads', k_rr_sub: '{a} of {b} reads',
     k_oh: 'Fixed overhead', k_oh_sub: '{v} of usage spent re-reading it on every call',
-    k_mix: 'Context make-up (raw tokens)', k_mix_hint: 'A cache read weighs x0.1 of plain input (x0.05 in Opus 5.5 and Sonnet 5.5), a write x1.25 (5 min) or x2 (1 h). The bigger the read part, the cheaper — above ~90% is roughly a good result (a rule of thumb). A low share means frequent rewrites: pauses, model switches, new conversations.',
-    k_cause: 'Rewrites by cause', k_cause_hint: 'A rewrite = the whole conversation written to the cache again. A pause longer than the cache lifetime, a model switch mid-conversation or /compact causes it. A pause inside a subagent (a long tool during its work) is a structural cost — the advice “finish the thread before a break” applies only to the main conversation. Avoid switching models in a long conversation.',
-    k_gap: 'Rewrites by pause', k_gap_hint: 'The pause before the rewrite, against the cache lifetime at that moment (5 min or 1 h). “Within lifetime”: the cache was still alive, so something else caused it (e.g. a model switch). “Past lifetime”: the cache had expired. Pauses inside subagents are counted separately. Run /compact before the break, while the cache is warm. After you return: /clear (with a short summary in the prompt) if you do not need the continuity; /compact after a break costs one full read of the conversation.',
-    k_ttl: 'Cache lifetime of the sessions', k_ttl_hint: 'Sessions by lifetime, counted separately for main-conversation and subagent writes ("mixed": neither reaches 90%). Claude Code picks the lifetime, not you: on a subscription the main conversation gets 1 h by default (write x2), subagents and compaction 5 min (write x1.25). Change it with the promptCacheTtl and subagentPromptCacheTtl settings.',
+    k_mix: 'Context make-up (raw tokens)', k_mix_hint: 'A cache read weighs x0.1 of plain input (x0.05 in Opus 5.5 and Sonnet 5.5). A write weighs x1.25 (5 min) or x2 (1 h). The bigger the read part, the cheaper. Above ~90% is roughly a good result (a rule of thumb). A low share means frequent rewrites: pauses, model switches, new conversations.',
+    k_cause: 'Rewrites by cause', k_cause_hint: 'A rewrite means the whole conversation is written to the cache again. A pause longer than the cache lifetime, a model switch mid-conversation or /compact causes it. If you only waited for a background task in the main conversation (a notification, no request from you), that is a separate cause: “waiting for a background task”. A pause inside a subagent (a long tool during its work) is a structural cost. The advice “finish the thread before a break” applies only to the main conversation. Avoid switching models in a long conversation.',
+    k_gap: 'Rewrites by pause', k_gap_hint: 'The pause before the rewrite, against the cache lifetime at that moment (5 min or 1 h). “Within lifetime”: the cache was still alive, so something else caused it (e.g. a model switch). “Past lifetime”: the cache had expired. Here subagent pauses are counted together with the main conversation. The cause chart shows them separately. The summarising step of /compact is not in the transcript, so its cost is not counted here (usually under 1%). /compact is cheapest before a break. After one, it costs what you would pay for the first message anyway, but the messages after it are cheaper. If you do not need to pick up the thread, use /clear.',
+    k_ttl: 'Cache lifetime of the sessions', k_ttl_hint: 'Sessions by lifetime, counted separately for main-conversation and subagent writes (“mixed”: neither lifetime has 90% of the writes). Claude Code picks the lifetime, not you: on a subscription the main conversation gets 1 h by default (write x2), subagents and compaction 5 min (write x1.25). Change it with the promptCacheTtl and subagentPromptCacheTtl settings. For subagents it usually does not pay: the surcharge on every write is larger than the saving on rare long pauses.',
     k_ttl_5m: '5 min', k_ttl_1h: '1 h', k_ttl_mixed: 'mixed', k_sessions: 'sessions',
     k_ttl_main: 'Main conversation', k_ttl_sub: 'Subagents', k_ttl_none: 'No cache writes.', k_ttl_n: '{n} {n|session|sessions}',
     k_top: 'Costliest rewrites', k_top_hint: 'Single rewrites of the conversation with the most extra. Click a session to open it.',
-    k_files: 'Most re-read files', k_files_hint: 'Files Claude read again although the same part was already in the conversation, unchanged. What you can do: point to the exact place (file:lines); shorten or split long plans and notes Claude keeps coming back to. Below about 5% of reads it is not a problem.',
+    k_files: 'Most re-read files', k_files_hint: 'Files Claude read again although the same part was already in the conversation, unchanged. What you can do: point to the exact place (file:lines). Shorten or split long plans and notes Claude keeps coming back to. Whether it matters is shown by the cost on the “Repeated file reads” card.',
     k_files_none: 'No repeated reads in this period.', k_rb_none: 'No cache rewrites in this period.',
     col_time: 'time', col_session: 'session', col_project: 'project', col_where: 'where', col_ctx: 'context',
     col_gap: 'pause', col_cause: 'cause', col_waste: 'extra', col_file: 'file', col_count: 'times',
     sub: 'subagent', main: 'main', min: '{v} min',
-    x_long: 'At a large context', x_long_sub: '{v} weighted at a context ≥ 200k; of it subagents {p}%',
+    x_long: 'At a large context', x_long_sub: '{v} weighted at a context ≥ 200k, of which subagents: {p}%',
     x_read: 'Reading the conversation', x_read_sub: 'of usage is re-reading the conversation',
     x_growth: 'Growth of the call cost', x_growth_sub: 'at {b} vs 50-100k', x_growth_na: 'too little data',
-    x_lc: 'Long conversations', x_lc_sub: '≥ {v}; {n} of them not compacted in this period',
+    x_lc: 'Long conversations', x_lc_sub: '≥ {v}, {n} of them not compacted in this period',
     x_split: 'Usage by conversation length', x_split_hint: 'Every call reads the whole conversation again. The “reading” part grows with the context.',
     x_reading: 'reading the conversation', x_rest: 'the rest (new input, output, writes)',
     x_avg: 'Average cost of one call', x_avg_hint: 'A call at a long context weighs many times more than at the start of a conversation. Start unrelated tasks with /clear and shorten long work with /compact.',
     x_few: 'few calls', x_table: 'Context buckets',
     col_calls: 'calls', col_raw: 'raw', col_weighted: 'weighted', col_share: '%', col_avg: 'avg/call',
     col_reading: 'reading/call',
-    x_sess: 'Conversations with a long context', x_sess_hint: 'Conversations whose main context passed {v}, costliest calls at such a context first. Without /compact every later call reads all of it.',
+    x_sess: 'Conversations with a long context', x_sess_hint: 'Conversations whose main context passed {v}. Those with the costliest calls at such a context come first. Without /compact every later call reads all of it.',
     x_sess_none: 'No conversation grew to this size.',
     col_topic: 'topic', col_maxctx: 'max ctx', col_long: 'long calls', col_long_w: 'weighted when long',
     col_compact: '/compact', compact_no: 'not compacted in this period', compact_yes: '{n}×',
@@ -130,8 +130,8 @@
     n_res: 'Result tokens', n_res_sub: '{n} {n|result|results} of known size',
     n_cost: 'Result cost', n_cost_sub: 'estimate: {v} of usage writing and re-reading results',
     n_noise: 'Bash noise', n_noise_sub: 'of usage is long results with no limit',
-    n_skills: 'Unused skills', n_skills_sub: 'of {n} listed (~{v} description tokens)',
-    n_share: 'Usage of the calls that used each tool', n_share_hint: 'Weighted tokens of the calls where the model used the tool (split evenly between several tools). This is not the cost of the tool itself. Subagent work is counted under their own tools; their total share: {s}% (Overview).',
+    n_skills: 'Unused skills', n_skills_sub: 'of {n} listed (on average ~{v} description tokens per conversation)',
+    n_share: 'Usage of the calls that used each tool', n_share_hint: 'Weighted tokens of the calls where the model used the tool. When a call used several tools, the tokens are split evenly. This is not the cost of the tool itself. Subagent work is counted under their own tools. Their total share is {s}% (see Overview).',
     n_none: 'no tools (text reply)', col_share_tip: 'Usage of the calls that used the tool, % of the total',
     n_other: 'other',
     n_costs: 'Costliest tool results', n_costs_hint: 'A result stays in the conversation: it goes to the cache and is then read on every later call (until /compact).',
@@ -150,7 +150,7 @@
     m_hint: 'Click a row or a bar to set the filter for the whole dashboard.',
     m_models: 'Models', m_projects: 'Projects', m_agents: 'Subagents by type', m_sides: 'Main session and subagents',
     m_unknown: 'Unknown models weighted as Opus 5: {v}',
-    m_approx: 'Model {v} recognised only by its family — price approximate', m_clear: 'Clear filter',
+    m_approx: 'Model {v} recognised only by its family, so the price is approximate', m_clear: 'Clear filter',
     m_active: 'Active filter: {v}', col_weight: 'weight', col_model: 'model', col_type: 'type', col_avgctx: 'avg context',
     m_agents_none: 'No subagents in this period.'
   });
@@ -216,6 +216,11 @@
   }
   function partialNote(s, i) { return s.partial && s.partial[i] ? ' · ' + t('ot_partial', { n: s.days[i] }) : ''; }
   function tok(v) { return fmt.tok(v); }
+  /* the "raw" switch in the header: raw tokens in brackets next to the weighted ones (only the text;
+     sorting, charts and the other numbers stay weighted). wcol is a table fmt for rows with `raw`;
+     rawUnit puts the bracket in the small text after a card's value. */
+  function wcol(v, row) { return D.wtok(v, row && row.raw); }
+  function rawUnit(raw) { var p = D.rawPart(raw); return p ? p.trim() : null; }
   function pct2(v) { return fmt.pct(v, 1); }
   function sharePct(v) { return v == null ? '—' : fmt.pct(v, 1); }
 
@@ -271,9 +276,9 @@
   }
 
   Object.assign(D.i18n.pl, {
-    ot_empty: 'Brak danych w tym okresie.', ot_week: 'tydzień od {v}', ot_partial: 'tydzień niepełny: dni z danymi {n}/7', ot_partial_bars: 'Jaśniejsze słupki, linia przerywana i puste punkty: tydzień, który okres obejmuje tylko w części (zaczyna się lub kończy w jego trakcie) — niższa wartość nie oznacza spadku.', ot_loading: 'Liczenie wyniku tydzień po tygodniu…',
-    ot_by_day: 'Oś: kolejne dni wybranego okresu (jak na wykresie w Przeglądzie); filtry projektu i modelu działają też tutaj. Przeciągnij po wykresie, żeby zawęzić cały widok do zaznaczonych dni.',
-    ot_by_week: 'Oś: kolejne tygodnie (okres jest dłuższy niż 31 dni, jak na wykresie w Przeglądzie); filtry projektu i modelu działają też tutaj. Przeciągnij po wykresie, żeby zawęzić cały widok do zaznaczonych tygodni.',
+    ot_empty: 'Brak danych w tym okresie.', ot_week: 'tydzień od {v}', ot_partial: 'tydzień niepełny: dni z danymi {n}/7', ot_partial_bars: 'Jaśniejsze słupki, linia przerywana i puste punkty oznaczają tydzień, który okres obejmuje tylko w części (zaczyna się lub kończy w jego trakcie). Niższa wartość nie oznacza tu spadku.', ot_loading: 'Liczenie wyniku tydzień po tygodniu…',
+    ot_by_day: 'Oś pokazuje kolejne dni wybranego okresu, tak jak wykres w Przeglądzie. Filtry projektu i modelu działają też tutaj. Przeciągnij po wykresie, żeby zawęzić cały widok do zaznaczonych dni.',
+    ot_by_week: 'Oś pokazuje kolejne tygodnie, bo okres jest dłuższy niż 31 dni (tak jak na wykresie w Przeglądzie). Filtry projektu i modelu działają też tutaj. Przeciągnij po wykresie, żeby zawęzić cały widok do zaznaczonych tygodni.',
     ot_cache: 'Cache w czasie', ot_cache_hint: 'Czy cache działa coraz lepiej? Trafienie powinno trzymać się powyżej ~90%. Skoki nadmiaru przez przebudowy to dni z długimi przerwami albo zmianą modelu w środku rozmowy.',
     ot_hit: 'Trafienie cache (% kontekstu)', ot_waste: 'Nadmiar przez przebudowy (% zużycia)', ot_hit_s: 'trafienie', ot_waste_s: 'nadmiar',
     ot_ctx: 'Kontekst w czasie', ot_ctx_hint: 'Rosnący kontekst główny i rosnący koszt wywołania znaczą coraz dłuższe rozmowy. Spadek po zmianie nawyków (/clear przy nowym zadaniu, /compact w długiej pracy) widać tu wprost.',
@@ -283,24 +288,24 @@
     ot_tools_w: 'Tokeny ważone według narzędzia', ot_res: 'Tokeny wyników narzędzi', ot_res_s: 'tokeny wyników',
     ot_models: 'Modele i projekty w czasie', ot_models_hint: 'Tokeny ważone według modelu i {n} największych projektów (reszta jako „inne”). Widać, kiedy praca przeszła na tańszy model albo który projekt pochłania zużycie.',
     ot_by_model: 'Według modelu', ot_by_project: 'Według projektu',
-    ot_score: 'Wynik nawyków w czasie', ot_score_hint: 'Wynik ogólny karty nawyków policzony osobno dla każdego tygodnia (pon.–niedz.) — zawsze tygodniowo, niezależnie od długości okresu. Rosnąca linia to poprawa nawyków; przy okresie 7 dni pokazuje całą historię; szczegóły w widoku Trend.',
+    ot_score: 'Wynik nawyków w czasie', ot_score_hint: 'Wynik ogólny karty nawyków liczymy osobno dla każdego tygodnia (pon.–niedz.), niezależnie od długości okresu. Wynik = 100 · e^(−S/25), gdzie S to suma kosztów ocenionych obszarów w % zużycia. Każdy 1 p.p. straty odbiera ok. 4% wyniku. Wynik nie spada do zera. Gdy koszt któregokolwiek obszaru rośnie, wynik zawsze spada, nigdy nie rośnie. Przykład: suma 22% → ok. 41. Obszary bez danych się nie liczą. Rosnąca linia to poprawa nawyków. Przy okresie 7 dni pokazuje całą historię. Szczegóły są w widoku Trend.',
     ot_score_s: 'wynik', ot_more: 'Trend obszarów →',
     ot_sess: 'Sesje w czasie', ot_sess_hint: 'Ile sesji zaczęło się w danym dniu (albo tygodniu) i ile tokenów zużywa typowa (mediana) sesja. Rosnąca mediana to coraz dłuższe sesje — warto częściej zaczynać od nowa.',
     ot_sess_n: 'Liczba sesji', ot_sess_s: 'sesje', ot_med: 'Mediana tokenów ważonych na sesję', ot_med_s: 'mediana',
     ot_med_mode: 'Miara', ot_med_w: 'Ważone', ot_med_r: 'Surowe', ot_med_q: 'Stosunek ważone/surowe',
     ot_med_raw: 'Mediana tokenów surowych na sesję', ot_med_ratio: 'Mediana stosunku ważone/surowe na sesję',
-    ot_med_hint: 'Stosunek = tokeny ważone / surowe jednej sesji: średnia „cena” przetworzonego tokenu. Niższy, gdy cache działa, model jest tańszy i jest mniej odpowiedzi — ale długie rozmowy też go obniżają (dużo tanich odczytów z cache), więc niski stosunek sam nie znaczy oszczędności; porównuj go z tokenami ważonymi.',
+    ot_med_hint: 'Stosunek to tokeny ważone podzielone przez surowe w jednej sesji, czyli średnia „cena” przetworzonego tokenu. Jest niższy, gdy cache działa, model jest tańszy i jest mniej odpowiedzi. Obniżają go też długie rozmowy (dużo tanich odczytów z cache). Dlatego niski stosunek sam nie znaczy oszczędności. Porównuj go z tokenami ważonymi.',
     col_ratio: 'ważone/surowe',
-    sc_title: 'Które sesje są tanie i zwięzłe',
-    sc_hint: 'Każda kropka to jedna sesja (wielkość = tokeny ważone sesji). Poziomo: stosunek ważone/surowe — im bliżej lewej, tym tańszy przetworzony token (cache działa, tańszy model). Pionowo (skala logarytmiczna): tokeny ważone na jedną Twoją prośbę — im niżej, tym zwięźlej. Przerywane linie to mediany wszystkich sesji i dzielą wykres na cztery pola; szukaj kropek w lewym dolnym. Lewy górny róg to długie rozmowy z drogim kontekstem (tanie tokeny, ale dużo ich na prośbę), prawy dolny — drogie tokeny (przebudowy cache, restarty, droższy model, dużo wyjścia). Sesje bez próśb (np. same zadania w tle) są pominięte, bo nie ma na co dzielić: {n}. Kliknij kropkę, żeby otworzyć sesję.',
+    sc_title: 'Cena tokena a zużycie na prośbę',
+    sc_hint: 'Każda kropka to jedna sesja, a jej wielkość to tokeny ważone tej sesji. Poziomo: stosunek ważone/surowe. Im bliżej lewej, tym tańszy przetworzony token (cache działa, tańszy model). Pionowo (skala logarytmiczna): tokeny ważone na jedną Twoją prośbę. Im niżej, tym zwięźlej. Przerywane linie to mediany wszystkich sesji i dzielą wykres na cztery pola. Szukaj kropek w lewym dolnym. Długie sesje są zwykle po lewej. Lewy górny róg to długie rozmowy z drogim kontekstem (tanie tokeny, ale dużo ich na prośbę). Prawy dolny to drogie tokeny (przebudowy cache, restarty, droższy model, dużo wyjścia). Sesje bez próśb (np. same zadania w tle) pomijamy, bo nie ma na co dzielić: {n}. Kliknij kropkę, żeby otworzyć sesję.',
     sc_x: 'ważone / surowe (cena tokena)', sc_y: 'ważone na prośbę', sc_median: 'mediana',
-    sc_q_bl: 'tanio i zwięźle', sc_q_tl: 'rozdęty kontekst', sc_q_br: 'drogie tokeny', sc_q_tr: 'drogo',
+    sc_q_bl: 'tani token, mało na prośbę', sc_q_tl: 'rozdęty kontekst', sc_q_br: 'drogie tokeny', sc_q_tr: 'drogo',
     sc_per: 'ważone na prośbę', sc_prompts: 'prośby', sc_aria: 'Wykres rozrzutu sesji: stosunek ważone/surowe i tokeny na prośbę', sc_none: 'Brak sesji z prośbami w tym okresie.'
   });
   Object.assign(D.i18n.en, {
-    ot_empty: 'No data in this period.', ot_week: 'week of {v}', ot_partial: 'partial week: days with data {n}/7', ot_partial_bars: 'Lighter bars, a dashed line and hollow points: a week the period covers only in part (it starts or ends inside it) — a lower value is not a drop.', ot_loading: 'Computing the score week by week…',
-    ot_by_day: 'Axis: the days of the chosen period (as on the Overview chart); the project and model filters apply here too. Drag across a chart to narrow the whole view to the selected days.',
-    ot_by_week: 'Axis: the weeks (the period is longer than 31 days, as on the Overview chart); the project and model filters apply here too. Drag across a chart to narrow the whole view to the selected weeks.',
+    ot_empty: 'No data in this period.', ot_week: 'week of {v}', ot_partial: 'partial week: days with data {n}/7', ot_partial_bars: 'Lighter bars, a dashed line and hollow points mark a week that the period covers only in part (it starts or ends inside it). A lower value is not a drop.', ot_loading: 'Computing the score week by week…',
+    ot_by_day: 'The axis shows the days of the chosen period, as on the Overview chart. The project and model filters apply here too. Drag across a chart to narrow the whole view to the selected days.',
+    ot_by_week: 'The axis shows the weeks, because the period is longer than 31 days (as on the Overview chart). The project and model filters apply here too. Drag across a chart to narrow the whole view to the selected weeks.',
     ot_cache: 'Cache over time', ot_cache_hint: 'Is the cache working better? The hit rate should stay above ~90%. Spikes of rewrite extra are days with long pauses or a model switch mid-conversation.',
     ot_hit: 'Cache hit (% of the context)', ot_waste: 'Extra from rewrites (% of usage)', ot_hit_s: 'hit', ot_waste_s: 'extra',
     ot_ctx: 'Context over time', ot_ctx_hint: 'A growing main context and a growing cost per call mean longer and longer conversations. A drop after a change of habits (/clear for a new task, /compact in long work) shows here directly.',
@@ -310,18 +315,18 @@
     ot_tools_w: 'Weighted tokens by tool', ot_res: 'Tool result tokens', ot_res_s: 'result tokens',
     ot_models: 'Models and projects over time', ot_models_hint: 'Weighted tokens by model and for the {n} largest projects (the rest as “other”). It shows when work moved to a cheaper model or which project takes the usage.',
     ot_by_model: 'By model', ot_by_project: 'By project',
-    ot_score: 'Habit score over time', ot_score_hint: 'The overall score of the habit card computed separately for every week (Mon–Sun) — always weekly, whatever the length of the period. A rising line means better habits; on the 7 day period it shows the whole history; details in the Trend view.',
+    ot_score: 'Habit score over time', ot_score_hint: 'The overall score of the habit card is computed separately for every week (Mon–Sun), whatever the length of the period. Score = 100 · e^(−S/25), where S is the sum of the rated areas’ costs in % of usage. Each 1 pp of loss takes about 4% off the score. The score never reaches zero. When the cost of any area grows, the score always drops, never rises. Example: a sum of 22% → about 41. Areas without data do not count. A rising line means better habits. On the 7 day period it shows the whole history. Details are in the Trend view.',
     ot_score_s: 'score', ot_more: 'Areas over time →',
     ot_sess: 'Sessions over time', ot_sess_hint: 'How many sessions started on the day (or week) and how many tokens a typical (median) session uses. A growing median means longer and longer sessions — start afresh more often.',
     ot_sess_n: 'Number of sessions', ot_sess_s: 'sessions', ot_med: 'Median weighted tokens per session', ot_med_s: 'median',
     ot_med_mode: 'Measure', ot_med_w: 'Weighted', ot_med_r: 'Raw', ot_med_q: 'Weighted/raw ratio',
     ot_med_raw: 'Median raw tokens per session', ot_med_ratio: 'Median weighted/raw ratio per session',
-    ot_med_hint: 'Ratio = weighted / raw tokens of one session: the average "price" of a processed token. Lower when the cache works, the model is cheaper and there is less output — but long conversations lower it too (lots of cheap cache reads), so a low ratio is not efficiency by itself; compare it with weighted tokens.',
+    ot_med_hint: 'The ratio is weighted tokens divided by raw tokens in one session, the average “price” of a processed token. It is lower when the cache works, the model is cheaper and there is less output. Long conversations lower it too (lots of cheap cache reads). So a low ratio is not efficiency by itself. Compare it with weighted tokens.',
     col_ratio: 'weighted/raw',
-    sc_title: 'Which sessions are cheap and concise',
-    sc_hint: 'Each dot is one session (size = the session\'s weighted tokens). Horizontal: weighted/raw ratio — the further left, the cheaper a processed token is (the cache works, a cheaper model). Vertical (log scale): weighted tokens per one of your prompts — the lower, the more concise. The dashed lines are the medians of all the sessions and split the plot into four areas; look for dots in the bottom left. Top left is long conversations with an expensive context (cheap tokens, but many per prompt), bottom right is expensive tokens (cache rewrites, restarts, a pricier model, lots of output). Sessions without prompts (e.g. only background tasks) are left out, as there is nothing to divide by: {n}. Click a dot to open the session.',
+    sc_title: 'Token price and usage per prompt',
+    sc_hint: 'Each dot is one session, and its size is the session\'s weighted tokens. Horizontal: weighted/raw ratio. The further left, the cheaper a processed token is (the cache works, a cheaper model). Vertical (log scale): weighted tokens per one of your prompts. The lower, the more concise. The dashed lines are the medians of all the sessions and split the plot into four areas. Look for dots in the bottom left. Long sessions are usually on the left. Top left is long conversations with an expensive context (cheap tokens, but many per prompt). Bottom right is expensive tokens (cache rewrites, restarts, a pricier model, lots of output). Sessions without prompts (e.g. only background tasks) are left out, as there is nothing to divide by: {n}. Click a dot to open the session.',
     sc_x: 'weighted / raw (price of a token)', sc_y: 'weighted per prompt', sc_median: 'median',
-    sc_q_bl: 'cheap and concise', sc_q_tl: 'bloated context', sc_q_br: 'expensive tokens', sc_q_tr: 'expensive',
+    sc_q_bl: 'cheap token, little per request', sc_q_tl: 'bloated context', sc_q_br: 'expensive tokens', sc_q_tr: 'expensive',
     sc_per: 'weighted per prompt', sc_prompts: 'prompts', sc_aria: 'Scatter plot of sessions: weighted/raw ratio and tokens per prompt', sc_none: 'No session with prompts in this period.'
   });
 
@@ -354,11 +359,18 @@
       var per = o.timeline.periods, labels = periodLabels(o.timeline);
       var spark = box();
       var cards = h('div.cards.ov');
-      cards.appendChild(D.card({ cls: 'hero', label: t('c_weighted'), help: 'weighted', value: tok(s.weighted),
+      cards.appendChild(D.card({ cls: 'hero', label: t('c_weighted'), help: 'weighted', value: tok(s.weighted), unit: rawUnit(s.raw),
         sub: t('per_day', { v: tok(s.active_days ? s.weighted / s.active_days : 0) }), viz: spark }));
       var ring = box();
+      // The hit rate alone looks green even when expired caches cost a lot, so the
+      // ring takes the colour of the "cache" habit and the sub line names its cost.
+      var cacheHabit = data.habits && (data.habits.habits || []).filter(function (x) { return x.key === 'cache'; })[0];
+      var cacheSt = cacheHabit && cacheHabit.status !== 'na' ? cacheHabit.status : null;
+      var hitSub = cacheSt
+        ? [t('hit_good') + ' · ', h('a', { href: D.link('habits') }, t('o_hit_exp', { v: fmt.pct(cacheHabit.cost_pct), s: cacheHabit.status_name }))]
+        : t('hit_good') + ' · ' + t('hit_writes', { v: fmt.num(s.cache_write_share, 0) });
       cards.appendChild(D.card({ label: t('c_hit'), help: 'hit', value: s.cache_hit == null ? '—' : fmt.num(s.cache_hit),
-        unit: s.cache_hit == null ? null : '%', sub: t('hit_good') + ' · ' + t('hit_writes', { v: fmt.num(s.cache_write_share, 0) }), corner: ring }));
+        unit: s.cache_hit == null ? null : '%', sub: cacheSt ? h('span', hitSub) : hitSub, corner: ring }));
       cards.appendChild(D.card({ label: t('c_calls'), help: 'calls', value: fmt.int(s.calls),
         sub: t('per_call', { v: tok(s.calls ? s.weighted / s.calls : 0) }) }));
       cards.appendChild(D.card({ label: t('c_sessions'), help: 'side', value: fmt.int(s.sessions),
@@ -376,7 +388,7 @@
       var perPartial = per.map(function (p) { return !!p.partial; });
       Charts.spark(spark, per.map(function (p) { return p.weighted; }), { labels: labels, height: 46, partial: perPartial });
       if (s.cache_hit != null) {
-        Charts.donut(ring, [{ label: t('hit_good'), value: s.cache_hit, color: 'var(--s3)' }],
+        Charts.donut(ring, [{ label: t('hit_good'), value: s.cache_hit, color: cacheSt ? 'var(--' + cacheSt + ')' : 'var(--s3)' }],
           { total: 100, size: 50, thickness: 7, legend: false, center: { value: '' },
             fmt: function (v) { return fmt.pct(v); } });
       }
@@ -395,10 +407,11 @@
       Charts.stacked(time, { labels: labels, series: types.map(function (x) {
         return { name: t('t_' + x.key), color: TYPE_COLORS[x.key],
           values: per.map(function (p) { return p.weighted_by_type[x.key] || 0; }) };
-      }) }, Object.assign({ title: function (i) { return per[i].label + (per[i].partial ? ' · ' + t('ot_partial', { n: per[i].days }) : ''); }, aria: t('o_time'), totalLabel: t('total') },
+      }) }, Object.assign({ title: function (i) { return per[i].label + (per[i].partial ? ' · ' + t('ot_partial', { n: per[i].days }) : ''); }, aria: t('o_time'), totalLabel: t('total'),
+          footExtra: function (i) { return D.rawPart(per[i].raw); } },
         { partial: perPartial }, rangeOpts(per.map(function (p) { return p.key; }), o.timeline.kind)));
       Charts.bars(act, o.activities.map(function (a) {
-        return { label: a.name, value: a.weighted, sub: fmt.pct(a.share) };
+        return { label: a.name, value: a.weighted, sub: fmt.pct(a.share) + D.rawPart(a.raw) };
       }), { limit: 10 });
       donut(sides, o.sides.map(function (x, i) {
         return { label: x.name, value: x.weighted, color: i ? 'var(--s4)' : 'var(--s1)' };
@@ -418,7 +431,10 @@
           unit: c.cache_hit == null ? null : '%', sub: t('k_hit_sub') + ' · ' + t('hit_writes', { v: fmt.num(c.cache_write_share, 0) }), corner: ring }),
         D.card({ label: t('k_rb'), help: 'rebuild', value: fmt.int(rb.count), sub: t('k_rb_sub', { n: fmt.int(rb.sessions) }) }),
         D.card({ label: t('k_waste'), help: 'waste', value: fmt.num(rb.waste_pct), unit: '%',
-          sub: t('k_waste_sub', { v: tok(rb.waste) }) }),
+          sub: [t('k_waste_sub', { v: tok(rb.waste) }), h('div', t('k_waste_avoid', { v: fmt.num(rb.avoidable_pct) }))] }),
+        c.compact && (c.compact.warm + c.compact.cold) ? D.card({ label: t('c_cmp'), value: fmt.int(c.compact.cold),
+          sub: [t('c_cmp_sub', { w: fmt.int(c.compact.warm), c: fmt.int(c.compact.cold) }),
+            c.compact.cold ? h('div', t('c_cmp_extra', { v: tok(c.compact.extra) })) : null] }) : null,
         D.card({ label: t('k_rr'), help: 'reread', value: fmt.num(rr.pct, 0), unit: '%',
           sub: t('k_rr_sub', { a: fmt.int(rr.repeats), b: fmt.int(rr.reads) }) }),
         D.card({ label: t('k_oh'), help: 'overhead', value: '≈ ' + tok(oh.tokens), sub: t('k_oh_sub', { v: fmt.pct(oh.pct) }) })
@@ -525,7 +541,7 @@
           c.long_sessions.some(function (x) { return x.topic; }) ? { key: 'topic', label: t('col_topic'), cls: 't tt' } : null,
           { key: 'max_context', label: t('col_maxctx'), num: true, fmt: tok },
           { key: 'long_calls', label: t('col_long'), num: true, fmt: fmt.int },
-          { key: 'long_weighted', label: t('col_long_w'), num: true, fmt: tok },
+          { key: 'long_weighted', label: t('col_long_w'), num: true, fmt: function (v, r) { return D.wtok(v, r.long_raw); } },
           { key: 'compactions', label: t('col_compact'), num: true, fmt: function (v) {
             return v ? t('compact_yes', { n: v }) : D.status('warn', t('compact_no')); } }
         ].filter(Boolean), c.long_sessions, { sort: 'long_weighted', onRow: function (r) { location.hash = sessionHref(r.session); } })
@@ -599,7 +615,7 @@
         D.card({ label: t('n_cost'), value: '≈ ' + fmt.num(pctOf(tt.result_cost, total)), unit: '%', sub: t('n_cost_sub', { v: tok(tt.result_cost) }) }),
         D.card({ label: t('n_noise'), help: 'bashnoise', value: fmt.num(d.bash.noisy_pct), unit: '%', sub: t('n_noise_sub') }),
         D.card({ label: t('n_skills'), help: 'skills', value: fmt.int(d.skills.unused_count),
-          sub: t('n_skills_sub', { n: fmt.int(d.skills.available), v: tok(d.skills.unused_tokens) }) })
+          sub: t('n_skills_sub', { n: fmt.int(d.skills.available), v: tok(d.skills.mean_unused_tokens) }) })
       ]));
       var share = box(), costs = box(), ns = d.series;
       root.appendChild(h('div.stack', [
@@ -701,9 +717,9 @@
           [{ key: 'avg_context', label: t('col_avgctx'), num: true, fmt: tok }]))])
       ]));
       drawOverTime(root);
-      Charts.bars(mb, o.models.map(function (x) { return { key: x.key, label: x.name, value: x.weighted, sub: fmt.pct(x.share) }; }),
+      Charts.bars(mb, o.models.map(function (x) { return { key: x.key, label: x.name, value: x.weighted, sub: fmt.pct(x.share) + D.rawPart(x.raw) }; }),
         { limit: 8, onClick: setModel });
-      Charts.bars(pb, o.projects.map(function (x) { return { key: x.key, label: x.name, value: x.weighted, sub: fmt.pct(x.share) }; }),
+      Charts.bars(pb, o.projects.map(function (x) { return { key: x.key, label: x.name, value: x.weighted, sub: fmt.pct(x.share) + D.rawPart(x.raw) }; }),
         { limit: 8, onClick: setProject, color: 'var(--s2)' });
       donut(sides, o.sides.map(function (x, i) {
         return { label: x.name, value: x.weighted, color: i ? 'var(--s4)' : 'var(--s1)' };
@@ -714,16 +730,16 @@
   // ------------------------------------------------------------------ Habits
 
   Object.assign(D.i18n.pl, {
-    pn_pct: 'Procent = jaka część całego zużycia (tokenów ważonych) {scope} poszła na ten nawyk ponad normę, czyli ile dało się zaoszczędzić. Poniżej {a}% dobrze, {a}–{b}% drobne, {b}–{c}% do poprawy, powyżej {c}% źle.',
+    pn_pct: 'Procent to część całego zużycia (tokenów ważonych) {scope}, która poszła na ten nawyk ponad normę, czyli tyle dało się zaoszczędzić. Poniżej {a}% dobrze, {a}–{b}% drobne, {b}–{c}% do poprawy, powyżej {c}% źle.',
     pn_scope_range: 'w tym zakresie', pn_scope_sess: 'w tej sesji (lub zaznaczonym fragmencie)', pn_scope_week: 'w danym tygodniu',
-    h_score: 'Wynik ogólny', h_score_hint: 'Średnia ocen obszarów (dobrze = 100, drobne = 90, do poprawy = 50, źle = 0) ważona tym, ile każdy obszar kosztuje. Obszary bez oceny się nie liczą — także te bez minimalnej próbki (np. mniej niż 3 rozmowy w zakresie; progi w karcie obszaru). Koszty kart częściowo się pokrywają — nie sumuj ich. Progi ocen to heurystyki dobrane na danych autora, nie pomiar.',
+    h_score: 'Wynik ogólny', h_score_hint: 'Wynik = 100 · e^(−S/25), gdzie S to suma kosztów ocenionych obszarów w % zużycia. Każdy 1 p.p. straty odbiera ok. 4% wyniku. Wynik nie spada do zera. Gdy koszt któregokolwiek obszaru rośnie, wynik zawsze spada, nigdy nie rośnie. Przykład: suma 22% → ok. 41. Obszary bez danych się nie liczą. Nie liczą się też obszary bez minimalnej próbki (np. mniej niż 3 rozmowy w zakresie). Progi podaje karta obszaru. Koszty kart częściowo się pokrywają, więc S to miara do porównań, a nie dokładna kwota straty. Progi ocen to heurystyki dobrane na danych autora, nie pomiar.',
     h_score_na: 'Za mało danych, żeby policzyć wynik w tym okresie.',
     h_band_good: 'dobre nawyki', h_band_warn: 'jest co poprawić', h_band_bad: 'dużo do zyskania',
     h_areas: 'ocenione: {n} z {m} {m|obszaru|obszarów|obszarów}', h_first: 'Zrób najpierw',
-    h_first_hint: 'Trzy obszary, w których zmiana nawyku da największą oszczędność. Koszty kart częściowo się pokrywają — nie sumuj ich.',
+    h_first_hint: 'Trzy obszary, w których zmiana nawyku da największą oszczędność. Koszty kart częściowo się pokrywają, więc nie sumuj ich.',
     h_first_none: 'Nic pilnego: żaden obszar nie jest oceniony jako „źle”, „do poprawy” ani „drobne”.',
     h_saving: '≈ {v} ważonych · {p} zużycia', h_goto: 'Pokaż kartę',
-    h_good: 'Robisz dobrze', h_good_hint: 'Te nawyki już oszczędzają tokeny — warto je utrzymać.',
+    h_good: 'Robisz dobrze', h_good_hint: 'Te nawyki już oszczędzają tokeny. Warto je utrzymać.',
     h_good_none: 'Jeszcze żaden obszar nie jest oceniony jako „dobrze”. Zacznij od sekcji „Zrób najpierw”.',
     h_group_bad: 'Źle', h_group_warn: 'Do poprawy', h_group_minor: 'Drobne', h_group_good: 'Dobrze', h_group_na: 'Bez oceny',
     h_cost: 'Koszt', h_cost_none: 'nie do policzenia', h_cost_v: '{v} ważonych · {p} zużycia',
@@ -736,16 +752,16 @@
     h_session: 'sesja {v}', h_view_tool: '{v}: {t}'
   });
   Object.assign(D.i18n.en, {
-    pn_pct: 'Percent = the share of all usage (weighted tokens) {scope} that went on this habit above its norm, i.e. how much could be saved. Below {a}% good, {a}–{b}% minor, {b}–{c}% needs work, above {c}% bad.',
+    pn_pct: 'The percent is the share of all usage (weighted tokens) {scope} that went on this habit above its norm, i.e. how much could be saved. Below {a}% good, {a}–{b}% minor, {b}–{c}% needs work, above {c}% bad.',
     pn_scope_range: 'in this range', pn_scope_sess: 'in this session (or the selected part)', pn_scope_week: 'in that week',
-    h_score: 'Overall score', h_score_hint: 'The average rating of the areas (good = 100, minor = 90, needs work = 50, bad = 0) weighted by what each area costs. Areas without a rating do not count — also those below their minimum sample (e.g. fewer than 3 conversations in the range; the card of the area says how much is needed). The costs of the cards partly overlap — do not add them up. The rating thresholds are heuristics tuned on the author’s data, not a measurement.',
+    h_score: 'Overall score', h_score_hint: 'Score = 100 · e^(−S/25), where S is the sum of the rated areas’ costs in % of usage. Each 1 pp of loss takes about 4% off the score. The score never reaches zero. When the cost of any area grows, the score always drops, never rises. Example: a sum of 22% → about 41. Areas without data do not count. Neither do areas below their minimum sample (e.g. fewer than 3 conversations in the range). The card of each area says how much is needed. The costs of the cards partly overlap, so S is a measure for comparisons, not the exact amount lost. The rating thresholds are heuristics tuned on the author’s data, not a measurement.',
     h_score_na: 'Too little data to compute the score in this period.',
     h_band_good: 'good habits', h_band_warn: 'room to improve', h_band_bad: 'a lot to gain',
     h_areas: '{n} of {m} {m|area|areas} rated', h_first: 'Do first',
-    h_first_hint: 'The three areas where changing a habit saves the most. The costs of the cards partly overlap — do not add them up.',
+    h_first_hint: 'The three areas where changing a habit saves the most. The costs of the cards partly overlap, so do not add them up.',
     h_first_none: 'Nothing urgent: no area is rated “bad”, “needs work” or “minor”.',
     h_saving: '≈ {v} weighted · {p} of usage', h_goto: 'Show the card',
-    h_good: 'You are doing well', h_good_hint: 'These habits already save tokens — keep them.',
+    h_good: 'You are doing well', h_good_hint: 'These habits already save tokens. Keep them.',
     h_good_none: 'No area is rated “good” yet. Start with “Do first”.',
     h_group_bad: 'Bad', h_group_warn: 'Needs work', h_group_minor: 'Minor', h_group_good: 'Good', h_group_na: 'Not rated',
     h_cost: 'Cost', h_cost_none: 'cannot be counted', h_cost_v: '{v} weighted · {p} of usage',
@@ -1021,36 +1037,41 @@
     sl_search: 'Szukaj po temacie albo id sesji', sl_search_priv: 'Szukaj po id sesji (tematy są ukryte)',
     sl_none: 'Żadna sesja nie pasuje do wyszukiwania.', sl_out: 'Strona poza zakresem listy.', sl_last: 'Ostatnia strona', sl_prev: 'Poprzednie', sl_next: 'Następne',
     sl_page: '{a}–{b} z {n}', sl_hint: 'Kliknij sesję, żeby zobaczyć jej oś czasu: każde wywołanie, kontekst, przebudowy cache i narzędzia.',
-    col_start: 'start', col_dur: 'rozpiętość', col_dur_t: 'rozpiętość: od pierwszego do ostatniego wywołania w zakresie, razem z przerwami', col_active: 'aktywnie', col_active_t: 'czas aktywny: suma przerw krótszych niż 5 min między kolejnymi wywołaniami', sl_cont: 'kontynuacja', sl_cont_t: 'sesja zaczęła się przed początkiem zakresu; liczby w wierszu są tylko z zakresu', col_sub: 'subag.', col_maxctx: 'maks. kontekst', col_cmp: 'kompakt.',
+    col_start: 'start', col_dur: 'rozpiętość', col_dur_t: 'rozpiętość: od pierwszego do ostatniego wywołania w zakresie, razem z przerwami', col_active: 'aktywnie', col_active_t: 'czas aktywny: suma przerw krótszych niż 5 min między kolejnymi wywołaniami', sl_cont: 'kontynuacja', sl_cont_t: 'sesja zaczęła się przed początkiem zakresu, a liczby w wierszu dotyczą tylko zakresu', col_sub: 'subag.', col_maxctx: 'maks. kontekst', col_cmp: 'kompakt.',
     col_rb: 'przebudowy', col_prompts: 'prośby', col_weighted2: 'ważone',
     s_back: 'Wszystkie sesje', s_untitled: 'Sesja bez tematu', s_branch: 'gałąź {v}',
-    s_w_sub: '{v} na wywołanie', s_ctx: 'Maks. kontekst', s_ctx_sub: '{n} wywołań ≥ {v}',
+    s_w_sub: '{v} na wywołanie', s_ctx: 'Maks. kontekst', s_ctx_sub: '{n} {n|wywołanie|wywołania|wywołań} ≥ {v}',
     s_req: 'Prośby', s_req_sub: '{n} {n|powiadomienie|powiadomienia|powiadomień}', s_cmp: 'Kompaktowania', s_rb: 'Przebudowy cache',
-    s_rb_sub: 'nadmiar {v} · {p}', s_rb_none: 'cache działał bez przerw', s_sub: 'Subagenci',
+    s_rb_sub: 'nadmiar {v} · {p}', s_rb_none: 'cache nie wygasł', s_sub: 'Subagenci',
     s_sub_sub: '{p} zużycia', s_dur: 'Rozpiętość', s_dur_sub: 'pierwsze → ostatnie wywołanie', s_active: 'Czas aktywny', s_active_sub: 'bez przerw od 5 min',
-    s_tl: 'Oś czasu sesji', s_tl_hint: 'Oś pozioma to kolejne wywołania modelu, a nie równy czas: przerwy są ściśnięte do pionowej kreski z podpisem długości. Górny wykres pokazuje, ile tekstu model czyta przy każdym wywołaniu, dolny — ile to wywołanie kosztowało. Co znaczy każdy znacznik, opisuje legenda pod wykresem. Przeciągnij myszą po wykresie, żeby zawęzić do tego fragmentu cały ekran sesji (karty, najdroższe wywołania, narzędzia, pliki, prośby); dwuklik albo „Pokaż całą sesję” wraca do całej sesji.',
+    s_tl: 'Oś czasu sesji', s_tl_hint: 'Oś pozioma to kolejne wywołania modelu, a nie równy czas. Przerwy są ściśnięte do pionowej kreski z podpisem długości. Górny wykres pokazuje, ile tekstu model czyta przy każdym wywołaniu, a dolny, ile to wywołanie kosztowało. Znaczniki opisuje legenda pod wykresem. Przeciągnij myszą po wykresie, żeby zawęzić do tego fragmentu cały ekran sesji (karty, najdroższe wywołania, narzędzia, pliki, prośby). Dwuklik albo „Pokaż całą sesję” wraca do całej sesji.',
     s_t_top: 'Kontekst: ile model czyta w wywołaniu', s_t_bot: 'Koszt wywołania (tokeny ważone)', s_thr: 'długa rozmowa',
     s_l_ctx: 'Twoja rozmowa', s_n_ctx: 'niebieska linia u góry: ile model czyta w głównej rozmowie. Rośnie z każdą wymianą, spada po kompaktowaniu.',
     s_l_sub: 'subagent', s_n_sub: 'pomarańczowe kropki u góry: każdy „ząbek” to osobny subagent, który startuje z małym kontekstem i rośnie, aż skończy pracę.',
     s_l_thr: 'długa rozmowa', s_n_thr: 'żółta kreska przerywana: powyżej niej każde wywołanie czyta dużo, więc to dobry moment na /compact albo nową sesję.',
     s_l_w: 'koszt wywołania', s_n_w: 'słupek na dolnym wykresie. Kolory to rodzaje tokenów (szczegóły po najechaniu):',
     s_n_w1: 'słupek na dolnym wykresie. Przy tak wielu wywołaniach jeden kolor: niebieski to Twoja rozmowa, pomarańczowy to subagent. Powiększ fragment, żeby zobaczyć rodzaje tokenów.',
-    s_l_rb: 'przebudowa cache', s_n_rb: 'czerwona kropka u góry i czerwony słupek ze strzałką na dole: cache wygasł (zwykle po przerwie dłuższej niż TTL) i cały kontekst został zapisany od nowa. To drogie wywołanie.',
-    s_l_pr: 'prośba (pełny trójkąt)', s_n_pr: 'wiadomość wpisana przez Ciebie; od niej zaczyna się kolejna porcja pracy modelu.',
+    s_l_rb: 'przebudowa cache', s_n_rb: 'czerwona kropka u góry i czerwony słupek ze strzałką na dole: cache wygasł (zwykle po przerwie dłuższej niż czas życia cache) i cały kontekst został zapisany od nowa. To drogie wywołanie.',
+    s_l_pr: 'prośba (pełny trójkąt)', s_n_pr: 'wiadomość wpisana przez Ciebie. Od niej zaczyna się kolejna porcja pracy modelu.',
     s_l_nt: 'powiadomienie (pusty trójkąt)', s_n_nt: 'bez Twojej wiadomości: zadanie w tle (subagent albo polecenie w tle) skończyło się i samo uruchomiło model.',
+    s_l_cmpc: 'kompaktowanie po przerwie', s_n_cmpc: 'pomarańczowa kreska z kwadratem: /compact po wygaśnięciu cache, więc zapłaciłeś za całą rozmowę od nowa.',
+    s_cmp_h: 'Kompaktowania a cache', s_cmp_hint: 'Czy /compact był zrobiony w dobrym momencie. Przed przerwą cache jeszcze żył, więc kosztował co najmniej 10 razy mniej. Po przerwie cache już wygasł i za całą rozmowę trzeba było zapłacić od nowa. „Drożej” to szacunek, ile więcej to kosztowało niż przed przerwą, w tokenach ważonych. Tego wywołania nie ma w transkrypcie, więc nie wliczamy go do sum ani do oceny nawyków.',
+    s_cmp_warm: 'w dobrym momencie (cache żył)', s_cmp_cold: 'po przerwie, cache wygasł: ok. {v} drożej', s_cmp_unk: 'nie da się ocenić (brak wcześniejszego wywołania)',
+    s_cmp_gap: 'przerwa {v}', s_cmp_auto: 'automatyczne', s_cmp_manual: 'ręczne', s_cmp_sub: 'subagent',
+    c_cmp: 'Kompaktowania a cache', c_cmp_sub: 'przed przerwą: {w} · po przerwie: {c}', c_cmp_extra: '/compact po przerwie kosztował ok. {v} tokenów ważonych więcej. Najlepiej robić go przed przerwą.',
     s_l_cmp: 'kompaktowanie', s_n_cmp: 'fioletowa kreska z kwadratem: rozmowa została streszczona (/compact albo automatycznie), więc kontekst spada.',
-    s_l_gap: 'przerwa', s_n_gap: 'szara kreska przerywana: co najmniej 5 min bez wywołań. Podpis to długość przerwy; pogrubiony, gdy przerwa trwała ponad godzinę.',
+    s_l_gap: 'przerwa', s_n_gap: 'szara kreska przerywana: co najmniej 5 min bez wywołań. Podpis to długość przerwy. Jest pogrubiony, gdy przerwa trwała ponad godzinę.',
     s_tt_ctx: 'kontekst', s_tt_w: 'ważone', s_tt_sub: 'subagent', s_tt_rb: 'przebudowa cache', s_tt_rb_v: '{c}, przerwa {g} min, nadmiar {w}',
     s_tt_tool: 'narzędzie', s_tt_effort: 'effort',
     s_top: 'Najdroższe wywołania', s_top_hint: 'Dziesięć wywołań, które kosztowały najwięcej tokenów ważonych.',
     col_no: '#', col_where2: 'gdzie', col_tools: 'narzędzia', col_rb1: 'przebudowa', main: 'główna',
     s_tools: 'Narzędzia w tej sesji', s_tools_hint: 'Koszt wyników to zapis wyniku do kontekstu i jego ponowne czytanie w kolejnych wywołaniach.',
     s_big: 'Największe wyniki narzędzi', s_hints: 'Wnioski dla tej sesji',
-    s_hints_hint: 'Karta nawyków policzona tylko dla tej sesji.', s_hints_few: 'Brak danych do oceny w tym zakresie.', s_hints_uncertain: 'Mało wywołań ({n}, pewna ocena od {m}): oceny są orientacyjne, jedno zdarzenie (np. przebudowa cache) waży tu dużo.',
+    s_hints_hint: 'Karta nawyków policzona tylko dla tej sesji.', s_hints_few: 'Brak danych do oceny w tym zakresie.', s_hints_uncertain: 'Mało wywołań ({n}, pewna ocena od {m}): oceny są orientacyjne, bo jedno zdarzenie (np. przebudowa cache) waży tu dużo.',
     s_hints_ok: 'Każdy oceniony obszar tej sesji jest „dobrze”.',
     s_models: 'Modele', s_agents: 'Subagenci', s_files: 'Pliki', s_files_more: 'pokazano {a} z {b}',
     s_search: 'Najczęstsze wyszukiwania (Grep/Glob)', s_skills: 'Skille', s_prompts: 'Prośby',
-    s_prompts_priv: '{n} {n|prośba|prośby|próśb} — treść ukryta w trybie prywatnym.', s_notif: 'powiadomienie', s_command: 'polecenie',
+    s_prompts_priv: '{n} {n|prośba|prośby|próśb}: treść ukryta w trybie prywatnym.', s_notif: 'powiadomienie', s_command: 'polecenie',
     s_effort: 'Effort', s_ultra: 'Ultracode', s_fast: 'Tryb fast', s_info: 'O sesji',
     col_subcalls: 'w tym subag.', col_input: 'wejście', col_cread: 'odczyt cache', col_cwrite: 'zapis cache',
     col_output: 'wyjście', col_task: 'zadanie', col_reads: 'odczyty', col_edits: 'zmiany', col_file: 'plik',
@@ -1061,36 +1082,41 @@
     sl_search: 'Search by topic or session id', sl_search_priv: 'Search by session id (topics are hidden)',
     sl_none: 'No session matches the search.', sl_out: 'The page is past the end of the list.', sl_last: 'Last page', sl_prev: 'Previous', sl_next: 'Next',
     sl_page: '{a}–{b} of {n}', sl_hint: 'Click a session to see its timeline: every call, the context, cache rewrites and tools.',
-    col_start: 'start', col_dur: 'span', col_dur_t: 'span: from the first to the last call in the range, pauses included', col_active: 'active', col_active_t: 'active time: the sum of the gaps shorter than 5 min between consecutive calls', sl_cont: 'continued', sl_cont_t: 'the session began before the start of the range; the numbers in the row are of the range only', col_sub: 'sub', col_maxctx: 'max context', col_cmp: 'compact.',
+    col_start: 'start', col_dur: 'span', col_dur_t: 'span: from the first to the last call in the range, pauses included', col_active: 'active', col_active_t: 'active time: the sum of the gaps shorter than 5 min between consecutive calls', sl_cont: 'continued', sl_cont_t: 'the session began before the start of the range, and the numbers in the row cover the range only', col_sub: 'sub', col_maxctx: 'max context', col_cmp: 'compact.',
     col_rb: 'rewrites', col_prompts: 'prompts', col_weighted2: 'weighted',
     s_back: 'All sessions', s_untitled: 'Session without a topic', s_branch: 'branch {v}',
-    s_w_sub: '{v} per call', s_ctx: 'Max context', s_ctx_sub: '{n} calls ≥ {v}',
+    s_w_sub: '{v} per call', s_ctx: 'Max context', s_ctx_sub: '{n} {n|call|calls} ≥ {v}',
     s_req: 'Prompts', s_req_sub: '{n} {n|notification|notifications}', s_cmp: 'Compactions', s_rb: 'Cache rewrites',
     s_rb_sub: 'extra {v} · {p}', s_rb_none: 'the cache never expired', s_sub: 'Subagents',
     s_sub_sub: '{p} of usage', s_dur: 'Span', s_dur_sub: 'first → last call', s_active: 'Active time', s_active_sub: 'pauses of 5 min or more left out',
-    s_tl: 'Session timeline', s_tl_hint: 'The horizontal axis is the model calls in order, not even time: pauses are squeezed into a vertical line labelled with their length. The top chart shows how much text the model reads on each call, the bottom one what that call cost. The legend under the chart explains every mark. Drag across the chart with the mouse to narrow the whole session screen (cards, costliest calls, tools, files, prompts) to that part; a double-click or “Show the whole session” goes back to the whole session.',
+    s_tl: 'Session timeline', s_tl_hint: 'The horizontal axis is the model calls in order, not even time. Pauses are squeezed into a vertical line labelled with their length. The top chart shows how much text the model reads on each call, and the bottom one shows what that call cost. The legend under the chart explains every mark. Drag across the chart with the mouse to narrow the whole session screen (cards, costliest calls, tools, files, prompts) to that part. A double-click or “Show the whole session” goes back to the whole session.',
     s_t_top: 'Context: what the model reads per call', s_t_bot: 'Call cost (weighted tokens)', s_thr: 'long conversation',
     s_l_ctx: 'your conversation', s_n_ctx: 'blue line at the top: how much the model reads in the main conversation. It grows with every exchange and drops after a compaction.',
     s_l_sub: 'subagent', s_n_sub: 'orange dots at the top: each “tooth” is a separate subagent, which starts with a small context and grows until it finishes.',
     s_l_thr: 'long conversation', s_n_thr: 'yellow dashed line: above it every call reads a lot, so it is a good moment for /compact or a new session.',
     s_l_w: 'call cost', s_n_w: 'a bar on the bottom chart. The colours are the token types (hover for details):',
     s_n_w1: 'a bar on the bottom chart. With this many calls it has one colour: blue is your conversation, orange a subagent. Zoom into a part to see the token types.',
-    s_l_rb: 'cache rewrite', s_n_rb: 'red dot at the top and red bar with an arrow at the bottom: the cache expired (usually after a pause longer than the TTL) and the whole context was written again. An expensive call.',
-    s_l_pr: 'prompt (filled triangle)', s_n_pr: 'a message you typed; the next stretch of the model’s work starts from it.',
+    s_l_rb: 'cache rewrite', s_n_rb: 'red dot at the top and red bar with an arrow at the bottom: the cache expired (usually after a pause longer than the cache lifetime) and the whole context was written again. An expensive call.',
+    s_l_pr: 'prompt (filled triangle)', s_n_pr: 'a message you typed. The next stretch of the model’s work starts from it.',
     s_l_nt: 'notification (hollow triangle)', s_n_nt: 'no message from you: a background job (a subagent or a background command) finished and woke the model by itself.',
+    s_l_cmpc: 'compaction after a break', s_n_cmpc: 'orange line with a square: /compact after the cache expired, so you paid for the whole conversation again.',
+    s_cmp_h: 'Compactions and the cache', s_cmp_hint: 'Whether /compact ran at a good moment. Before a break the cache was still alive, so it cost at least ten times less. After a break the cache had expired and the whole conversation had to be paid for again. “More” estimates how much extra that cost compared with compacting before the break, in weighted tokens. This call is not in the transcript, so it is left out of the totals and the habit rating.',
+    s_cmp_warm: 'good timing (cache alive)', s_cmp_cold: 'after a break, cache expired: about {v} more', s_cmp_unk: 'cannot be rated (no earlier call)',
+    s_cmp_gap: 'pause {v}', s_cmp_auto: 'automatic', s_cmp_manual: 'manual', s_cmp_sub: 'subagent',
+    c_cmp: 'Compactions and the cache', c_cmp_sub: 'before a break: {w} · after a break: {c}', c_cmp_extra: '/compact after a break cost about {v} weighted tokens more. It is best done before the break.',
     s_l_cmp: 'compaction', s_n_cmp: 'purple line with a square: the conversation was summarised (/compact or automatically), so the context drops.',
-    s_l_gap: 'pause', s_n_gap: 'grey dashed line: at least 5 min without calls. The label is the pause length; bold when it lasted over an hour.',
+    s_l_gap: 'pause', s_n_gap: 'grey dashed line: at least 5 min without calls. The label is the pause length. It is bold when the pause lasted over an hour.',
     s_tt_ctx: 'context', s_tt_w: 'weighted', s_tt_sub: 'subagent', s_tt_rb: 'cache rewrite', s_tt_rb_v: '{c}, pause {g} min, extra {w}',
     s_tt_tool: 'tool', s_tt_effort: 'effort',
     s_top: 'Costliest calls', s_top_hint: 'The ten calls that cost the most weighted tokens.',
     col_no: '#', col_where2: 'where', col_tools: 'tools', col_rb1: 'rewrite', main: 'main',
     s_tools: 'Tools in this session', s_tools_hint: 'Result cost is writing the result into the context and re-reading it in the later calls.',
     s_big: 'Largest tool results', s_hints: 'Takeaways for this session',
-    s_hints_hint: 'The habit card computed for this session only.', s_hints_few: 'No data to rate in this range.', s_hints_uncertain: 'Few calls ({n}, reliable from {m}): the ratings are indicative, a single event (e.g. a cache rebuild) weighs a lot here.',
+    s_hints_hint: 'The habit card computed for this session only.', s_hints_few: 'No data to rate in this range.', s_hints_uncertain: 'Few calls ({n}, reliable from {m}): the ratings are indicative, because a single event (e.g. a cache rewrite) weighs a lot here.',
     s_hints_ok: 'Every rated area of this session is “good”.',
     s_models: 'Models', s_agents: 'Subagents', s_files: 'Files', s_files_more: 'showing {a} of {b}',
     s_search: 'Most frequent searches (Grep/Glob)', s_skills: 'Skills', s_prompts: 'Prompts',
-    s_prompts_priv: '{n} {n|prompt|prompts} — text hidden in private mode.', s_notif: 'notification', s_command: 'command',
+    s_prompts_priv: '{n} {n|prompt|prompts}: text hidden in private mode.', s_notif: 'notification', s_command: 'command',
     s_effort: 'Effort', s_ultra: 'Ultracode', s_fast: 'Fast mode', s_info: 'About the session',
     col_subcalls: 'of it sub', col_input: 'input', col_cread: 'cache read', col_cwrite: 'cache write',
     col_output: 'output', col_task: 'task', col_reads: 'reads', col_edits: 'edits', col_file: 'file',
@@ -1253,7 +1279,7 @@
         s.searchable ? { key: 'topic', label: t('col_topic'), cls: 't tt' } : null,
         { key: 'calls', label: t('col_calls'), num: true, fmt: fmt.int },
         { key: 'raw', label: t('col_raw'), num: true, help: 'raw', fmt: tok },
-        { key: 'weighted', label: t('col_weighted2'), num: true, help: 'weighted', fmt: function (v) {
+        { key: 'weighted', label: t('col_weighted2'), num: true, help: 'weighted', fmt: function (v, r) {
           return h('span', [tok(v), h('small.muted-s', ' ' + fmt.pct(pctOf(v, total)))]);
         } },
         { key: 'ratio', label: t('col_ratio'), num: true, help: 'ratio', fmt: function (v) { return fmt.pct(v * 100, 1); } },
@@ -1301,7 +1327,7 @@
     var rows = [
       { label: c.sub ? (t('s_tt_sub') + (c.agent_type ? ': ' + c.agent_type : '')) : t('main'), value: c.model },
       { label: t('s_tt_ctx'), value: tok(c.context) },
-      { label: t('s_tt_w'), value: tok(c.weighted) }
+      { label: t('s_tt_w'), value: D.wtok(c.weighted, c.raw) }
     ];
     ['input', 'cache_read', 'cache_write_5m', 'cache_write_1h', 'output'].forEach(function (k) {
       if (c.by_type[k]) rows.push({ color: TYPE_COLORS[k], label: t('t_' + k), value: tok(c.by_type[k]) });
@@ -1330,7 +1356,7 @@
     });
     s.compactions.forEach(function (c) {
       var at = callAt(times, c.time);
-      if (at >= 0 && !c.sub) marks.push({ i: at, kind: 'compact' });
+      if (at >= 0 && !c.sub) marks.push({ i: at, kind: 'compact', cold: c.status === 'cold' });
     });
     var d = {
       n: n,
@@ -1360,6 +1386,7 @@
       { shape: 'tri', color: 'var(--acc)', label: t('s_l_pr'), note: t('s_n_pr') },
       { shape: 'tri-o', color: 'var(--acc)', label: t('s_l_nt'), note: t('s_n_nt') },
       { shape: 'compact', color: 'var(--s5)', label: t('s_l_cmp'), note: t('s_n_cmp') },
+      { shape: 'compact', color: 'var(--warn)', label: t('s_l_cmpc'), note: t('s_n_cmpc') },
       { shape: 'gap', color: 'var(--faint)', label: t('s_l_gap'), note: t('s_n_gap') }
     ]; };
     var p = sect(t('s_tl'), { hint: t('s_tl_hint') }, [el]);
@@ -1373,6 +1400,21 @@
       onRange: function (a, b) { D.zoomCalls(tl[a].i, tl[b].i); }, onReset: D.zoomReset,
       zoomed: function () { return D.zoomed; }
     });
+    return p;
+  }
+
+  function compactionsPanel(s) {
+    var p = D.panel(t('s_cmp_h'), { hint: t('s_cmp_hint') });
+    p.appendChild(h('ul.sigs', s.compactions.map(function (c) {
+      var verdict = c.status === 'warm' ? t('s_cmp_warm') : c.status === 'cold' ? t('s_cmp_cold', { v: tok(c.extra) }) : t('s_cmp_unk');
+      var bits = [c.sub ? t('s_cmp_sub') : null, c.trigger ? t(c.trigger === 'auto' ? 's_cmp_auto' : 's_cmp_manual') : null,
+        c.gap_min != null ? t('s_cmp_gap', { v: fmtDur(c.gap_min) }) : null,
+        c.pre != null ? tok(c.pre) + ' → ' + (c.post != null ? tok(c.post) : '?') : null].filter(Boolean);
+      return h('li.hc-' + (c.status === 'cold' ? 'warn' : c.status === 'warm' ? 'good' : 'minor'), [
+        h('div.sig-head', [D.status(c.status === 'cold' ? 'warn' : c.status === 'warm' ? 'good' : 'minor'),
+          h('b', fmt.datetime(c.time)), h('span', verdict)]),
+        h('p.muted', bits.join(' · '))]);
+    })));
     return p;
   }
 
@@ -1420,7 +1462,7 @@
 
       var subW = d.agents.reduce(function (a, x) { return a + x.weighted; }, 0);
       var cards = h('div.cards');
-      cards.appendChild(D.card({ cls: 'hero', label: t('c_weighted'), help: 'weighted', value: tok(d.weighted),
+      cards.appendChild(D.card({ cls: 'hero', label: t('c_weighted'), help: 'weighted', value: tok(d.weighted), unit: rawUnit(d.raw),
         sub: t('s_w_sub', { v: tok(d.calls ? d.weighted / d.calls : 0) }) + ' · ' + t('calls_n', { n: fmt.int(d.calls) }) }));
       cards.appendChild(D.card({ label: t('s_dur'), value: fmtDur(d.duration), sub: t('s_dur_sub') }));
       cards.appendChild(D.card({ label: t('s_active'), value: fmtDur(d.active), sub: t('s_active_sub') }));
@@ -1438,6 +1480,7 @@
       var stack = h('div.stack');
       root.appendChild(stack);
       stack.appendChild(timelinePanel(s));
+      if (s.compactions.length) stack.appendChild(compactionsPanel(s));
       stack.appendChild(sessionHints(s.habits));
 
       // the costliest calls
@@ -1448,7 +1491,7 @@
         { key: 'sub', label: t('col_where2'), value: function (r) { return r.sub ? (r.agent_type || t('s_tt_sub')) : t('main'); } },
         { key: 'model', label: t('col_model'), cls: 'm' },
         { key: 'context', label: t('col_ctx'), num: true, fmt: tok },
-        { key: 'weighted', label: t('col_weighted2'), num: true, fmt: tok },
+        { key: 'weighted', label: t('col_weighted2'), num: true, fmt: wcol },
         { key: 'tools', label: t('col_tools'), sort: false, cls: 't', fmt: function (v) {
           return v.map(function (x) { return x.name; }).join(', ');
         } },
@@ -1482,7 +1525,7 @@
         { key: 'cr', label: t('col_cread'), num: true, value: function (r) { return r.tokens.cache_read; }, fmt: tok },
         { key: 'cw', label: t('col_cwrite'), num: true, value: function (r) { return r.tokens.cache_write_5m + r.tokens.cache_write_1h; }, fmt: tok },
         { key: 'out', label: t('col_output'), num: true, value: function (r) { return r.tokens.output; }, fmt: tok },
-        { key: 'weighted', label: t('col_weighted2'), num: true, fmt: tok },
+        { key: 'weighted', label: t('col_weighted2'), num: true, fmt: wcol },
         { key: 'share', label: '%', num: true, fmt: function (v) { return fmt.pct(v, 0); } }
       ], d.models, { sort: 'weighted' });
       var info = h('dl.s-kv', [].concat(
@@ -1537,34 +1580,34 @@
 
   Object.assign(D.i18n.pl, {
     tr_score: 'Wynik ogólny tydzień po tygodniu',
-    tr_score_hint: 'Karta nawyków policzona osobno dla każdego tygodnia (pon.–niedz.). Przerywana kreska: wynik od 75 jest „dobry”. Tygodnie z mniej niż {n} wywołaniami są niepewne (zaznaczone w podpowiedzi).',
-    tr_series: 'wynik', tr_week: 'tydzień {v}', tr_calls: 'wywołania', tr_uncertain: 'niepewne — mało wywołań',
-    tr_cmp: 'Ostatnie {k} tyg. a {k} wcześniejsze', tr_cmp1: 'Ostatni tydzień a poprzedni', tr_cmp_hint: 'Porównanie {a} z {b}. Karta liczona na wszystkich wywołaniach każdego z tych okresów.',
+    tr_score_hint: 'Karta nawyków policzona osobno dla każdego tygodnia (pon.–niedz.). Wynik = 100 · e^(−S/25), gdzie S to suma kosztów ocenionych obszarów w % zużycia. Każdy 1 p.p. straty odbiera ok. 4% wyniku. Wynik nie spada do zera. Gdy koszt któregokolwiek obszaru rośnie, wynik zawsze spada, nigdy nie rośnie. Przykład: suma 22% → ok. 41. Obszary bez danych się nie liczą. Przerywana kreska: wynik od 75 jest „dobry”. Tygodnie z mniej niż {n} wywołaniami są niepewne (zaznaczone w podpowiedzi).',
+    tr_series: 'wynik', tr_week: 'tydzień {v}', tr_calls: 'wywołania', tr_uncertain: 'niepewne: mało wywołań',
+    tr_cmp: 'Ostatnie {k} tyg. a {k} wcześniejsze', tr_cmp1: 'Ostatni tydzień a poprzedni', tr_cmp_indicative: 'jeden tydzień — orientacyjnie', tr_cmp_hint: 'Porównanie {a} z {b}. Karta liczona na wszystkich wywołaniach każdego z tych okresów.',
     tr_from_to: 'z {a} do {b}', tr_better: 'poprawa', tr_worse: 'pogorszenie', tr_same: 'bez zmian',
     tr_trend: 'trend: {v}', tr_now: 'teraz: {v}', tr_trend_ft: 'trend: {a} → {b}', tr_trend_tip: 'Ostatnie tygodnie ({b}) wobec wcześniejszych ({a}).', tr_now_tip: 'Ocena ostatniego pełnego tygodnia według progów karty nawyków.',
     tr_score_row: 'Wynik ogólny', tr_none: 'Brak obszarów do porównania w obu okresach.',
-    tr_areas: 'Obszary w czasie', tr_areas_hint: 'Koszt obszaru (% zużycia tygodnia) w kolejnych tygodniach; niżej = lepiej. Każda karta ma dwie osobne oceny. Liczba i „teraz” mówią, jak jest w ostatnim pełnym tygodniu według progów karty nawyków (stopka podaje który); bieżący, niepełny tydzień jest pokazany osobno jako „w toku”. W rogu „trend” mówi, w którą stronę idzie: ostatnie tygodnie wobec wcześniejszych (liczby w stopce). Mogą się różnić: „teraz: źle” i „trend: poprawa” znaczy, że jest lepiej, ale jeszcze nie dobrze. Kolor linii to trend: zielony — poprawa, czerwony — pogorszenie, niebieski — bez zmian. Zielona przerywana kreska to próg, od którego metryka jest „dobra”.',
+    tr_areas: 'Obszary w czasie', tr_areas_hint: 'Koszt obszaru (% zużycia tygodnia) w kolejnych tygodniach. Niżej znaczy lepiej. Każda karta ma dwie osobne oceny. Liczba i „teraz” mówią, jak wypadł ostatni pełny tydzień według progów karty nawyków (stopka podaje który). Bieżący, niepełny tydzień pokazujemy osobno jako „w toku”. „Trend” w rogu mówi, w którą stronę to idzie: ostatnie tygodnie wobec wcześniejszych (liczby w stopce). Te dwie oceny mogą się różnić: „teraz: źle” i „trend: poprawa” znaczy, że jest lepiej, ale jeszcze nie dobrze. Kolor linii to trend: zielony to poprawa, czerwony pogorszenie, niebieski brak zmian. Zielona przerywana kreska to próg, od którego metryka jest „dobra”.',
     tr_good_from: 'dobrze od {v}', tr_good_thr: 'próg: {v}', tr_of_week: 'tydzień {v}', tr_current: 'bieżący tydzień (w toku): {v}', tr_card: 'Karta →',
-    sc_skip: 'Wynik tygodnia pomija obszary: {v} (wymagają pełnej analizy), a „Stały narzut rozmowy” liczy w nim także opisy nieużywanych skilli (karta Nawyków odejmuje je osobno) — dlatego różni się od wyniku karty Nawyków. Nadaje się do porównań między tygodniami, nie z kartą Nawyków.',
+    sc_skip: 'Wynik tygodnia pomija obszary: {v}, bo wymagają pełnej analizy. „Stały narzut rozmowy” liczy w nim też opisy nieużywanych skilli (karta Nawyków odejmuje je osobno). Dlatego wynik różni się od wyniku karty Nawyków. Porównuj go z innymi tygodniami, nie z kartą Nawyków.',
     tr_skipped: 'Pominięte w trendzie (wymagają pełnej analizy całego okresu): {v}. Zobacz je w widoku Nawyki.',
-    tr_split: 'Data zmiany', tr_split_default: 'Domyślnie', tr_split_hint: 'Własna data podziału porównania „przed / po”: tygodnie w całości przed nią kontra tygodnie od niej (tydzień z tą datą i niepełne tygodnie się nie liczą). Zapamiętana w tej przeglądarce, wspólna z widokiem Efektywność; data w adresie strony ma pierwszeństwo, a zapamiętana data spoza okresu nie jest stosowana (porównanie domyślne).',
+    tr_split: 'Data zmiany', tr_split_default: 'Domyślnie', tr_split_hint: 'Własna data podziału porównania „przed / po”: pełne tygodnie przed nią kontra pełne tygodnie od niej. Tydzień z tą datą i niepełne tygodnie się nie liczą. Przeglądarka zapamiętuje datę i używa jej też w widoku Efektywność. Data w adresie strony ma pierwszeństwo. Zapamiętana data spoza okresu nie jest stosowana, wtedy działa porównanie domyślne.',
     tr_cmp_split: 'Przed {s} ({a} tyg.) a od {s} ({b} tyg.)',
     tr_scope: 'Trend obejmuje całą wczytaną historię ({r}). Wybierz okres u góry, żeby go zawęzić.',
     tr_few: 'Za mało historii', tr_one: 'Na razie jest jeden tydzień danych. Trend pojawi się, gdy będą co najmniej dwa — wróć za tydzień albo wybierz dłuższy okres.'
   });
   Object.assign(D.i18n.en, {
     tr_score: 'Overall score week by week',
-    tr_score_hint: 'The habit card computed separately for every week (Mon–Sun). The dashed line: a score from 75 is “good”. Weeks with fewer than {n} calls are uncertain (see the tooltip).',
-    tr_series: 'score', tr_week: 'week {v}', tr_calls: 'calls', tr_uncertain: 'uncertain — few calls',
-    tr_cmp: 'Last {k} weeks vs the {k} before', tr_cmp1: 'Last week vs the week before', tr_cmp_hint: 'Comparing {a} with {b}. The card is computed on all calls of each period.',
+    tr_score_hint: 'The habit card computed separately for every week (Mon–Sun). Score = 100 · e^(−S/25), where S is the sum of the rated areas’ costs in % of usage. Each 1 pp of loss takes about 4% off the score. The score never reaches zero. When the cost of any area grows, the score always drops, never rises. Example: a sum of 22% → about 41. Areas without data do not count. The dashed line: a score from 75 is “good”. Weeks with fewer than {n} calls are uncertain (see the tooltip).',
+    tr_series: 'score', tr_week: 'week {v}', tr_calls: 'calls', tr_uncertain: 'uncertain: few calls',
+    tr_cmp: 'Last {k} weeks vs the {k} before', tr_cmp1: 'Last week vs the week before', tr_cmp_indicative: 'one week — indicative', tr_cmp_hint: 'Comparing {a} with {b}. The card is computed on all calls of each period.',
     tr_from_to: 'from {a} to {b}', tr_better: 'better', tr_worse: 'worse', tr_same: 'no change',
     tr_trend: 'trend: {v}', tr_now: 'now: {v}', tr_trend_ft: 'trend: {a} → {b}', tr_trend_tip: 'The last weeks ({b}) against the ones before ({a}).', tr_now_tip: 'The last full week rated by the habit card thresholds.',
     tr_score_row: 'Overall score', tr_none: 'No area can be compared in both periods.',
-    tr_areas: 'Areas over time', tr_areas_hint: 'The area\'s cost (% of the week\'s usage) in the weeks one after another; lower = better. Every card has two separate ratings. The number and “now” say how the last full week stands against the habit card thresholds (the footer says which one); the current, partial week is shown apart as “in progress”. In the corner, “trend” says which way it is going: the last weeks against the ones before (numbers in the footer). They can differ: “now: bad” with “trend: better” means it is improving but not good yet. The line colour is the trend: green — better, red — worse, blue — no change. The green dashed line is the threshold from which the metric counts as “good”.',
+    tr_areas: 'Areas over time', tr_areas_hint: 'The area\'s cost (% of the week\'s usage) in consecutive weeks. Lower is better. Every card has two separate ratings. The number and “now” say how the last full week stands against the habit card thresholds (the footer says which one). The current, partial week is shown separately as “in progress”. In the corner, “trend” says which way it is going: the last weeks against the ones before (numbers in the footer). The two ratings can differ: “now: bad” with “trend: better” means it is improving but not good yet. The line colour is the trend: green is better, red is worse, blue is no change. The green dashed line is the threshold from which the metric counts as “good”.',
     tr_good_from: 'good from {v}', tr_good_thr: 'good: {v}', tr_of_week: 'week {v}', tr_current: 'this week (in progress): {v}', tr_card: 'Card →',
-    sc_skip: 'The weekly score leaves out the areas {v} (they need the full analysis), and in it “Fixed conversation overhead” also counts the unused skills\' descriptions (the Habits card subtracts them apart) — so it differs from the Habits card score. Use it to compare weeks with each other, not with the Habits card.',
+    sc_skip: 'The weekly score leaves out the areas {v}, because they need the full analysis. “Fixed conversation overhead” also counts the descriptions of unused skills in it (the Habits card subtracts them separately). So the score differs from the Habits card score. Compare it with other weeks, not with the Habits card.',
     tr_skipped: 'Left out of the trend (they need the full analysis of the whole period): {v}. See them in the Habits view.',
-    tr_split: 'Change date', tr_split_default: 'Default', tr_split_hint: 'Your own split date for the before / after comparison: full weeks entirely before it against full weeks from it on (the week containing the date and partial weeks do not count). This browser remembers it, shared with the Efficiency view; a date in the page address wins, and a remembered date outside the period is not applied (default comparison).',
+    tr_split: 'Change date', tr_split_default: 'Default', tr_split_hint: 'Your own split date for the before / after comparison: full weeks entirely before it against full weeks from it on. The week containing the date and partial weeks do not count. This browser remembers the date, and the Efficiency view uses it too. A date in the page address wins. A remembered date outside the period is not applied, and the default comparison is used.',
     tr_cmp_split: 'Before {s} ({a} wk) vs from {s} ({b} wk)',
     tr_scope: 'The trend covers the whole loaded history ({r}). Pick a period above to narrow it.',
     tr_few: 'Too little history', tr_one: 'There is one week of data so far. The trend appears with at least two — come back next week or pick a longer period.'
@@ -1576,9 +1619,9 @@
 
   function rangeText(r) { return fmt.date(r.from) + ' – ' + fmt.date(r.to); }
 
-  function changeRow(title, a, b, unit, ch) {
-    return h('li.tr-row.tr-' + ch, [
-      h('span.tr-ic', { html: D.icon(CHANGE_ICON[ch]) }),
+  function changeRow(title, a, b, unit, ch, neutral) {
+    return h('li.tr-row.tr-' + (neutral ? 'same' : ch), [
+      h('span.tr-ic', { html: D.icon(neutral ? 'na' : CHANGE_ICON[ch]) }),
       h('span.tr-t', [h('b', title + ': '), t('tr_from_to', { a: metricText(a, unit), b: metricText(b, unit) }) + ', ',
         h('span.tr-ch', t('tr_' + ch))])
     ]);
@@ -1665,10 +1708,11 @@
         var c = tr.compare, k = c.recent.weeks;
         var rows = tr.areas.filter(function (a) { return a.change; })
           .sort(function (x, y) { return CHANGE_ORDER[x.change] - CHANGE_ORDER[y.change]; })
-          .map(function (a) { return changeRow(a.title, a.earlier.value, a.recent.value, a.unit, a.change); });
-        if (c.score && c.score.change) rows.unshift(changeRow(t('tr_score_row'), c.score.earlier, c.score.recent, 'points', c.score.change));
+          .map(function (a) { return changeRow(a.title, a.earlier.value, a.recent.value, a.unit, a.change, k === 1); });
+        if (c.score && c.score.change) rows.unshift(changeRow(t('tr_score_row'), c.score.earlier, c.score.recent, 'points', c.score.change, k === 1));
         var cmpTitle = c.split ? t('tr_cmp_split', { s: fmt.date(c.split), a: c.earlier.weeks, b: k })
           : k === 1 ? t('tr_cmp1') : t('tr_cmp', { k: k });
+        if (k === 1) cmpTitle += ' — ' + t('tr_cmp_indicative');
         stack.appendChild(sect(cmpTitle, { hint: t('tr_cmp_hint', { a: rangeText(c.recent), b: rangeText(c.earlier) }) },
           [rows.length ? h('ul.tr-list', rows) : muted(t('tr_none'))]));
       }
@@ -1713,37 +1757,39 @@
     w_tok: 'Tokeny ważone', w_tok_sub: 'całe zużycie okresu, także bez efektu',
     w_time: 'Praca i tokeny w czasie', w_time_hint: 'Słupki: wykonana praca ({name}), linia: tokeny ważone (prawa oś). Gdy słupki rosną szybciej niż linia, za te same tokeny robisz więcej.',
     w_tokens: 'tokeny ważone', w_cost: 'Tokeny na {u} w czasie', w_cost_hint: 'Ile tokenów ważonych przypadło na jedną jednostkę pracy w danym dniu (tygodniu). Niżej = lepiej. Dni bez pracy nie mają punktu.',
-    w_split: 'podział', w_cmp: 'Przed / po', w_cmp_hint: 'Porównanie dziennych średnich przed wybraną datą i od niej. Ustaw datę zmiany (np. optymalizacji CLAUDE.md, nowego nawyku) — zostanie zapamiętana w tej przeglądarce i użyta też w Trendzie. Data w adresie strony ma pierwszeństwo; zapamiętana data spoza wybranego okresu nie jest stosowana (porównanie połów okresu).', split_stored_out: 'Zapamiętana data {d} jest poza okresem — porównanie domyślne.',
+    w_split: 'podział', w_cmp: 'Przed / po', w_cmp_hint: 'Porównanie dziennych średnich przed wybraną datą i od niej. Ustaw datę zmiany (np. optymalizacji CLAUDE.md albo nowego nawyku). Przeglądarka ją zapamięta i użyje też w Trendzie. Data w adresie strony ma pierwszeństwo. Zapamiętana data spoza wybranego okresu nie jest stosowana, wtedy porównujemy połowy okresu.', split_stored_out: 'Zapamiętana data {d} jest poza okresem, więc użyto porównania domyślnego.',
+    w_today_out: 'dzisiejsze zadania pominięte', w_short: 'krótkie połówki ({n} {n|dzień|dni|dni}): porównanie orientacyjne',
     w_cmp_auto: 'Bez wybranej daty porównuję pierwszą i drugą połowę okresu.', w_date: 'Data zmiany', w_half: 'Połowa okresu',
     w_before: 'Przed', w_after: 'Po', w_range: '{a} – {b} · {d} {d|dzień|dni|dni}', w_days_active: '{n} {n|aktywny|aktywne|aktywnych}',
     w_per_day: '{v} dziennie', w_tok_day: 'tokeny: {v} dziennie',
-    w_line_better: 'Na jedną jednostkę pracy ({u}) zużywasz teraz o {v} mniej tokenów — dobra zmiana.',
+    w_line_better: 'Na jedną jednostkę pracy ({u}) zużywasz teraz o {v} mniej tokenów. To dobra zmiana.',
     w_line_worse: 'Na jedną jednostkę pracy ({u}) zużywasz teraz o {v} więcej tokenów.',
     w_line_same: 'Tokeny na jednostkę pracy ({u}) prawie się nie zmieniły ({v}).',
     w_line_na: 'Za mało pracy w jednej z części, żeby policzyć tokeny na jednostkę.',
-    w_uncertain: 'niepewne: mniej niż {n} jednostek w części', w_outside: 'Data podziału jest poza wybranym okresem — jedna część jest pusta. Wybierz datę w okresie albo dłuższy okres.',
+    w_uncertain: 'niepewne: mniej niż {n} jednostek w części', w_outside: 'Data podziału jest poza wybranym okresem, więc jedna część jest pusta. Wybierz datę w okresie albo dłuższy okres.',
     w_all: 'Wszystkie miary', w_all_hint: 'Ta sama data podziału dla każdej miary. Zmiana tokenów na jednostkę: ujemna = taniej.',
     col_measure: 'miara', col_before: 'przed', col_after: 'po', col_day_ch: 'zmiana dziennie', col_pu_b: 'tok./jedn. przed', col_pu_a: 'tok./jedn. po', col_pu_ch: 'zmiana tok./jedn.',
-    w_limits: 'Ograniczenia', o_work: 'Tokeny na zadanie', o_work_sub: '{n} zadań · Efektywność →'
+    w_limits: 'Ograniczenia', o_work: 'Tokeny na zadanie', o_work_sub: '{n} {n|zadanie|zadania|zadań} · Efektywność →'
   });
   Object.assign(D.i18n.en, {
     w_measure: 'Measure of work', w_per: 'Tokens per {u}', w_per_sub: '{n} · {name} for {v} weighted tokens',
     w_total: 'Work done', w_total_sub: '{name} in the chosen period', w_mtok: 'Work per 1M tokens', w_mtok_sub: '{name} per million weighted tokens (more = better)',
-    w_tok: 'Weighted tokens', w_tok_sub: 'all usage of the period, with no effect too',
+    w_tok: 'Weighted tokens', w_tok_sub: 'all usage of the period, including what had no effect',
     w_time: 'Work and tokens over time', w_time_hint: 'Bars: work done ({name}), line: weighted tokens (right axis). When the bars grow faster than the line, you get more done for the same tokens.',
     w_tokens: 'weighted tokens', w_cost: 'Tokens per {u} over time', w_cost_hint: 'Weighted tokens per unit of work on the day (week). Lower = better. Days without work have no point.',
-    w_split: 'split', w_cmp: 'Before / after', w_cmp_hint: 'Daily averages before the chosen date and from it on. Set the date of a change (e.g. a CLAUDE.md optimisation, a new habit) — this browser remembers it and Trend uses it too. A date in the page address wins; a remembered date outside the chosen period is not applied (the halves of the period are compared).', split_stored_out: 'The remembered date {d} is outside the period — default comparison.',
+    w_split: 'split', w_cmp: 'Before / after', w_cmp_hint: 'Daily averages before the chosen date and from it on. Set the date of a change (e.g. a CLAUDE.md optimisation or a new habit). This browser remembers it and Trend uses it too. A date in the page address wins. A remembered date outside the chosen period is not applied, and the halves of the period are compared.', split_stored_out: 'The remembered date {d} is outside the period, so the default comparison is used.',
+    w_today_out: "today's tasks left out", w_short: 'short halves ({n} {n|day|days}): an indicative comparison',
     w_cmp_auto: 'With no date chosen, the first and second half of the period are compared.', w_date: 'Date of the change', w_half: 'Half of the period',
     w_before: 'Before', w_after: 'After', w_range: '{a} – {b} · {d} {d|day|days}', w_days_active: '{n} active',
     w_per_day: '{v} a day', w_tok_day: 'tokens: {v} a day',
-    w_line_better: 'One unit of work ({u}) now takes {v} fewer tokens — a good change.',
+    w_line_better: 'One unit of work ({u}) now takes {v} fewer tokens. That is a good change.',
     w_line_worse: 'One unit of work ({u}) now takes {v} more tokens.',
     w_line_same: 'Tokens per unit of work ({u}) hardly changed ({v}).',
     w_line_na: 'Too little work in one of the parts to compute tokens per unit.',
-    w_uncertain: 'uncertain: fewer than {n} units in a part', w_outside: 'The split date is outside the chosen period — one part is empty. Pick a date inside the period or a longer period.',
+    w_uncertain: 'uncertain: fewer than {n} units in a part', w_outside: 'The split date is outside the chosen period, so one part is empty. Pick a date inside the period or a longer period.',
     w_all: 'All measures', w_all_hint: 'The same split date for every measure. Change of tokens per unit: negative = cheaper.',
     col_measure: 'measure', col_before: 'before', col_after: 'after', col_day_ch: 'change a day', col_pu_b: 'tok./unit before', col_pu_a: 'tok./unit after', col_pu_ch: 'change tok./unit',
-    w_limits: 'Limitations', o_work: 'Tokens per task', o_work_sub: '{n} tasks · Efficiency →'
+    w_limits: 'Limitations', o_work: 'Tokens per task', o_work_sub: '{n} {n|task|tasks} · Efficiency →'
   });
 
   var WORK_MEASURES = ['tasks', 'commits', 'lines', 'files', 'sessions'];
@@ -1844,6 +1890,10 @@
       if (c) {
         var ch = c.change[m];
         if (c.outside) cmp.appendChild(h('p.w-warn', t('w_outside')));
+        var shortDays = Math.min(c.before.days, c.after.days), notes = [];
+        if (c.today_left_out) notes.push(t('w_today_out'));
+        if (shortDays > 0 && shortDays < 7) notes.push(t('w_short', { n: shortDays }));
+        if (notes.length) cmp.appendChild(h('p.muted-s', notes.join(' · ')));
         if (m === 'commits') {
           var cw = c.before.commit_warning || c.after.commit_warning || w.commit_warning;
           if (cw) cmp.appendChild(h('p.w-warn', cw));

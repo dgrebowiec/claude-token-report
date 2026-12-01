@@ -119,6 +119,7 @@ class InstallSkillsTest(unittest.TestCase):
 
 
 class PluginFilesTest(unittest.TestCase):
+    @unittest.skip("plugin hidden until next release")
     def test_marketplace_points_at_a_plugin_with_skills(self):
         market = json.loads((REPO / ".claude-plugin" / "marketplace.json").read_text())
         self.assertTrue(market["name"] and market["owner"]["name"])
@@ -129,6 +130,7 @@ class PluginFilesTest(unittest.TestCase):
         for short in ("dashboard", "session", "optimize"):
             self.assertTrue((plugin_dir / "skills" / short / "SKILL.md").is_file())
 
+    @unittest.skip("plugin hidden until next release")
     def test_plugin_skills_are_the_packaged_ones_except_the_name(self):
         for short in ("dashboard", "session", "optimize"):
             src = (ASSETS / f"token-{short}" / "SKILL.md").read_text()
@@ -187,6 +189,22 @@ class SkillDataTest(unittest.TestCase):
         self.assertIn("habit score", out)
         self.assertRegex(out, r"\(\d+ of 12 areas rated\)")
         self.assertLessEqual(len(out.splitlines()), 14)
+
+    def test_optimize_with_many_problem_areas_does_not_crash(self):
+        from token_report import skill_data
+        hs = [{"key": f"k{i}", "title": f"T{i}", "status": "bad", "cost_pct": i, "actions": [f"do{i}"]}
+              for i in range(6)]
+        card = {"score": 50, "rated": 6, "areas": 12, "total_weighted": 1000, "calls": 10,
+                "do_first": [dict(h, action=f"a{i}") for i, h in enumerate(hs[:3])], "habits": hs}
+        with mock.patch.object(skill_data, "habits_json", return_value=card):
+            out = "\n".join(skill_data.project_summary(mock.MagicMock(), "p"))
+        self.assertIn("also:", out)
+        self.assertIn("do5", out)
+
+    def test_session_gives_active_time_and_span(self):
+        out = self.run_data("session", "-l", "en")
+        self.assertRegex(out, r"\d+ min active \(span \d+ (min|h)\)")
+        self.assertNotIn("1 requests", out)
 
 
 SESSION_PREFIX = "11111111"

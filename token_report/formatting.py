@@ -20,6 +20,12 @@ def fmt_tok(n: float) -> str:
     return f"{n:.0f}"
 
 
+def fmt_tok_local(n: float) -> str:
+    """fmt_tok with a decimal comma in Polish (texts for people; fmt_tok stays for CLI reports)"""
+    out = fmt_tok(n)
+    return out.replace(".", ",") if get_lang() == "pl" else out
+
+
 def fmt_num(x: float, digits: int = 1) -> str:
     """fixed-point number, with a decimal comma in Polish"""
     out = f"{x:.{digits}f}"

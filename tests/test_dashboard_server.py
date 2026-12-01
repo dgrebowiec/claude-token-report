@@ -51,6 +51,37 @@ class ServerTest(unittest.TestCase):
         self.assertIn("ładowanie…", page)
         self.assertNotIn("{{", page)
 
+    def get_with_cookie(self, path, cookie):
+        conn = http.client.HTTPConnection(dash.HOST, self.srv.server_address[1], timeout=5)
+        try:
+            conn.request("GET", path, headers={"Cookie": cookie})
+            resp = conn.getresponse()
+            return resp, resp.read().decode("utf-8")
+        finally:
+            conn.close()
+
+    def test_lang_cookie_chooses_the_page_language(self):
+        # the server runs with lang="pl"; the cookie of the header switch overrides it per request
+        _, page = self.get_with_cookie("/", "ctr-lang=en")
+        self.assertIn('<html lang="en">', page)
+        self.assertIn("loading…", page)
+        _, page = self.get_with_cookie("/", "theme=x; ctr-lang=pl")
+        self.assertIn('<html lang="pl">', page)
+        self.assertIn("ładowanie…", page)
+        for bad in ("ctr-lang=de", "ctr-lang=", 'ctr-lang="en', "garbage;;=="):
+            _, page = self.get_with_cookie("/", bad)
+            self.assertIn('<html lang="pl">', page, bad)  # unknown or broken -> the server's --lang
+        _, body = self.get_with_cookie("/api/meta", "ctr-lang=en")
+        self.assertEqual(json.loads(body)["lang"], "en")
+        _, body = self.get_with_cookie("/api/meta", "")
+        self.assertEqual(json.loads(body)["lang"], "pl")
+
+    def test_page_has_the_language_switch(self):
+        resp, body = self.get("/assets/dashboard.js")
+        js = body.decode("utf-8")
+        self.assertIn("ctr-lang=", js)
+        self.assertIn("lang_switch", js)
+
     def test_ping(self):
         resp, body = self.get("/api/ping")
         self.assertEqual(resp.status, 200)
@@ -179,7 +210,7 @@ class ReuseTest(unittest.TestCase):
     def test_running_dashboard_is_reused_and_opened(self):
         _, port = self.serve()
         out, browser, serve = self.run_main("--port", str(port))
-        self.assertIn(f"Dashboard already running at http://localhost:{port}/ — opening it", out)
+        self.assertIn(f"Dashboard already running at http://localhost:{port}/, opening it", out)
         browser.assert_called_once_with(f"http://localhost:{port}/")
         serve.assert_not_called()
 
@@ -256,7 +287,7 @@ class DefaultPortTest(unittest.TestCase):
             busy.bind(("127.0.0.1", self.port))
             busy.listen(1)
             out, serve = self.run_main()
-        self.assertIn(f"port {self.port} is used by another program — using a free port", out)
+        self.assertIn(f"port {self.port} is used by another program, using a free port", out)
         self.assertNotIn(f"127.0.0.1:{self.port}/", out)
         self.assertRegex(out, r"dashboard: http://127\.0\.0\.1:\d+/")
         serve.assert_called_once()

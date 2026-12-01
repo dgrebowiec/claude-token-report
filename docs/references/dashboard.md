@@ -35,6 +35,8 @@ raportu, `--html`, `--only` itd.) go nie dotyczą.
 
 ## Oś czasu (przegląd)
 
+Oś (`timeline_json`, `Axis`) jest przycięta do `period_span`: od pierwszego dnia danych całego magazynu (`from` wcześniejszy go nie przesuwa; filtr projektu zaczynającego później zostawia puste dni na początku) do dziś (`to` w przyszłości kończy się dziś); rodzaj osi (dzień/tydzień) wynika z przyciętego okresu. Otwarty koniec bez `to` kończy się na ostatnim dniu danych. Raporty CLI nie przycinają (`day_range(stats)` bez `clip`).
+
 `timeline_json` i `Axis` (`api.py`) biorą dni (lub tygodnie) z `stats.filled_periods`: **każdy** dzień
 zakresu filtra (od `from` do `to`; otwarty koniec albo „all” = pierwszy / ostatni dzień z danymi), dni bez
 wywołań mają zera — sparkline i wykresy nie gubią przerw. Rodzaj osi (dzień / tydzień) zależy od długości
@@ -68,7 +70,7 @@ dochodzące do nich przerywane (`.partial-ln`), a ich punkty puste (`.partial-pt
 | `--dir KATALOG` | katalog transkryptów (domyślnie `~/.claude/projects`); brak katalogu → ten sam komunikat co w raporcie |
 | `--private` | ukryj nazwy projektów, serwerów MCP (`mcp-N`) i treść próśb |
 | `--session ID\|current` | od razu otwórz sesję (patrz wyżej) |
-| `-l pl\|en` | język interfejsu (domyślnie `en`) |
+| `-l pl\|en` | język domyślny interfejsu (domyślnie `en`), gdy przeglądarka nie wybrała innego przełącznikiem PL/EN w nagłówku (ciasteczko `ctr-lang`); komunikaty w konsoli serwera zawsze w tym języku |
 
 ## Bezpieczeństwo
 
@@ -91,7 +93,7 @@ nie odczyta danych z API).
 
 | ścieżka | odpowiedź |
 |---|---|
-| `GET /` (i `/index.html`) | strona dashboardu; serwer wstawia w szablon język (`{{lang}}`) i tekst ładowania (`{{loading}}`) |
+| `GET /` (i `/index.html`) | strona dashboardu; serwer wstawia w szablon język żądania (`{{lang}}`) i tekst ładowania (`{{loading}}`) |
 | `GET /assets/<plik>` | pliki strony z białej listy |
 | `GET /api/ping` | `{"ok": true, "version": "<wersja>"}` |
 | `GET /api/meta` | dane o wczytaniu i wartości filtrów (bez parametrów) |
@@ -127,6 +129,17 @@ jest cache'owany w słowniku kluczowanym filtrami (`Filters`) aż do `POST /api/
 serwera chroni `threading.RLock`; liczenie `aggregate()` i statystyk narzędzi (`DataStore.tools(f)`,
 i karty nawyków (`DataStore.habits(f)`) — osobne cache z tym samym kluczem — też odbywa się pod blokadą (współdzielony `Namer` nie jest bezpieczny
 wątkowo). Blokada jest re-entrant, bo builder endpointu działa pod nią i może wołać `tools()`.
+Gotowe wyniki zawierają teksty, więc każdy język ma własny zestaw pamięci podręcznej (`DataStore._cache(name)`
+→ `_caches[lang][name]`; `_stats`, `_tools`, `_habits`, `_session_rows`, `_session_json`, `_trends`, `_series`,
+`_work` to właściwości zwracające słownik języka bieżącego wątku; karty skończonych tygodni `_weeks_by_lang`
+przetrwają `reload()`).
+
+**Język żądania.** Każde żądanie (`GET`, `HEAD`, `POST`) serwer obsługuje w `i18n.use_lang(lang)`: `lang` to
+wartość ciasteczka `ctr-lang` (`pl`/`en`, parsowane `http.cookies.SimpleCookie`), a przy braku, nieznanej
+wartości albo zepsutym nagłówku `Cookie` — język z `-l`. `use_lang()` ustawia język tylko w bieżącym wątku
+(`threading.local`); `get_lang()`, `L()`, `plural()`, `weekday()` czytają najpierw język wątku, potem domyślny
+z `set_lang()`. Dzięki temu równoległe żądania w różnych językach się nie mieszają, a teksty błędów
+(`FilterError`, 404 sesji) też są w języku żądania.
 
 **Filtry** (query string endpointów `overview`, `cache`, `context`, `tools`, `habits`; wszystkie opcjonalne, pusta wartość =
 brak filtra):
@@ -146,7 +159,7 @@ daty ISO). Pozycje list mają klucz techniczny obok nazwy wyświetlanej (`{"key"
 żeby strona mogła po nich filtrować. Każda odpowiedź z filtrami ma też `filters` (zastosowane wartości)
 i `empty` (`true`, gdy filtr nie objął żadnego wywołania — liczby są wtedy zerami, nie błędem).
 
-- `/api/meta`: `version`, `lang`, `private`, `days`, `loaded_at`, `n_calls`, `range {from, to}`,
+- `/api/meta`: `version`, `lang` (język żądania), `private`, `days`, `loaded_at`, `n_calls`, `range {from, to}`,
   `projects [{key, name, calls}]`, `models [{key, name, calls}]` (malejąco wg liczby wywołań),
   `help {klucz: tekst}` (teksty pomocy „?” z `tooltips.py` w języku interfejsu).
 - `/api/overview`: `summary` (`calls`, `weighted`, `raw`, `sessions`, `subagents`, `turns`, `cache_hit`, `cache_write_share` (% zużycia ważonego z zapisów do cache),
@@ -158,6 +171,7 @@ i `empty` (`true`, gdy filtr nie objął żadnego wywołania — liczby są wted
   z `pricing.long_prompt_weight()`, dla haiku-5-5 0,1 i 100000, dla pozostałych `null`); `unknown_models` (modele spoza cennika liczone z wagą Opus 5); `approx_models` (modele dopasowane tylko do ogólnego wzorca `opus-4` / `sonnet` / `haiku` — cena przybliżona; to samo pole mają też `/api/cache` i `/api/context`, a widoki Modele, Cache i Kontekst pokazują notkę); `sides`
   (`main`/`sub`, z `avg_context`); `agent_types` (z `avg_context`).
 - `/api/cache`: `cache_hit`, `cache_write_share`, `tokens` (surowe wg rodzaju), `rebuilds {count, waste, waste_pct,
+  avoidable_pct (% tokenów ważonych do uniknięcia: przerwy w głównej rozmowie i zmiany modelu, jak koszt karty nawyku `cache`),
   by_cause [{key, name, count, waste}], by_gap [{key: "within"|"past", name, count}], top [{waste, time, session, project,
   subagent, context, gap_minutes, cause, cause_name}], sessions}`, `ttl_sessions {main: {5m, 1h, mixed}, sub: {5m, 1h, mixed}}`,
   `rereads {reads, repeats, pct, files [{name, count}]}` (10 plików), `overhead {tokens, weighted, pct}`.
@@ -167,7 +181,8 @@ i `empty` (`true`, gdy filtr nie objął żadnego wywołania — liczby są wted
   wywołań, inaczej `{bucket, avg_weighted, base_avg_weighted, ratio}`); `few_calls` (`FEW_CALLS` — kubełki
   z mniejszą liczbą wywołań strona oznacza „mało danych”); `long_sessions` — do 15 sesji, których główna
   rozmowa doszła do `LONG_CONTEXT`, malejąco wg `long_weighted`: `{session, project, topic, long_calls,
-  long_weighted, weighted, max_context, compactions}` (`topic` = pierwsza prośba, 120 znaków; pusty przy
+  long_weighted, long_raw, weighted, raw, max_context, compactions}` (`long_raw` — surowe tokeny tych samych
+  długich wywołań, `SessionStats.long_raw`; `raw` — całej sesji) (`topic` = pierwsza prośba, 120 znaków; pusty przy
   `--private`).
 - `/api/tools` i `/api/habits` — sekcje „Narzędzia” i „Karta nawyków” niżej.
 
@@ -282,7 +297,7 @@ dowodów; `conclusion` = `sample_text()` dla pierwszej niespełnionej jednostki 
 (potrzeba ≥ 3).” / „Not enough data: 2 conversations (needs ≥ 3).” (odmiana `i18n.plural`), `verdict` = to samo +
 „Ocena z tak małej próbki byłaby przypadkowa…”. Obszar, który już ma `na` z własnego powodu (brak wywołań, brak
 danych, nieliczony w tym widoku), zachowuje swój powód. Karta jednej sesji (`min_sample=False`) pomija minimum
-rozmów (opisuje tę jedną rozmowę), a minima wyników i odczytów obowiązują. Skutek: dzień z jedną rozmową nie ma
+rozmów (opisuje tę jedną rozmowę), obszar `skills` ma tam zawsze `na` („Oceniane dla okresu, nie dla jednej rozmowy…”), a minima wyników i odczytów obowiązują. Skutek: dzień z jedną rozmową nie ma
 na Nawykach żadnej oceny ani wyniku — ocenę tej rozmowy daje strona sesji. Trend liczy karty tygodni tą samą
 funkcją, więc tydzień ma te same statusy co Nawyki dla tych samych wywołań.
 
@@ -333,20 +348,20 @@ dotyczy szumu Bash, kosztu Read dla ponownych odczytów i dużych wyników).
 
 | obszar (`key`) | jak liczony koszt (`cost_rule`) | wskaźnik (`detail`) | działania |
 |---|---|---|---|
-| wygasły cache (`cache`) | koszt tylko odbudów, których dało się uniknąć: przyczyny `expired` (przerwa w głównej rozmowie) i `model`; odbudowy po `/compact`, w subagentach (`expired_sub`) i `other` opisane w werdykcie osobno, bez kosztu; to samo liczy wskazówka terminalowa (próg 3%) | liczba tych odbudów | `/compact` przed przerwą, po powrocie `/clear` z podsumowaniem (`/compact` po przerwie = jeden pełny odczyt); wg przyczyny o największym koszcie: nie zmieniaj `/model` w środku rozmowy, kompaktuj na końcu etapu, wróć przed 5 min |
+| wygasły cache (`cache`) | koszt tylko odbudów, których dało się uniknąć: przyczyny `expired` (przerwa w głównej rozmowie) i `model`; odbudowy po `/compact`, w subagentach (`expired_sub`), po czekaniu na zadanie w tle (`bg_wait`) i `other` opisane w werdykcie osobno, bez kosztu; to samo liczy wskazówka terminalowa (próg 3%) | liczba tych odbudów | `/compact` przed przerwą (odczyt z cache kosztuje 2,5–10% zwykłego wejścia, zależnie od modelu); po przerwie kosztuje tyle co pierwsza wiadomość bez niego, ale kolejne są tańsze; bez potrzeby ciągłości `/clear` z podsumowaniem; werdykt podaje też liczbę kompaktowań przed i po przerwie; wg przyczyny o największym koszcie: nie zmieniaj `/model` w środku rozmowy, kompaktuj na końcu etapu, wróć przed 5 min |
 | długie rozmowy (`long_context`) | dla wywołań głównej rozmowy z kontekstem ≥ `LONG_CONTEXT` (200k, ten sam próg co kubełki 200k+ widoku Kontekst): `(kontekst − 200k) / kontekst` × wejściowa część ważonych tokenów wywołania (bez wyjścia) | % zużycia w takich wywołaniach | `/clear` przy nowym zadaniu, `/compact` z wskazówką (gdy są rozmowy 200k+ bez `/compact`) |
 | szum Bash (`bash_noise`) | `waste.noisy_excess_weighted`: część nieograniczonych wyników Bash ponad `NOISY_TOKENS` (2k), z ponownym czytaniem do `/compact` | % zużycia w całych takich wynikach (`noisy_weighted`, jak w widoku Narzędzia) | rada dla najdroższej rodziny poleceń (`waste.advice()`), reguła w CLAUDE.md. Werdykt podaje obie liczby: całość i „z czego ponad próg” (koszt karty) |
-| wybór modelu (`model`) | o ile mniej ważyłyby wywołania agentów (rozmowa lub przebieg subagenta), w których ≥ 80% (`SIMPLE_AGENT_SHARE`) to proste czynności (`SIMPLE_ACTIVITIES`), na modelu o wadze ≥ 0,8, gdyby szły na `CHEAP_MODEL` (`claude-sonnet-5-5`, Sonnet 5.5); część wywołania wg `call_activities`; mieszane rozmowy nie są oceniane | % zużycia prostych agentów na drogim modelu | `/model` do prostych zadań, tańszy model subagentów (`model:` w definicji agenta) |
+| wybór modelu (`model`) | o ile mniej ważyłyby wywołania agentów (rozmowa lub przebieg subagenta), w których ≥ 80% (`SIMPLE_AGENT_SHARE`) to proste czynności (`SIMPLE_ACTIVITIES`), na modelu o wadze ≥ 0,8, gdyby szły na `CHEAP_MODEL` (`claude-sonnet-5-5`, Sonnet 5.5); część wywołania wg `call_activities`; mieszane rozmowy nie są oceniane; werdykt wskazuje typ agenta z największą oszczędnością (`saving_by_type`; główna rozmowa osobno, typ użytkownika przez `Namer`) i prosi o sprawdzenie, czy agent tylko pobiera dane, czy je ocenia | % zużycia prostych agentów na drogim modelu | `/model` do prostych zadań, tańszy model subagentów (`model:` w definicji agenta) |
 | skille (`skills`) | ponowne czytanie opisów nieużywanych skilli (tokeny opisów, nie więcej niż kontekst) w każdym wywołaniu głównej rozmowy × waga odczytu z cache; nie zależy od narzutu | % nieużywanych skilli z listy | usuń/wyłącz nieużywane, poproś o skill wprost lub popraw jego opis |
 | mapa projektu i CLAUDE.md (`project_map`) | brak kosztu (0); `metric` = liczba rzeczy szukanych w kilku rozmowach, których nie ma w CLAUDE.md (2 główne projekty); `good` bez takich rzeczy, `warn`, gdy są albo gdy często czytany plik ma ≥ 800 linii, `bad`, gdy plik instrukcji ma > 200 linii (`LONG_INSTRUCTIONS`) | — | mapa projektu (`--project-map`), `.claude/rules/` z `paths:`, podział dużego pliku |
 | ponowne odczyty (`rereads`) | rzeczywisty koszt powtórzonych odczytów: suma `result_weight` wyników dokładnie tych Read, które `_find_rereads` uznał za powtórki (`Rereads.repeat_ids`), z ponownym czytaniem do `/compact`; ocena od 20 odczytów (`REREAD_MIN_READS`) | % odczytów fragmentów już w rozmowie | reguła w CLAUDE.md, Read z offset/limit |
 | szukanie i czytanie (`explore`) | nadwyżka udziału `EXPLORE_KEYS` w głównej rozmowie (subagenci nie są liczeni) ponad 15% zużycia (`EXPLORE_GOOD_PCT`) | % zużycia na szukanie w głównej rozmowie | wskazuj pliki i funkcje, mapa w CLAUDE.md, subagent do szukania (rada o subagencie znika, gdy subagenci robią ≥ `SUB_GOOD_PCT` szukania) |
-| długość odpowiedzi (`output`) | nadwyżka wyjścia ponad 100k (`OUTPUT_GOOD_TOKENS`) tokenów ważonych **na prośbę użytkownika** × liczba próśb | tokeny ważone wyjścia na prośbę (bezwzględnie, nie udział w zużyciu) | zależnie od największej części wyjścia: niższy effort (myślenie), punktowe zmiany zamiast przepisywania plików, skrypty w plikach, wąskie zadania dla subagentów; reguła zwięzłych odpowiedzi tylko gdy widoczny tekst ≥ 15% i nie ma jej w `~/.claude/CLAUDE.md` ani w projektowym `CLAUDE.md` |
+| długość odpowiedzi (`output`) | nadwyżka wyjścia ponad 100k (`OUTPUT_GOOD_TOKENS`) tokenów ważonych **na prośbę użytkownika** × liczba próśb | tokeny ważone wyjścia na prośbę (bezwzględnie, nie udział w zużyciu); zdanie o progu porównuje z nim **sumę** na prośbę i podaje udział subagentów; przy filtrze modelu obszar jest `na` (prośby nie da się przypisać jednemu modelowi) | zależnie od największej części wyjścia: niższy effort (myślenie), punktowe zmiany zamiast przepisywania plików, skrypty w plikach, wąskie zadania dla subagentów; reguła zwięzłych odpowiedzi tylko gdy widoczny tekst ≥ 15% i nie ma jej w `~/.claude/CLAUDE.md` ani w projektowym `CLAUDE.md` |
 | stały narzut (`overhead`) | `overhead_weighted` × część ponad 25k (`OVERHEAD_GOOD_TOKENS`) **minus koszt skilli** (opisy nieużywanych skilli są częścią narzutu i mają osobną kartę; nie mniej niż 0; gdy `skills` ma `na`, nic się nie odejmuje) | `overhead_tokens`: mediana kontekstu pierwszego wywołania rozmów, które naprawdę zaczynają się w analizowanych wywołaniach (pierwsze wywołanie pliku w ogóle — `SessionMeta.first_calls` — i plik nie zaczyna się od podsumowania compact, `SessionMeta.continued`; gdy żadna rozmowa się nie zaczyna w zakresie, 0 i `na`) | wyłącz nieużywane MCP (`/mcp`), skróć CLAUDE.md |
 | duże wyniki narzędzi (`big_results`) | dla wyników (poza Bash) ≥ `BIG_RESULT_TOKENS` (5k): koszt części ponad 5k, z ponownym czytaniem do `/compact` | liczba takich wyników | wg narzędzia: Read fragmentami, węższe zapytania MCP, krótkie podsumowanie subagenta, konkretne pytanie w WebFetch; `/compact` po pracy z dużymi wynikami |
 | subagenci do szukania (`subagents`) | `(30% szukania − szukanie w subagentach) × 0,5` (`SUB_GOOD_PCT`, `SUB_SAVING`; połowa to założenie, zapisane w regule kosztu karty); 0, gdy szukanie to < 10% zużycia | % szukania wykonanego w subagentach | „użyj subagenta Explore, żeby znalazł…” |
 
-Długość odpowiedzi — szczegóły. Wskaźnik (`detail`) = (tokeny ważone wyjścia wszystkich wywołań) / (prośby użytkownika; komendy `/clear`, `/compact`… nie są prośbami). Opis karty pokazuje podział na głównych rozmowę i subagentów oraz na części wyjścia: widoczny tekst (`Call.text_chars`), wejścia narzędzi (Write/Edit/MultiEdit/NotebookEdit, Bash, Agent, inne) liczone ze znaków przez `CHARS_PER_TOKEN` (2,1; przy przekroczeniu wyjścia skalowane w dół) oraz reszta = myślenie + narzut (szacunek; treść myślenia nie jest w transkryptach). Progi z danych (2026-10-19..11-21): tygodnie pełne 113k / 123k / 147k / 162k, dni z ≥ 8 prośbami (n = 33) mają kwartyle 47k / 71k / 107k; „dobrze” ≤ 100k ≈ górny kwartyl dni, „źle” > 150k = powyżej trzech z czterech pełnych tygodni. Typowy podział: widoczny tekst 4–9%, Write/Edit 15–24%, Bash 25–32%, myślenie i narzut ~40–47%; subagenci to ~2/3 wyjścia. Werdykt mówi osobno, czy główna rozmowa i czy subagenci przekraczają 100k na prośbę (status karty bez zmian), a zdanie „Widoczny tekst to tylko X% wyjścia…” jest w werdykcie, nie w radach; rada o effort zaczyna się od „Szacunkowo (myślenia nie ma w transkrypcie)…”. Jeśli `~/.claude/CLAUDE.md` (albo `$CLAUDE_CONFIG_DIR`) albo projektowy `CLAUDE.md` / `.claude/CLAUDE.md` katalogu `cwd` którejś sesji z zakresu zawiera już regułę o zwięzłych odpowiedziach (frazy o odpowiedziach: „zwięzł… odpowiedz…”, „krótk… odpowied…”, „odpowiadaj zwięźle/krótko”, „concise/short/brief answers/replies/responses”; goły „krótko” / „concise” nie wystarcza), karta to mówi zamiast ją proponować. Koszt = nadwyżka tego wskaźnika ponad 100k × liczba próśb.
+Długość odpowiedzi — szczegóły. Wskaźnik (`detail`) = (tokeny ważone wyjścia wszystkich wywołań) / (prośby użytkownika: wpisane i skille wywołane przez `/nazwa`; komendy `/clear`, `/compact`, `/model`… nie są prośbami). Opis karty pokazuje podział na głównych rozmowę i subagentów oraz na części wyjścia: widoczny tekst (`Call.text_chars`), wejścia narzędzi (Write/Edit/MultiEdit/NotebookEdit, Bash, Agent, inne) liczone ze znaków przez `CHARS_PER_TOKEN` (2,1; przy przekroczeniu wyjścia skalowane w dół) oraz reszta = myślenie + narzut (szacunek; treść myślenia nie jest w transkryptach). Progi z danych (2026-10-19..11-21): tygodnie pełne 113k / 123k / 147k / 162k, dni z ≥ 8 prośbami (n = 33) mają kwartyle 47k / 71k / 107k; „dobrze” ≤ 100k ≈ górny kwartyl dni, „źle” > 150k = powyżej trzech z czterech pełnych tygodni. Typowy podział: widoczny tekst 4–9%, Write/Edit 15–24%, Bash 25–32%, myślenie i narzut ~40–47%; subagenci to ~2/3 wyjścia. Werdykt mówi osobno, czy główna rozmowa i czy subagenci przekraczają 100k na prośbę (status karty bez zmian), a zdanie „Widoczny tekst to tylko X% wyjścia…” jest w werdykcie, nie w radach; rada o effort zaczyna się od „Szacunkowo (myślenia nie ma w transkrypcie)…”. Jeśli `~/.claude/CLAUDE.md` (albo `$CLAUDE_CONFIG_DIR`) albo projektowy `CLAUDE.md` / `.claude/CLAUDE.md` katalogu `cwd` którejś sesji z zakresu zawiera już regułę o zwięzłych odpowiedziach (frazy o odpowiedziach: „zwięzł… odpowiedz…”, „krótk… odpowied…”, „odpowiadaj zwięźle/krótko”, „concise/short/brief answers/replies/responses”; goły „krótko” / „concise” nie wystarcza), karta to mówi zamiast ją proponować. Koszt = nadwyżka tego wskaźnika ponad 100k × liczba próśb.
 
 **Szukanie: jedna definicja.** Wskazówka terminalowa i karta `explore` liczą tylko szukanie głównej rozmowy
 (`Stats.by_activity` minus `Stats.by_activity_sub`, czynności subagentów). Wskazówka pokazuje się, gdy karta byłaby
@@ -359,9 +374,16 @@ oszacowanie. Przy szukaniu i odpowiedziach koszt to nadwyżka ponad próg „dob
 Progi porad w `tips.py` (`*_PCT`) nie wpływają na kartę.
 
 
-**Wynik ogólny** (`score`, 0–100): `good` = 100, `minor` = 90, `warn` = 50, `bad` = 0, średnia ważona kosztem: waga obszaru
-to `cost_weighted + max(0,1 × największy koszt, 1)`, więc obszar bez policzalnego kosztu też się liczy, ale
-drogi problem obniża wynik najbardziej. Obszary `na` się nie liczą; bez ocenionych obszarów `score: null`.
+**Wynik ogólny** (`score`, 0–100; `habit_score(items, total)`): `round(100 · e^(−S/τ))`, τ = `SCORE_TAU` = 25,
+gdzie S to suma `cost_pct` (koszt `cost_weighted` w % `total`) ocenionych obszarów. Każdy 1 p.p. straty odbiera
+ok. 4% wyniku (S = 22% → 41, S = 0 → 100); wynik nie spada do zera (zaokrąglony daje 0 dopiero przy S ok. 130%)
+i jest monotoniczny: wzrost kosztu dowolnego obszaru nigdy go nie podnosi, także gdy zmienia się przy tym status.
+Status obszaru nie wchodzi do wzoru, więc obszar oceniany bez kosztu (`project_map`, `thresholds.rating == "ratio"`)
+nie wpływa na wynik. Obszary `na` się nie liczą; bez ocenionych obszarów `score: null`. Koszty kart częściowo się
+pokrywają, więc S to miara do porównań, nie dokładna kwota straty. Pasy 40 / 75 (`scoreBand`: poniżej 40 źle, od 75
+dobrze) bez zmian. Ten sam wzór liczy wynik tygodnia w Trendzie (`trends.card_of`, `total` = `stats.weighted`)
+i wykres „Wynik nawyków w czasie” w widoku Nawyki; podpowiedzi „?” (`h_score_hint`, `ot_score_hint`,
+`tr_score_hint`) podają wzór, „1 p.p. ≈ 4%” i przykład 22% → 41.
 
 **Zrób najpierw** (`do_first`, do 3): obszary `bad` i `warn` o największym `cost_weighted` (przy równym koszcie
 `bad` przed `warn`); gdy ich nie ma, do 3 obszarów `minor`: `{key, title, status, cost_weighted, cost_pct, action}` (`action` = pierwsze działanie).
@@ -377,6 +399,16 @@ Odpowiedź `/api/habits`: `score`, `statuses [{key, name, count}]` (kolejność 
 nazwy rodziny poleceń Bash, nazwy skilli idą przez `Namer`, nazwy plików ponownych odczytów — przez `Namer`
 w `aggregate()`, a mapa projektu ma `na` (jak w raporcie).
 
+## Ocena kompaktowań
+
+Każde `/compact` (rekord `compact_boundary`, pola `compactMetadata`: `trigger`, `preTokens`, `postTokens`, `durationMs`; w starych transkryptach mogą brakować) jest oceniane względem cache (`stats.rate_compactions`):
+
+- start wywołania streszczającego = czas rekordu − `durationMs` (bez niego: czas rekordu); przerwa = start − ostatnie wywołanie tego samego pliku;
+- `warm` (przerwa ≤ czas życia cache poprzedniego wywołania, 5 min albo 1 h) — optymalnie: streszczenie czyta rozmowę po cenie odczytu z cache (2,5–10% wejścia, zależnie od modelu); `cold` — cache wygasł, rozmowa czytana po cenie zapisu (1,25× albo 2×); `unknown` — brak wcześniejszego wywołania;
+- szacunek „drożej” dla `cold` = `preTokens` (bez tego kontekst poprzedniego wywołania) × (cena zapisu dla tego TTL − cena odczytu) modelu poprzedniego wywołania, w tokenach ważonych (`pricing.compact_cold_extra`). Samo wywołanie streszczające nie ma śladu w transkrypcie, więc szacunek jest osobno: nie wchodzi do żadnej sumy, kosztu karty ani oceny nawyków.
+
+Gdzie widać: `/api/session/<id>` → `compactions[]` (`status`, `trigger`, `pre`, `post`, `gap_min`, `extra`); widok Sesja — panel „Kompaktowania a cache” i pomarańczowy znacznik na osi czasu dla `cold` (fioletowy dla pozostałych); `/api/cache` → `compact` (`warm`, `cold`, `unknown`, `extra`) — karta w widoku Cache; karta nawyku `cache` dopisuje do werdyktu liczby przed/po przerwie, a przy `cold` radę „kompaktuj przed przerwą”. Po przerwie `/compact` kosztuje tyle co pierwsza wiadomość bez niego, ale kolejne wiadomości czytają tylko krótkie streszczenie, więc opłaca się przy dalszej pracy; gdy ciągłość niepotrzebna, najtańszy jest `/clear`.
+
 ## Sesje
 
 **`GET /api/sessions`** — `DataStore.sessions_list(query)`. Parametry: filtry (`from`, `to`, `project`, `model`)
@@ -391,7 +423,7 @@ ratio, prompts, topic]` (wykres rozrzutu); wiersz: `{session, project, topic (�
 znaków, "" przy --private), start, end, duration (min), active (min), continued, calls, weighted, raw, sub_pct,
 max_context, compactions, prompts, rebuilds, rebuild_waste, ttl, ttl_sub ("5m"/"1h"/"mixed"/null; główna rozmowa / subagenci)}`. Liczby dotyczą wywołań
 sesji w filtrach (`aggregate()` → `by_session`, `rebuilds.by_session`); kompaktowania i prośby — całej sesji
-(z `SessionMeta`). Wiersze są cache'owane na zestaw filtrów do `reload`.
+(z `SessionMeta`); `prompts` liczy prośby (`REQUEST_KINDS`: także skill wywołany przez `/nazwa`). Wiersze są cache'owane na zestaw filtrów do `reload`.
 
 - `start` — prawdziwy początek sesji: najwcześniejsze z `SessionMeta.first_calls` (pierwsze wywołania głównej
   rozmowy, zapisywane także poza oknem wczytania), inaczej pierwsze wywołanie sesji w magazynie; nie późniejsze niż
@@ -427,10 +459,10 @@ na pierwszym wywołaniu zakresu nie jest widoczna (brak poprzedniego wywołania)
   rozpiętość (karta „Rozpiętość”), `active` — czas aktywny wywołań strony (próg 5 min, karta „Czas aktywny”).
 - `timeline` — każde wywołanie w kolejności czasu: `{i, time, model, context, weighted, raw, by_type (tylko
   niezerowe rodzaje), sub, agent, agent_type, effort, tools [{key, name, tokens|null, input, hidden}], rebuild}`;
-  `rebuild` (z `iter_rebuilds()` + `rebuild_cause()` z czasami kompaktowań sesji) to `{cause, cause_name, gap
+  `rebuild` (z `iter_rebuilds()` + `rebuild_cause()` z czasami kompaktowań tego samego pliku co wywołanie) to `{cause, cause_name, gap
   (min), waste, ttl}` albo `null`. Opis wejścia narzędzia — `describe_input()` (przy `--private` tylko
   zanonimizowane nazwy plików).
-- `prompts` — `[{time, kind ("prompt" = prośba; "command" = komenda ukośnikowa /clear, /compact, /skill — nie liczy się jako prośba ani zadanie; "notif"), text ≤ 300 znaków}]`, przy `--private` `text: ""`;
+- `prompts` — `[{time, kind ("prompt" = prośba wpisana; "skill_command" = skill wywołany przez `/nazwa`, np. `/koordynator plan.md` — nazwa jest na liście skilli tej sesji (`SessionMeta.skills`), rozpoznawany po wczytaniu pliku, bo lista może przyjść po poleceniu; "command" = inna komenda ukośnikowa /clear, /compact, /model opus — nie jest prośbą; "notif"), text ≤ 300 znaków}]`; w `/api/session/<id>` `skill_command` jest podawany jako `kind: "prompt"` (strona sesji liczy go jak prośbę), `detail.requests` też. Prośba to `kind` z `transcripts.REQUEST_KINDS` (`prompt` + `skill_command`): tak liczą `stats.turns` (prośby w raporcie, Przeglądzie i karcie nawyków), a skill z `skill_command` jest „użyty” w `Skills.used`, przy `--private` `text: ""`;
   `compactions` — `[{time, sub}]`.
 - `tools` — `tool_usage()` sesji (jak wiersze `/api/tools`), `top_results` — 10 największych wyników z `i`
   (numer wywołania).
@@ -450,13 +482,13 @@ z cache), więc niski stosunek sam nie znaczy oszczędności; porównuj z tokena
 Wykres „Mediana … na sesję” ma przełącznik Ważone / Surowe / Stosunek ważone/surowe (tylko przerysowanie z już
 pobranej serii; wybór zostaje przy zmianie filtrów, ale nie po przeładowaniu strony); stosunek pokazany w %.
 
-**Wykres rozrzutu sesji** (panel „Które sesje są tanie i zwięzłe” pod wykresami w czasie, `sessionScatter()`):
+**Wykres rozrzutu sesji** (panel „Cena tokena a zużycie na prośbę” pod wykresami w czasie, `sessionScatter()`):
 jedna kropka = sesja z `points` (wszystkie sesje z filtrów, nie tylko bieżąca strona tabeli). Oś X to `ratio`
 (ważone / surowe, liniowa; kilka skrajnych wartości powyżej ~1,6 × 97. percentyla ląduje na prawej krawędzi),
 oś Y to tokeny ważone na jedną prośbę (`weighted / prompts`, skala **logarytmiczna**, bo rozrzut sięga kilku
 rzędów wielkości), wielkość kropki ∝ √tokeny ważone sesji. **Sesje bez próśb (`prompts` = 0) są pominięte** —
 nie ma na co dzielić; ich liczba jest w opisie panelu. Przerywane linie to mediany X i Y wszystkich kropek;
-dzielą wykres na cztery pola: lewy dolny „tanio i zwięźle”, lewy górny „rozdęty kontekst” (tanie tokeny, ale dużo
+dzielą wykres na cztery pola: lewy dolny „tani token, mało na prośbę” (długie sesje są zwykle po lewej), lewy górny „rozdęty kontekst” (tanie tokeny, ale dużo
 ich na prośbę — długie rozmowy), prawy dolny „drogie tokeny” (przebudowy cache, restarty, droższy model, dużo
 wyjścia), prawy górny „drogo”. Tooltip: temat (przy `--private` `#id`), data, ważone, ważone/surowe, ważone na
 prośbę, prośby. Klik w kropkę otwiera sesję; na dotyku pierwsze stuknięcie pokazuje tooltip, drugie otwiera.
@@ -503,6 +535,9 @@ obszarów dostają `opts.partial` z `weeks[].partial` (rysowanie — „Oś czas
   `habits.py` wymaga pełnego `aggregate()`), więc ma wyższy koszt i bywa oceniany gorzej. Wynik tygodnia służy do
   porównań między tygodniami, nie z kartą Nawyków — tak mówią podpowiedzi wykresów wyniku (Trend i Przegląd,
   `sc_skip` z listą `skipped`).
+- Wynik tygodnia: `habit_score(card, stats.weighted)` — ten sam wzór co karta Nawyków (`100 · e^(−S/25)`, S = suma
+  kosztów ocenionych obszarów tygodnia w % jego zużycia; 1 p.p. ≈ 4% wyniku, 22% → 41, nie spada do zera,
+  monotoniczny); linie pasów 40 / 75 na wykresie bez zmian.
 - „Teraz” obszaru (`areas[].now: {week, value, status}`): ostatni tydzień, który nie jest niepełny i ma wartość —
   liczba, status i stopka karty biorą ten sam tydzień. `areas[].current`: ostatni tydzień, gdy jest niepełny
   (bieżący, w toku), inaczej `null`.
@@ -515,8 +550,10 @@ obszarów dostają `opts.partial` z `weeks[].partial` (rysowanie — „Oś czas
   każdego okna liczona na wszystkich jego wywołaniach razem. Przy `n < 2` tygodniach `enough_history: false`,
   `compare: null` i `message` („za mało historii”).
 - Kierunek zmiany (`change()`): `better` / `worse` / `same` według `higher_is_better` progu obszaru. „Bez zmian”,
-  gdy różnica ≤ 10% mniejszej wartości, ale co najmniej `STABLE_ABS` (0,5 p.p., 1000 tokenów, 3 pkt wyniku)
-  i najwyżej `STABLE_CAP` (3 p.p., 5 pkt) — założenie o szumie tydzień do tygodnia.
+  gdy różnica ≤ 10% mniejszej wartości, ale co najmniej `STABLE_ABS` (1 p.p., 1000 tokenów, 3 pkt wyniku)
+  i najwyżej `STABLE_CAP` (3 p.p., 5 pkt) — założenie o szumie tydzień do tygodnia (0,3–2 p.p. na danych właściciela).
+  Przy `k = 1` (jeden pełny tydzień a poprzedni) strzałki porównania są neutralne (bez koloru dobrze/źle),
+  a nagłówek dopisuje „jeden tydzień — orientacyjnie”.
 - Cache: odpowiedź na zestaw filtrów do `reload()`; karty zakończonych tygodni (`DataStore._weeks`, klucz:
   poniedziałek, faktyczny pierwszy i ostatni dzień po przycięciu filtrami i `--days`, projekt, model) przeżywają
   `reload()`. Bieżący tydzień liczony jest od nowa.
@@ -563,13 +600,13 @@ czy po prostu mniej pracy.
 
 | klucz | miara | definicja |
 |---|---|---|
-| `tasks` | zadania | prośba użytkownika (`Prompt.kind == "prompt"`; komendy `/clear`, `/compact`… nie są prośbami), po której w tej samej sesji, przed następną prośbą, była co najmniej jedna edycja albo commit; liczona w chwili pierwszej takiej zmiany |
+| `tasks` | zadania | prośba użytkownika (`Prompt.kind` z `REQUEST_KINDS`: wpisana albo skill wywołany przez `/nazwa`; komendy `/clear`, `/compact`… nie są prośbami), po której w tej samej sesji, przed następną prośbą, była co najmniej jedna edycja albo commit; liczona w chwili pierwszej takiej zmiany |
 | `commits` | commity | segmenty polecenia Bash (podział po `&&`, `;`, `\|`, nowej linii; treść heredoc i tekst w cudzysłowie nie jest poleceniem; alternatywy `a \|\| b` liczą się jako jeden commit) zaczynające się od `git … commit` (także `git -C <dir>`, zmienne środowiska przed), bez `--amend` (`count_commits()`) |
-| `lines` | zmienione linie | linie `new_string` (Edit, każdy wpis MultiEdit), `content` (Write), `new_source` (NotebookEdit) — zapisany tekst, nie różnica |
+| `lines` | zapisane linie | linie `new_string` (Edit, każdy wpis MultiEdit), `content` (Write), `new_source` (NotebookEdit) — zapisany tekst, nie różnica |
 | `files` | edytowane pliki | różne ścieżki edytowane danego (lokalnego) dnia; ten sam plik w dwa dni liczy się dwa razy |
 | `sessions` | sesje z efektem | sesje z co najmniej jedną edycją albo commitem; liczone przy pierwszej zmianie |
 
-Gdy prośba zlecona jest subagentom (koordynator z wykonawcami), zadaniem jest każdy przebieg subagenta z edycją, nie cała prośba. `commit_warning` w `/api/work` (i w częściach porównania) ostrzega, gdy commitów jest mniej niż 1/4 liczby sesji z edycjami (`COMMIT_RATIO_WARN`); druga połowa porównania kończy się na ostatnim dniu z danymi (bez dzisiejszego niepełnego dnia).
+Gdy prośba zlecona jest subagentom (koordynator z wykonawcami), zadaniem jest każdy przebieg subagenta z edycją, nie cała prośba. `commit_warning` w `/api/work` (i w częściach porównania) ostrzega, gdy commitów jest mniej niż 1/4 liczby sesji z edycjami (`COMMIT_RATIO_WARN`); druga połowa porównania kończy się na ostatnim dniu z danymi (bez dzisiejszego niepełnego dnia; wtedy `compare.today_left_out = true`, a panel pisze „dzisiejsze zadania pominięte”). Gdy któraś połówka ma mniej niż 7 dni, panel dopisuje „krótkie połówki ({n} dni) — porównanie orientacyjne”; kolor werdyktu `per_unit` zostaje.
 
 Tygodnie na osi (`Axis`, `timeline`) mają `days` (dni z danymi) i `partial` (zakres okresu zaczyna się albo kończy w środku tygodnia); wykres opisuje je „tydzień niepełny”, a `/api/trends` pomija je w oknach porównania (`partial_weeks()`); definicja tygodnia niepełnego — w „Oś czasu (przegląd)”.
 
@@ -645,8 +682,24 @@ Pliki w `token_report/assets/dashboard/` (wszystkie na białej liście `ASSET_TY
 Trend; na dole tryb prywatny (gdy `--private`), czas wczytania, liczba wywołań i zakres (`--days`), wersja.
 Górny pasek: tytuł widoku, okres (7 dni / 30 dni / wszystko / własny zakres z dwoma polami daty), projekt,
 model (listy z `/api/meta`), „Odśwież” (`POST /api/reload`, potem nowe `meta` i ponowne pobranie widoku)
-i przełącznik motywu. Poniżej 900 px pasek boczny chowa się pod przyciskiem menu, poniżej 560 px filtry
+przełącznik języka „PL | EN” (aktywny pogrubiony; klik zapisuje ciasteczko
+`ctr-lang=<lang>; path=/; max-age=31536000; SameSite=Lax` i przeładowuje stronę — hash, czyli widok i filtry,
+zostaje) i przełącznik motywu. Poniżej 900 px pasek boczny chowa się pod przyciskiem menu, poniżej 560 px filtry
 zajmują całą szerokość; strona działa od 360 px.
+
+**Surowe tokeny w nawiasie.** Przy liczbie tokenów ważonych zawsze stoi liczba surowych w nawiasie:
+„1,2M (surowe: 15M)” / „(raw: …)”. Nie ma przełącznika (usunięty 2026-12-01 na prośbę właściciela; może wrócić).
+Liczby, sortowanie, wykresy i oceny nawyków zostają na ważonych. Pomocniki: `Dash.wtok(weighted, raw)`
+(`tok(weighted)` + nawias albo samo `tok(weighted)`, gdy `raw` nieznane),
+`Dash.rawPart(raw)` (sam nawias albo pusty tekst); w `views.js` `wcol` (fmt kolumny dla wierszy
+z `raw`) i `rawUnit` (nawias jako mały tekst po wartości karty, `white-space: nowrap`).
+Gdzie działa: karta „Tokeny ważone” w Przeglądzie i w sesji; podpowiedź słupka wykresu „W czasie” w Przeglądzie
+(stopka sumy, `Charts.stacked` `opts.footExtra(i)` — tylko gdy żadna seria nie jest ukryta, bo surowe dotyczą całej
+kolumny); paski „Gdzie idą tokeny” (aktywności) oraz modeli i projektów; tabele bez własnej kolumny „surowe”:
+długich sesji (`long_raw`), najdroższych wywołań i modeli sesji; podpowiedź wywołania na osi czasu sesji. Tabele z osobną kolumną „surowe” (modele, projekty, typy subagentów, strony, kubełki kontekstu, lista sesji)
+nawiasu w kolumnie ważonych nie mają — liczba surowych nie powtarza się w wierszu. Gdzie nie: Narzędzia, Bash, nawyki,
+koszty przebudów cache i inne liczby „do uniknięcia” — tam waga jest dzielona między narzędzia albo
+szacowana, a taki podział nie ma odpowiednika w tokenach surowych.
 
 **Routing.** Widok i filtry są w hashu: `#/<widok>[/<argument>]?p=7d|30d|all|custom&from=…&to=…&project=…&model=…`
 (wartości domyślne — `p=7d`, brak projektu i modelu — są pomijane), więc link i odświeżenie strony zachowują
@@ -674,7 +727,7 @@ pomija `ConnectionError`, np. `BrokenPipeError`).
 przerywany okrąg) i tekst, więc nie zależą od samego koloru. `prefers-reduced-motion` wyłącza animacje.
 
 **Teksty.** Interfejs ma jeden słownik `I18N {pl, en}` w `dashboard.js` (`Dash.t(key, vars)`); język wybiera
-`/api/meta` (`lang`, czyli `-l`). Pomoc „?” (`Dash.help(key)`) bierze teksty z `/api/meta` → `help`, czyli
+`/api/meta` (`lang` — język żądania: ciasteczko `ctr-lang` z przełącznika PL/EN albo `-l`). Pomoc „?” (`Dash.help(key)`) bierze teksty z `/api/meta` → `help`, czyli
 z `token_report/tooltips.py` (`HELP`) — bez kopiowania. Liczby: `Dash.fmt.tok` jak `fmt_tok` (k / M / B),
 `int` ze spacją tysięcy, `pct`, `date`, `datetime`.
 
@@ -736,9 +789,9 @@ Nawyki, Sesje) prowadzą na `#/session/<id>` z zachowaniem filtrów — funkcja 
 | widok | co pokazuje | dane |
 |---|---|---|
 | Przegląd | karty (tokeny ważone ze sparkline, trafienie cache, wywołania, sesje + subagenci, prośby (przy filtrze modelu karta nazywa się „Prośby w sesjach z tym modelem” — liczy prośby całych sesji, więc bez „wywołań na prośbę”), tokeny na zadanie z odnośnikiem do Efektywności, tokeny surowe, aktywne dni); „Najważniejsze sygnały” — do 3 obszarów z karty nawyków (`do_first`: status, koszt w % zużycia, pierwsze działanie, wynik ogólny, link do Nawyków); zużycie w czasie (słupki skumulowane wg 5 rodzajów tokenów); ranking czynności (10); donut sesja główna / subagenci ze średnim kontekstem | `/api/overview`, `/api/habits` |
-| Cache | karty: trafienie cache, przebudowy (w ilu sesjach), nadmiar przez przebudowy (% i tokeny), ponowne odczyty plików, stały narzut; donut składu kontekstu (odczyt / zapis 5 min / zapis 1 h / wejście); czas życia cache w sesjach osobno dla głównej rozmowy i subagentów (dwie grupy słupków 5 min / 1 h / mieszany; rodzaj z ≥ 90% zapisów danej strony, `Stats.ttl_main` / `ttl_sub`, `cache_json.ttl_sessions.main` / `.sub`) — razem dawałyby fałszywe „mieszany”, bo główna rozmowa pisze 1 h, a subagenci 5 min; przebudowy wg przyczyny (liczba + nadmiar; przyczyny: zmiana modelu, po kompakcji, przerwa w subagencie (`expired_sub` — wywołanie subagenta po przerwie dłuższej niż czas życia cache, zwykle długie narzędzie; koszt strukturalny, rada „dokończ wątek” dotyczy tylko głównej rozmowy), przerwa dłuższa niż cache, inne) i wg przerwy: dwa słupki „w czasie życia cache” (przerwa ≤ czas życia cache tego zdarzenia, `Call.ttl_before`) i „po czasie życia” (dłuższa), `Rebuilds.by_ttl_gap`; suma = liczba przebudów; stałe kubełki `GAP_BUCKETS` / `Rebuilds.by_gap` zostają tylko dla raportów CLI; nadmiar przebudowy = `max(0, zapis − max(0, kontekst − kontekst poprzedniego wywołania)) × (waga zapisu − waga odczytu)` — przyrost kontekstu to nowa treść, zapisana i tak; tabela najdroższych przebudów (czas, sesja, projekt, gdzie, kontekst, przerwa, przyczyna, nadmiar); top 10 ponownie czytanych plików; notka o stałym narzucie | `/api/cache` |
+| Cache | (przebudowa = zapis ≥ 50% kontekstu i odczyt < 50% kontekstu poprzedniego wywołania; kompaktowanie jako przyczyna tylko z tego samego pliku) karty: trafienie cache, przebudowy (w ilu sesjach), nadmiar przez przebudowy (% i tokeny; drugi wiersz „do uniknięcia X%” z `rebuilds.avoidable_pct`), ponowne odczyty plików, stały narzut; donut składu kontekstu (odczyt / zapis 5 min / zapis 1 h / wejście); czas życia cache w sesjach osobno dla głównej rozmowy i subagentów (dwie grupy słupków 5 min / 1 h / mieszany; rodzaj z ≥ 90% zapisów danej strony, `Stats.ttl_main` / `ttl_sub`, `cache_json.ttl_sessions.main` / `.sub`) — razem dawałyby fałszywe „mieszany”, bo główna rozmowa pisze 1 h, a subagenci 5 min; przebudowy wg przyczyny (liczba + nadmiar; przyczyny: zmiana modelu, po kompakcji, przerwa w subagencie (`expired_sub` — wywołanie subagenta po przerwie dłuższej niż czas życia cache, zwykle długie narzędzie; koszt strukturalny, rada „dokończ wątek” dotyczy tylko głównej rozmowy), przerwa dłuższa niż cache, czekanie na zadanie w tle (`bg_wait` — główna rozmowa po przerwie dłuższej niż czas życia cache, w której nie było prośby, tylko ≥ 1 powiadomienie `notif` o zadaniu w tle; poza „do uniknięcia” i kosztem karty `cache`; `rebuild_cause(..., prompts)`), inne) i wg przerwy: dwa słupki „w czasie życia cache” (przerwa ≤ czas życia cache tego zdarzenia, `Call.ttl_before`) i „po czasie życia” (dłuższa), `Rebuilds.by_ttl_gap`; suma = liczba przebudów; stałe kubełki `GAP_BUCKETS` / `Rebuilds.by_gap` zostają tylko dla raportów CLI; nadmiar przebudowy = `max(0, zapis − max(0, kontekst − kontekst poprzedniego wywołania)) × (waga zapisu − waga odczytu)` — przyrost kontekstu to nowa treść, zapisana i tak; tabela najdroższych przebudów (czas, sesja, projekt, gdzie, kontekst, przerwa, przyczyna, nadmiar); top 10 ponownie czytanych plików; notka o stałym narzucie | `/api/cache` |
 | Kontekst | jeden próg długiego kontekstu: `LONG_CONTEXT` = 200k. Populacje: kubełki — wszystkie wywołania (główna rozmowa i subagenci); długie rozmowy i średni koszt wywołania na osi czasu — tylko główna rozmowa. Karty: udział kubełków ≥ 200k (z dopiskiem „w tym subagenci X%” z `long_buckets_sub_pct`), udział czytania rozmowy (`Σ reading / Σ weighted`), wzrost kosztu wywołania (`ctx_growth`, tylko kubełki powyżej 100k z co najmniej `few_calls` wywołań; inaczej brak karty), długie rozmowy (≥ 200k, główna rozmowa) i ile z nich bez `/compact` w tym okresie; słupki kubełków z podziałem czytanie / reszta; średni koszt wywołania na kubełek; tabela kubełków (z oznaczeniem „mało danych” poniżej `few_calls`); tabela rozmów z długim kontekstem (sesja, projekt, temat — kolumna znika przy `--private`, maks. kontekst, długie wywołania, ich koszt, `/compact` albo ostrzeżenie „bez /compact w tym okresie”) | `/api/context` |
-| Narzędzia | karty: użycia, tokeny wyników, koszt wyników (% zużycia), szum Bash (%), nieużywane skille; donut udziałów narzędzi (6 największych + „pozostałe”); 10 najdroższych wyników wg `result_cost`; sortowalna tabela wszystkich narzędzi (15 wierszy + „Pokaż wszystkie”); największe pojedyncze wyniki (10 + „Pokaż wszystkie”); szum z Bash (rodziny poleceń, porada `advice()`, największe polecenie, notka); skille używane i nieużywane (po 15) z notką | `/api/tools` |
+| Narzędzia | karty: użycia, tokeny wyników, koszt wyników (% zużycia), szum Bash (%), nieużywane skille (liczba nieużywanych, w podpisie średnio tokenów opisów na rozmowę, `mean_unused_tokens`); donut udziałów narzędzi (6 największych + „pozostałe”); 10 najdroższych wyników wg `result_cost`; sortowalna tabela wszystkich narzędzi (15 wierszy + „Pokaż wszystkie”); największe pojedyncze wyniki (10 + „Pokaż wszystkie”); szum z Bash (rodziny poleceń — treść heredoca `<<EOF` nie jest liczona jako polecenia, tylko linia nagłówka; porada `advice()`, największe polecenie, notka); skille używane i nieużywane (po 15) z notką | `/api/tools` |
 | Modele i projekty | modele (ranking + tabela z wagą — dla haiku-5-5 także „x0,1 > 100k” — notka o nieznanych i przybliżonych modelach, ta druga także na Cache i Kontekście), projekty (ranking + tabela), subagenci wg typu, sesja główna / subagenci; klik w słupek lub wiersz modelu / projektu ustawia filtr (`Dash.go`), a pasek „Aktywny filtr … Wyczyść filtr” go zdejmuje | `/api/overview` |
 
 ### Widok Nawyki
@@ -798,11 +851,16 @@ także ikona w `P` i klucz w `NAV` (`dashboard.js`). Odnośnik z zachowaniem fil
 
 Z weryfikacji końcowej na prawdziwych danych (ok. 24 tys. wywołań, 35 dni):
 
+- **Filtr `from`/`to` w adresie działa tylko z `p=custom`** (przy innym okresie wygrywa preset). Przy `p=custom` oś Przeglądu
+  jest przycięta do danych i do dziś. Tytuł rozrzutu sesji „Cena tokena a zużycie na prośbę” zostaje (oś x to nadal
+  ważone/surowe); zmieniły się nazwa pola i podpowiedź.
 - **Pierwsze otwarcie zakładki jest wolniejsze.** Zimne `/api/habits` dla całej historii trwa ok. 7 s,
   `/api/trends` ok. 3 s, `/api/tools` dla 7 dni ok. 3 s, `/api/overview` ok. 2 s; kolejne wywołania z tym samym
   filtrem są z cache (do „Odśwież”). Strona w tym czasie pokazuje szkielet kart i pasek postępu, więc nie wygląda
   na zawieszoną. Każda zmiana filtra liczy się od nowa (osobny cache na zestaw filtrów).
 - **Wczytanie transkryptów** przy starcie to kilka sekund (`loading transcripts…`); `--days N` skraca je i pamięć.
+- **Koszt wywołania kompaktującego nie jest liczony.** Wywołanie, które streszcza rozmowę przy `/compact`, nie zapisuje
+  się w transkrypcie (zwykle poniżej 1% zużycia); podpowiedź wykresu przerw w Cache to mówi.
 - **Karta „Twoje prośby”** liczy prośby w okresie filtra (tak samo jak raport tekstowy); prośby sesji spoza okresu
   się nie wliczają, choć sesja trafia do liczby sesji, jeśli ma wywołanie w okresie.
 - **Pusty zakres dat** pokazuje komunikat „Brak danych w tym okresie” z przyciskiem „Pokaż całą historię” we

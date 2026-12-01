@@ -2,15 +2,21 @@
 
 Every user-visible string is written as ``L("polski", "english")`` and resolved at call time,
 so the language must be set (``set_lang``) before any report text is built.
+
+``set_lang`` sets the default for the whole process; ``use_lang`` overrides it for the current
+thread only (the dashboard server answers each request in the language the browser chose).
 """
 from __future__ import annotations
 
+import contextlib
 import datetime
-from typing import Sequence
+import threading
+from typing import Iterator, Optional, Sequence
 
 SUPPORTED = ("en", "pl")
 
 _lang = "en"
+_local = threading.local()  # .lang: the language of this thread, None = the default above
 
 
 def set_lang(lang: str) -> None:
@@ -19,16 +25,28 @@ def set_lang(lang: str) -> None:
 
 
 def get_lang() -> str:
-    return _lang
+    return getattr(_local, "lang", None) or _lang
+
+
+@contextlib.contextmanager
+def use_lang(lang: Optional[str]) -> Iterator[str]:
+    """the language `lang` (an unknown value or None -> the default) for the current thread
+    inside the block; the previous one comes back after it"""
+    before = getattr(_local, "lang", None)
+    _local.lang = lang if lang in SUPPORTED else None
+    try:
+        yield get_lang()
+    finally:
+        _local.lang = before
 
 
 def L(pl: str, en: str) -> str:  # noqa: N802 — short on purpose, it wraps every string
-    return pl if _lang == "pl" else en
+    return pl if get_lang() == "pl" else en
 
 
 def plural(n: float, pl: Sequence[str], en: Sequence[str]) -> str:
     """the word form for a count: pl (1 / 2-4 except 12-14 / the rest), en (1 / the rest)"""
-    if _lang != "pl":
+    if get_lang() != "pl":
         return en[0] if n == 1 else en[-1]
     if n == 1:
         return pl[0]
@@ -53,4 +71,4 @@ _WEEKDAYS_EN = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 
 
 def weekday(d: datetime.date) -> str:
-    return (_WEEKDAYS_PL if _lang == "pl" else _WEEKDAYS_EN)[d.weekday()]
+    return (_WEEKDAYS_PL if get_lang() == "pl" else _WEEKDAYS_EN)[d.weekday()]

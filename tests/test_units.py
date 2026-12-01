@@ -216,3 +216,15 @@ class PeriodsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FmtTokLocalTest(unittest.TestCase):
+    def test_decimal_comma_in_polish(self):
+        from token_report.formatting import fmt_tok_local
+        try:
+            i18n.set_lang("pl")
+            self.assertEqual(fmt_tok_local(20_000_000), "20,0M")
+            i18n.set_lang("en")
+            self.assertEqual(fmt_tok_local(20_000_000), "20.0M")
+        finally:
+            i18n.set_lang("en")

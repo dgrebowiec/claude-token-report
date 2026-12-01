@@ -8,6 +8,7 @@ from __future__ import annotations
 import argparse
 import errno
 import http.client
+import http.cookies
 import json
 import os
 import sys
@@ -40,6 +41,7 @@ ASSET_TYPES = {
 DEFAULT_PORT = 8765  # tried first when --port is not given; a foreign program there -> any free port
 PORT_ENV = "CLAUDE_TOKEN_REPORT_PORT"
 APP = "claude-token-report"  # what /api/ping answers, so another copy of the dashboard is recognised
+LANG_COOKIE = "ctr-lang"  # the language the browser chose in the header; without it -> --lang
 
 
 def _prog_name() -> str:
@@ -77,15 +79,15 @@ def resolve_port() -> "tuple[int, Optional[str]]":
         port = parse_port(raw)
         if port:
             return port, f"env {PORT_ENV}"
-        print(L(f"{PORT_ENV}={raw!r} to nie port (1-65535) — pomijam",
-                f"{PORT_ENV}={raw!r} is not a port (1-65535) — ignoring"), flush=True)
+        print(L(f"{PORT_ENV}={raw!r} to nie port (1-65535), pomijam",
+                f"{PORT_ENV}={raw!r} is not a port (1-65535), ignoring"), flush=True)
     saved = saved_dashboard_port()
     if saved is not None:
         port = parse_port(saved)
         if port:
             return port, L("zapisane ustawienie dashboard_port", "saved setting dashboard_port")
-        print(L(f"zapisane dashboard_port={saved!r} to nie port (1-65535) — pomijam",
-                f"saved dashboard_port={saved!r} is not a port (1-65535) — ignoring"), flush=True)
+        print(L(f"zapisane dashboard_port={saved!r} to nie port (1-65535), pomijam",
+                f"saved dashboard_port={saved!r} is not a port (1-65535), ignoring"), flush=True)
     return DEFAULT_PORT, None
 
 
@@ -103,21 +105,21 @@ def build_parser() -> argparse.ArgumentParser:
             "the command does (Ctrl+C stops it). Sends nothing, uses no tokens."),
         formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--port", type=int, default=None, metavar="N",
-                    help=L(f"port serwera (domyślnie {DEFAULT_PORT}, albo zmienna {PORT_ENV}, albo zapisane dashboard_port; "
-                           f"działający dashboard jest używany "
-                           f"ponownie, a gdy port zajmuje inny program, wybierany jest wolny port; "
-                           f"jawne --port N nie ma zapasowego wyjścia; 0 = dowolny wolny)",
-                           f"server port (default {DEFAULT_PORT}, or env {PORT_ENV}, or the saved dashboard_port; a running dashboard is reused, and if another "
-                           f"program holds the port a free one is used; an explicit --port N has no fallback; "
-                           f"0 = any free port)"))
+                    help=L(f"port serwera (domyślnie {DEFAULT_PORT}, albo zmienna {PORT_ENV}, albo zapisane dashboard_port). "
+                           f"Działający dashboard jest używany "
+                           f"ponownie. Gdy port zajmuje inny program, wybierany jest wolny port. "
+                           f"Jawne --port N nie ma zapasowego wyjścia. 0 = dowolny wolny port",
+                           f"server port (default {DEFAULT_PORT}, or env {PORT_ENV}, or the saved dashboard_port). A running dashboard is reused. If another "
+                           f"program holds the port, a free one is used. An explicit --port N has no fallback. "
+                           f"0 = any free port"))
     ap.add_argument("--save-port", action="store_true",
-                    help=L("zapisz port z --port jako domyślny (ustawienie dashboard_port) i uruchom; "
-                           f"bez zapisu można go ustawić zmienną {PORT_ENV}",
-                           "save the --port value as the default (setting dashboard_port) and start; "
-                           f"without saving, the {PORT_ENV} variable sets it"))
+                    help=L("zapisz port z --port jako domyślny (ustawienie dashboard_port) i uruchom. "
+                           f"Bez zapisu można go ustawić zmienną {PORT_ENV}",
+                           "save the --port value as the default (setting dashboard_port) and start. "
+                           f"Without saving, the {PORT_ENV} variable sets it"))
     ap.add_argument("--no-browser", action="store_true",
                     help=L("nie otwieraj przeglądarki, tylko wypisz adres",
-                           "don't open the browser, only print the address"))
+                           "do not open the browser, only print the address"))
     ap.add_argument("--days", type=int, metavar="N",
                     help=L("wczytaj tylko ostatnie N dni (domyślnie cała historia)",
                            "load only the last N days (default: the whole history)"))
@@ -127,10 +129,10 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--private", action="store_true",
                     help=L("ukryj nazwy projektów i treść próśb", "hide project names and prompt text"))
     ap.add_argument("--session", metavar="ID|current",
-                    help=L("otwórz od razu tę sesję: id (albo jego początek, min. 6 znaków) albo „current” — najnowsza "
-                           "sesja projektu bieżącego katalogu",
-                           "open this session right away: an id (or its first 6+ characters) or \"current\", the "
-                           "newest session of the current directory's project"))
+                    help=L("otwórz od razu tę sesję: id (albo jego początek, min. 6 znaków) albo „current” (najnowsza "
+                           "sesja projektu bieżącego katalogu)",
+                           "open this session right away: an id (or its first 6+ characters) or “current” (the "
+                           "newest session of the current directory's project)"))
     ap.add_argument("-l", "--lang", choices=i18n.SUPPORTED, default="en",
                     help=L("język: en (domyślnie) albo pl", "language: en (default) or pl"))
     return ap
@@ -169,7 +171,7 @@ class Handler(BaseHTTPRequestHandler):
             body = f.read()
         if name == "index.html":
             body = (body.decode("utf-8")
-                    .replace("{{lang}}", self.server.lang)  # type: ignore[attr-defined]
+                    .replace("{{lang}}", i18n.get_lang())
                     .replace("{{loading}}", L("ładowanie…", "loading…"))
                     .encode("utf-8"))
         self._send(HTTPStatus.OK, body, ctype)
@@ -211,7 +213,24 @@ class Handler(BaseHTTPRequestHandler):
         self._json({"error": "forbidden host"}, HTTPStatus.FORBIDDEN)
         return False
 
+    def _request_lang(self) -> str:
+        """the language of this request: the `ctr-lang` cookie when it names a supported language,
+        otherwise the server's default (--lang)"""
+        cookies = http.cookies.SimpleCookie()
+        try:
+            cookies.load(self.headers.get("Cookie") or "")
+        except http.cookies.CookieError:
+            pass
+        morsel = cookies.get(LANG_COOKIE)
+        if morsel is not None and morsel.value in i18n.SUPPORTED:
+            return morsel.value
+        return self.server.lang  # type: ignore[attr-defined]
+
     def do_GET(self) -> None:  # noqa: N802 — stdlib naming
+        with i18n.use_lang(self._request_lang()):
+            self._get()
+
+    def _get(self) -> None:
         if not self._host_ok():
             return
         parts = urlsplit(self.path)
@@ -234,6 +253,10 @@ class Handler(BaseHTTPRequestHandler):
     do_HEAD = do_GET
 
     def do_POST(self) -> None:  # noqa: N802 — stdlib naming
+        with i18n.use_lang(self._request_lang()):
+            self._post()
+
+    def _post(self) -> None:
         if not self._host_ok():
             return
         length = int(self.headers.get("Content-Length") or 0)
@@ -283,17 +306,17 @@ def _reuse(args: argparse.Namespace, session_id: Optional[str], explicit: bool) 
         return False
     if args.private and not info.get("private"):
         if not explicit:
-            print(L(f"na porcie {args.port} działa dashboard bez --private — uruchamiam prywatny na wolnym porcie",
-                    f"a dashboard without --private runs on port {args.port} — starting a private one on a free port"),
+            print(L(f"na porcie {args.port} działa dashboard bez --private, więc uruchamiam prywatny na wolnym porcie",
+                    f"a dashboard without --private runs on port {args.port}, so starting a private one on a free port"),
                   flush=True)
             return False
-        sys.exit(L(f"na porcie {args.port} działa dashboard bez --private — zatrzymaj go albo wybierz inny "
+        sys.exit(L(f"na porcie {args.port} działa dashboard bez --private. Zatrzymaj go albo wybierz inny "
                    f"--port (tryb prywatny nie może współdzielić takiego serwera)",
-                   f"a dashboard without --private is already running on port {args.port} — stop it or "
+                   f"a dashboard without --private is already running on port {args.port}. Stop it or "
                    f"pick another --port (private mode must not reuse such a server)"))
     url = session_url(f"http://localhost:{args.port}/", session_id)
-    print(L(f"Dashboard już działa pod {url} — otwieram",
-            f"Dashboard already running at {url} — opening it"), flush=True)
+    print(L(f"Dashboard już działa pod {url}, otwieram go",
+            f"Dashboard already running at {url}, opening it"), flush=True)
     if args.days is not None and args.days != info.get("days"):
         print(L("(ustawienia --days działającego serwera zostają bez zmian)",
                 "(the running server keeps its own --days setting)"), flush=True)
@@ -320,8 +343,8 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         ap.error(L("--port musi być w zakresie 0-65535", "--port must be 0-65535"))
     root = args.dir or default_root()
     if not os.path.isdir(root):
-        sys.exit(L(f"brak katalogu {root} — czy Claude Code był tu używany? (--dir)",
-                   f"no directory {root} — has Claude Code been used here? (--dir)"))
+        sys.exit(L(f"brak katalogu {root}. Czy Claude Code był tu używany? (--dir)",
+                   f"no directory {root}. Has Claude Code been used here? (--dir)"))
     session_id = None
     if args.session:
         session_id = (current_session(root, os.getcwd()) if args.session == "current"
@@ -329,8 +352,8 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
         if session_id is None:
             what = (L("bieżącego katalogu", "the current directory") if args.session == "current"
                     else f"'{args.session}'")
-            print(L(f"nie znaleziono sesji dla {what} — otwieram przegląd",
-                    f"no session found for {what} — opening the overview"), flush=True)
+            print(L(f"nie znaleziono sesji dla {what}, otwieram przegląd",
+                    f"no session found for {what}, opening the overview"), flush=True)
     explicit = args.port is not None
     if args.save_port:
         try:
@@ -358,15 +381,15 @@ def main(argv: Optional[Sequence[str]] = None) -> None:
             if explicit or e.errno != errno.EADDRINUSE:
                 raise
             if not fallback:
-                print(L(f"port {args.port} jest zajęty przez inny program — używam wolnego portu",
-                        f"port {args.port} is used by another program — using a free port"), flush=True)
+                print(L(f"port {args.port} jest zajęty przez inny program, używam wolnego portu",
+                        f"port {args.port} is used by another program, using a free port"), flush=True)
             server = DashboardServer(0, root=root, days=args.days, private=args.private, lang=args.lang)
     except OSError as e:
         if e.errno == errno.EADDRINUSE:
-            sys.exit(L(f"port {args.port} jest zajęty przez inny program (to nie ten dashboard) — "
-                       f"wybierz inny (--port) albo pomiń --port",
-                       f"port {args.port} is used by another program (not this dashboard) — "
-                       f"pick another (--port) or leave --port out"))
+            sys.exit(L(f"port {args.port} jest zajęty przez inny program (to nie ten dashboard). "
+                       f"Wybierz inny (--port) albo pomiń --port",
+                       f"port {args.port} is used by another program (not this dashboard). "
+                       f"Pick another (--port) or leave --port out"))
         sys.exit(L(f"nie udało się uruchomić serwera: {e}", f"could not start the server: {e}"))
     url = session_url(server.url, session_id)
     print(L(f"dashboard: {url}  (Ctrl+C kończy)", f"dashboard: {url}  (Ctrl+C stops)"), flush=True)

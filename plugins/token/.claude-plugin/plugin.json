@@ -1,7 +1,0 @@
-{
-  "name": "token",
-  "description": "Token usage commands for Claude Code: /token:dashboard, /token:session, /token:optimize. Local only; needs the claude-token-report package.",
-  "author": { "name": "dgrebowiec" },
-  "homepage": "https://github.com/dgrebowiec/claude-token-report",
-  "license": "MIT"
-}

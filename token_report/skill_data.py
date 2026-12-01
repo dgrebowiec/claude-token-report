@@ -19,18 +19,29 @@ TOP = 3  # habits listed for the project
 
 
 def _habit_line(h: dict) -> str:
-    return f"- {h['title']} [{h['status']}] {h['cost_pct']}% of usage: {h['action']}"
+    action = h.get("action") or (h.get("actions") or [""])[0]
+    return f"- {h['title']} [{h['status']}] {h['cost_pct']}% of usage: {action}"
 
 
 def session_summary(store: DataStore, session_id: str) -> List[str]:
     data = store.session(session_id, {})
     d, card = data["detail"], data["habits"]
+    p = i18n.plural
+    span = d["duration"]
+    span_pl = f"{span / 60:.0f} h" if span >= 60 else f"{span:.0f} min"
+    n, r, c = d["calls"], d["requests"], d["compactions"]
     lines = [
-        L(f"sesja {d['id'][:8]} ({d['project']}): {fmt_tok(d['weighted'])} ważonych tokenów, {d['calls']} wywołań, "
-          f"{d['requests']} próśb, {d['duration']:.0f} min, {d['compactions']} kompaktowań, "
+        L(f"sesja {d['id'][:8]} ({d['project']}): {fmt_tok(d['weighted'])} ważonych tokenów, "
+          f"{n} {p(n, ('wywołanie', 'wywołania', 'wywołań'), ('call', 'calls'))}, "
+          f"{r} {p(r, ('prośba', 'prośby', 'próśb'), ('request', 'requests'))}, "
+          f"{d['active']:.0f} min aktywnie (rozpiętość {span_pl}), "
+          f"{c} {p(c, ('kompaktowanie', 'kompaktowania', 'kompaktowań'), ('compaction', 'compactions'))}, "
           f"cache odbudowany {d['rebuilds']['count']}x ({d['rebuilds']['waste_pct']}% zużycia)",
-          f"session {d['id'][:8]} ({d['project']}): {fmt_tok(d['weighted'])} weighted tokens, {d['calls']} calls, "
-          f"{d['requests']} requests, {d['duration']:.0f} min, {d['compactions']} compactions, "
+          f"session {d['id'][:8]} ({d['project']}): {fmt_tok(d['weighted'])} weighted tokens, "
+          f"{n} {p(n, ('wywołanie', 'wywołania', 'wywołań'), ('call', 'calls'))}, "
+          f"{r} {p(r, ('prośba', 'prośby', 'próśb'), ('request', 'requests'))}, "
+          f"{d['active']:.0f} min active (span {span_pl}), "
+          f"{c} {p(c, ('kompaktowanie', 'kompaktowania', 'kompaktowań'), ('compaction', 'compactions'))}, "
           f"cache rebuilt {d['rebuilds']['count']}x ({d['rebuilds']['waste_pct']}% of usage)")]
     if card["few"]:
         lines.append(L("za mało wywołań, by oceniać nawyki", "too few calls to rate habits"))

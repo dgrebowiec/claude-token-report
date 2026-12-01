@@ -4,7 +4,7 @@ import unittest
 
 from token_report.naming import Namer
 from token_report.pricing import cache_rewrite_waste
-from token_report.stats import (CAUSE_COMPACT, CAUSE_EXPIRED, CAUSE_MODEL, CAUSE_OTHER,
+from token_report.stats import (CAUSE_BG_WAIT, CAUSE_COMPACT, CAUSE_EXPIRED, CAUSE_MODEL, CAUSE_OTHER,
                                 CAUSE_SUB_EXPIRED, aggregate, iter_rebuilds)
 from token_report.transcripts import Call, Prompt, SessionMeta
 
@@ -91,6 +91,92 @@ class RebuildCausesTest(unittest.TestCase):
         (_c, _p, _gap, waste, _ttl), = iter_rebuilds([prev, call])
         full = cache_rewrite_waste(call.tokens, call.model)
         self.assertAlmostEqual(waste, full * 90_000 / 110_000)
+
+    def test_a_cache_hit_with_a_big_write_is_not_a_rebuild(self):
+        prev = _call(0, cache_read=100_000 - 10)
+        call = _call(10, cache_read=100_000 - 10, cache_write=150_000)
+        self.assertEqual(list(iter_rebuilds([prev, call])), [])
+
+    def test_compaction_of_another_file_is_not_the_cause(self):
+        meta = SessionMeta("proj")
+        t = T0 + datetime.timedelta(minutes=1, seconds=30)
+        meta.compactions.append((t, KEY + ("a1",)))  # the subagent compacted
+        calls = [_call(0, cache_write=BIG, one_hour=True), _call(1, cache_read=BIG),
+                 _call(2, cache_write=BIG, one_hour=True)]
+        _stats, causes = self._causes(calls, meta)
+        self.assertEqual(causes[CAUSE_COMPACT], 0)
+        self.assertEqual(causes[CAUSE_OTHER], 1)
+        # and the other way round
+        meta = SessionMeta("proj")
+        meta.compactions.append((t, KEY + (None,)))
+        sub = [_call(0, cache_write=BIG, agent="a1"), _call(1, cache_read=BIG, agent="a1"),
+               _call(2, cache_write=BIG, agent="a1")]
+        _stats, causes = self._causes(sub, meta)
+        self.assertEqual(causes[CAUSE_COMPACT], 0)
+
+    def test_timeline_uses_compactions_of_the_same_file_only(self):
+        from token_report.dashboard.api import _timeline_calls
+        meta = SessionMeta("proj")
+        t = T0 + datetime.timedelta(minutes=1, seconds=30)
+        meta.compactions.append((t, KEY + ("a1",)))
+        calls = [_call(0, cache_write=BIG, one_hour=True), _call(1, cache_read=BIG),
+                 _call(2, cache_write=BIG, one_hour=True)]
+        rows = _timeline_calls(calls, meta, Namer(False))
+        self.assertEqual(rows[2]["rebuild"]["cause"], CAUSE_OTHER)
+        meta.compactions[:] = [(t, KEY + (None,))]
+        rows = _timeline_calls(calls, meta, Namer(False))
+        self.assertEqual(rows[2]["rebuild"]["cause"], CAUSE_COMPACT)
+
+    def test_bg_wait_only_notification_in_the_pause(self):
+        meta = SessionMeta("proj", prompts=[Prompt(T0 + datetime.timedelta(minutes=65), "notif", "done")])
+        calls = [_call(0, cache_write=BIG, one_hour=True),
+                 _call(70, cache_write=BIG, one_hour=True)]
+        stats, causes = self._causes(calls, meta)
+        self.assertEqual(causes[CAUSE_BG_WAIT], 1)
+        self.assertEqual(causes[CAUSE_EXPIRED], 0)
+        self.assertEqual(stats.rebuilds.waste_by_cause[CAUSE_BG_WAIT], stats.rebuilds.waste)
+
+    def test_bg_wait_with_a_request_is_expired(self):
+        for kind in ("prompt", "skill_command"):
+            meta = SessionMeta("proj", prompts=[Prompt(T0 + datetime.timedelta(minutes=65), "notif", "x"),
+                                                Prompt(T0 + datetime.timedelta(minutes=66), kind, "y")])
+            calls = [_call(0, cache_write=BIG, one_hour=True),
+                     _call(70, cache_write=BIG, one_hour=True)]
+            _stats, causes = self._causes(calls, meta)
+            self.assertEqual(causes[CAUSE_EXPIRED], 1, kind)
+            self.assertEqual(causes[CAUSE_BG_WAIT], 0, kind)
+
+    def test_bg_wait_in_a_subagent_is_expired_sub(self):
+        meta = SessionMeta("proj", prompts=[Prompt(T0 + datetime.timedelta(minutes=65), "notif", "x")])
+        calls = [_call(0, cache_write=BIG, agent="a1"), _call(70, cache_write=BIG, agent="a1")]
+        _stats, causes = self._causes(calls, meta)
+        self.assertEqual(causes[CAUSE_SUB_EXPIRED], 1)
+        self.assertEqual(causes[CAUSE_BG_WAIT], 0)
+
+    def test_bg_wait_in_cache_json_timeline_and_outside_avoidable(self):
+        from token_report.dashboard.api import _timeline_calls, cache_json
+        from token_report.tips import avoidable_count, avoidable_waste
+        meta = SessionMeta("proj", prompts=[Prompt(T0 + datetime.timedelta(minutes=65), "notif", "x")])
+        calls = [_call(0, cache_write=BIG, one_hour=True), _call(70, cache_write=BIG, one_hour=True)]
+        stats, _c = self._causes(calls, meta)
+        row = {c["key"]: c for c in cache_json(stats)["rebuilds"]["by_cause"]}["bg_wait"]
+        self.assertEqual(row["count"], 1)
+        self.assertTrue(row["name"])
+        self.assertEqual(avoidable_waste(stats.rebuilds), 0)
+        self.assertEqual(avoidable_count(stats.rebuilds), 0)
+        rows = _timeline_calls(calls, meta, Namer(False))
+        self.assertEqual(rows[1]["rebuild"]["cause"], CAUSE_BG_WAIT)
+
+    def test_cache_json_avoidable_pct_is_the_habit_card_cost(self):
+        from token_report.dashboard.api import cache_json
+        from token_report.tips import avoidable_waste
+        from token_report.formatting import pct
+        calls = [_call(0, cache_write=BIG, one_hour=True), _call(1, cache_read=BIG),
+                 _call(70, cache_write=BIG, one_hour=True)]
+        stats, _c = self._causes(calls)
+        rb = cache_json(stats)["rebuilds"]
+        self.assertGreater(rb["avoidable_pct"], 0)
+        self.assertAlmostEqual(rb["avoidable_pct"], pct(avoidable_waste(stats.rebuilds), stats.weighted), 2)
 
 
 class TurnsAndOverheadTest(unittest.TestCase):

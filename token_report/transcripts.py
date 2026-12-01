@@ -23,11 +23,37 @@ class TranscriptFile(NamedTuple):
     agent_id: Optional[str]  # None for the main conversation
 
 
+class Compaction(NamedTuple):
+    """one `compact_boundary` record: when, in which file, and what `compactMetadata` says
+    (None where an old transcript has no such field)"""
+    time: datetime.datetime
+    file_key: FileKey
+    trigger: Optional[str] = None  # "manual" / "auto"
+    pre: Optional[int] = None  # tokens of the conversation the summary was made from
+    post: Optional[int] = None  # tokens after the compaction
+    duration_ms: Optional[int] = None  # how long the summarising call took
+
+
+def _compaction(t: datetime.datetime, file_key: FileKey, meta: Any) -> Compaction:
+    meta = meta if isinstance(meta, dict) else {}
+
+    def num(key: str) -> Optional[int]:
+        v = meta.get(key)
+        return int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0 else None
+    trigger = meta.get("trigger")
+    return Compaction(t, file_key, trigger if isinstance(trigger, str) else None,
+                      num("preTokens"), num("postTokens"), num("durationMs"))
+
+
 class Prompt(NamedTuple):
     time: datetime.datetime
-    kind: str  # "prompt" (typed by the user), "command" (a slash command: /clear, /compact, /skill)
-    # or "notif" (background task notification). Only "prompt" is a user request.
+    kind: str  # "prompt" (typed by the user), "skill_command" (/name of a skill listed in the session,
+    # e.g. /koordynator plan.md), "command" (other slash commands: /clear, /compact, /model opus)
+    # or "notif" (background task notification). The kinds in REQUEST_KINDS are user requests.
     text: str
+
+
+REQUEST_KINDS = ("prompt", "skill_command")  # the Prompt kinds that count as a user request
 
 
 @dataclass
@@ -36,7 +62,7 @@ class SessionMeta:
     cwd: Optional[str] = None
     topic: str = ""  # the first real request
     prompts: List[Prompt] = field(default_factory=list)
-    compactions: List[Tuple[datetime.datetime, FileKey]] = field(default_factory=list)
+    compactions: List[Compaction] = field(default_factory=list)
     git_branch: Optional[str] = None
     version: Optional[str] = None  # of Claude Code
     ultracode: List[datetime.datetime] = field(default_factory=list)  # when it was switched on
@@ -287,7 +313,7 @@ class _Loader:
             if kind == "user" and record.get("isCompactSummary"):
                 sess.continued.add(file_key)  # a continuation after a compact / resume
         if kind == "system" and record.get("subtype") == "compact_boundary":
-            sess.compactions.append((t, file_key))
+            sess.compactions.append(_compaction(t, file_key, record.get("compactMetadata")))
         elif kind == "assistant":
             self._assistant(message, record, t, tf, file_key, bool(tf.agent_id) or sidechain)
         elif kind == "user":
@@ -411,15 +437,28 @@ class _Loader:
             out.append(call)
         out.sort(key=lambda c: c.time)
         _link_calls(out, self.sessions)
+        for sess in self.sessions.values():
+            _mark_skill_commands(sess)
         return out, self.sessions
+
+
+def _mark_skill_commands(sess: SessionMeta) -> None:
+    """a slash command naming a skill of the session is a request (`skill_command`); done after
+    loading, because the skill listing can come later in the file than the command"""
+    if not sess.skills:
+        return
+    sess.prompts = [p._replace(kind="skill_command")
+                    if p.kind == "command" and p.text.startswith("/")
+                    and p.text.split()[0].lstrip("/") in sess.skills else p
+                    for p in sess.prompts]
 
 
 def _link_calls(calls: List[Call], sessions: Dict[SessionKey, SessionMeta]) -> None:
     """fills prev, next, later and ttl_before of the calls (sorted by time), file by file"""
     compactions: Dict[FileKey, List[datetime.datetime]] = {}
     for meta in sessions.values():
-        for t, file_key in meta.compactions:
-            compactions.setdefault(file_key, []).append(t)
+        for comp_item in meta.compactions:
+            compactions.setdefault(comp_item[1], []).append(comp_item[0])
     by_file: Dict[FileKey, List[Call]] = {}
     for call in calls:
         by_file.setdefault(call.file_key, []).append(call)

@@ -28,10 +28,8 @@ All notable changes to this project are documented here. The format follows
 - Starting the dashboard on a port where it already runs opens the running one instead of failing
   (a `--private` request is never served by a server without `--private`).
 - `--session ID|current` opens a session directly (`current` = newest session of this directory's project).
-- Optional Claude Code commands, never installed automatically: a plugin in this repository
-  (`/token:dashboard`, `/token:session`, `/token:optimize`) or `claude-token-report install-skills`
-  (`/token-dashboard`, ...; `--dry-run`, `--uninstall`, asks [y/N]). `claude-token-report skill-data
-  session|optimize` prints the short summaries they use. The one-time notice now mentions them.
+- Language switch `PL | EN` in the dashboard header (remembered in the browser; `-l` sets the default)
+  and raw token counts in brackets next to the weighted ones.
 - Pricing for Fable 5.2 and Mythos 5.2; Sonnet 5.5 as a reference model.
 - `--no-news` and a what's-new notice at the top of the reports (a week in the terminal, a day in HTML).
 
