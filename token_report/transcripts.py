@@ -189,7 +189,7 @@ def project_slug(cwd: str) -> str:
     """the folder name Claude Code gives a working directory under <root>: every character
     other than a letter or digit becomes '-' (/home/me/my.app -> -home-me-my-app,
     C:\\Users\\x\\proj -> C--Users-x-proj)"""
-    if not re.match(r"^(?:[A-Za-z]:[\\/]|\\\\)", cwd):  # a Windows path (C:\\Users\\x) is already absolute
+    if not re.match(r"^(?:[A-Za-z]:[\\/]|[\\/])", cwd):  # /home/x, C:\\Users\\x, \\\\server: already absolute
         cwd = os.path.abspath(cwd)
     return re.sub(r"[^A-Za-z0-9]", "-", cwd)
 

@@ -111,9 +111,10 @@ def _display_path(path: str, cwd: Optional[str], namer: Namer) -> str:
     if namer.private:
         return namer.file(path)
     if cwd:
+        cwd = os.path.normpath(cwd)  # C:/x and C:\\x alike on Windows
         full = os.path.normpath(os.path.join(cwd, os.path.expanduser(path)))
         if full.startswith(cwd.rstrip(os.sep) + os.sep):
-            return os.path.relpath(full, cwd)
+            return os.path.relpath(full, cwd).replace(os.sep, "/")  # src/app.py on every system
         return home_relative(full)
     return home_relative(path)
 

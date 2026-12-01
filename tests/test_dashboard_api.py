@@ -20,7 +20,7 @@ from token_report.session_detail import session_detail
 from token_report.stats import FEW_CALLS, SessionStats, Stats, aggregate
 from token_report.tools_usage import tool_usage
 from token_report.tooltips import HELP
-from token_report.transcripts import load
+from token_report.transcripts import _parse_time, load
 from token_report.waste import CHARS_PER_TOKEN
 
 OTHER_PROJECT = "-home-user-secretapp"
@@ -842,7 +842,7 @@ class SessionSpanTest(unittest.TestCase):
             _assistant(day + 63, "d2d", _usage(cache_read=10_000, write=100)),
         ])
         cls.store = api.DataStore(cls.root)
-        cls.d1 = api.local_day(api.datetime.datetime.fromisoformat(_ts(1)))
+        cls.d1 = api.local_day(_parse_time(_ts(1)))
         cls.d2 = cls.d1 + api.datetime.timedelta(days=1)
 
     @classmethod
