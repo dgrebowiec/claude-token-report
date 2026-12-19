@@ -51,25 +51,28 @@ class ScoreHintTest(unittest.TestCase):
 DASH = CHARTS.parent / "dashboard.js"
 
 
-class RawBracketTest(unittest.TestCase):
-    def test_no_raw_switch_bracket_always_on(self):
-        """no "raw" switch in the header; the bracket does not depend on any state"""
+class RawTokensTest(unittest.TestCase):
+    def test_no_raw_switch(self):
+        """no "raw" switch in the header: both numbers are always shown"""
         src = DASH.read_text(encoding="utf-8")
         self.assertEqual(len(re.findall(r"\braw_short: '", src)), 2)
         for gone in ("raw_on", "raw_off", "ctr-raw", "toggleRaw", "rawOn", "raw-btn"):
             self.assertNotIn(gone, src)
         self.assertNotIn("raw-btn", (DASH.parent / "dashboard.css").read_text(encoding="utf-8"))
-        self.assertIn("wtok: wtok", src)
 
-    def test_views_use_raw_only_where_api_gives_it(self):
-        """the bracket is added in the views listed in the plan, not on tool or habit costs"""
+    def test_views_show_weighted_and_raw_side_by_side(self):
+        """every token table has both columns, every cost "per something" both numbers"""
         src = VIEWS.read_text(encoding="utf-8")
-        # tables with their own "raw" column (context, ranks, session list) show no bracket; the rest do
-        self.assertEqual(src.count("fmt: wcol"), 2)  # session top calls, session models
-        self.assertNotIn("[wcol(v, r), h('small.muted-s'", src)
-        self.assertIn("D.wtok(c.weighted, c.raw)", src)  # call tooltip on the session timeline
-        self.assertIn("r.long_raw", src)
-        self.assertNotIn("result_cost', label: t('col_cost'), num: true, fmt: wcol", src)
+        self.assertIn("{ key: wk || 'weighted', label: t('col_weighted')", src)
+        self.assertIn("{ key: rk || 'raw', label: t('col_raw')", src)
+        self.assertNotRegex(src, r"key: 'weighted', label[^}]*fmt: tok[^}]*}")  # only through wrCols()
+        for col in ("result_cost', label: t('col_cost')", "per_run', label", "per_load', label"):
+            for found in re.findall(r"key: '" + re.escape(col) + r"[^}]*}", src):
+                self.assertIn("pairFmt(", found)
+
+    def test_views_start_after_they_are_registered(self):
+        """views.js loads after dashboard.js: an earlier start draws the "coming soon" placeholder"""
+        self.assertIn("document.addEventListener('DOMContentLoaded', start)", DASH.read_text(encoding="utf-8"))
 
 
 class CacheTextsTest(unittest.TestCase):
@@ -115,8 +118,8 @@ class StepTwelveTextsTest(unittest.TestCase):
         views = VIEWS.read_text(encoding="utf-8")
         self.assertIn("d.skills.mean_unused_tokens", views)
         self.assertNotIn("d.skills.unused_tokens", views)
-        self.assertIn("na rozmowę)", views)
-        self.assertIn("per conversation)", views)
+        self.assertIn("na główną rozmowę)", views)
+        self.assertIn("per main conversation)", views)
         self.assertNotIn("Poniżej ok. 5%", views)
         from token_report.tooltips import HELP
         for lang_text in (HELP["weighted"][0], HELP["weight"][0], HELP["mweight"][0]):

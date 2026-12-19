@@ -16,7 +16,7 @@ from typing import (TYPE_CHECKING, Any, Dict, Iterable, Iterator, List, Mapping,
                     Optional, Set, Tuple)
 
 from .classify import call_activities, classify_tool
-from .waste import ToolResult, iter_tool_results, result_weight
+from .waste import ToolResult, iter_tool_results, result_raw, result_weight
 
 if TYPE_CHECKING:
     from .naming import Namer
@@ -51,7 +51,9 @@ class ToolRow:
     session_keys: Set["SessionKey"] = field(default_factory=set)
     sizes: List[int] = field(default_factory=list)  # estimated tokens of the known results
     weighted: float = 0.0  # share of the weighted tokens of the calls that used it
+    raw: float = 0.0  # the same share of their raw tokens
     result_cost: float = 0.0  # weighted tokens of writing and re-reading its results
+    result_raw: float = 0.0  # raw tokens of the same
     details: Dict[str, int] = field(default_factory=dict)  # Skill: skill -> uses; Agent: type
     activities: Dict[str, int] = field(default_factory=dict, repr=False)  # activity -> uses
 
@@ -95,23 +97,23 @@ def _detail(res: ToolResult, namer: Optional["Namer"]) -> Optional[str]:
     return None
 
 
-def iter_tool_weights(calls: Iterable["Call"], sessions: Optional[Mapping[Any, Any]] = None
-                      ) -> Iterator[Tuple[ToolResult, float]]:
-    """(tool result, its share of its call's weighted tokens) for every tool use"""
+def iter_tool_shares(calls: Iterable["Call"], sessions: Optional[Mapping[Any, Any]] = None
+                     ) -> Iterator[Tuple[ToolResult, float]]:
+    """(tool result, its share of its call, 0..1) for every tool use"""
     shares: Dict[int, Dict[Any, float]] = {}  # id(call) -> tool id -> share of the call
     for res in iter_tool_results(calls, sessions):
         call = res.call
         if id(call) not in shares:
             shares[id(call)] = {tid: share for tid, (_, share)
                                 in zip(call.tools, call_activities(call))}
-        yield res, call.weighted * shares[id(call)][res.tool_id]
+        yield res, shares[id(call)][res.tool_id]
 
 
 def tool_usage(calls: Iterable["Call"], namer: Optional["Namer"] = None,
                sessions: Optional[Mapping[Any, Any]] = None) -> List[ToolRow]:
     """one row per tool, the most expensive results first"""
     rows: Dict[str, ToolRow] = {}
-    for res, weighted in iter_tool_weights(calls, sessions):
+    for res, share in iter_tool_shares(calls, sessions):
         call = res.call
         key, name, server = tool_key(res.name, namer)
         row = rows.get(key)
@@ -126,10 +128,12 @@ def tool_usage(calls: Iterable["Call"], namer: Optional["Namer"] = None,
             row.activities[act] = row.activities.get(act, 0) + 1
             row.activity = max(row.activities, key=lambda k: row.activities[k])
         row.session_keys.add(call.session_key)
-        row.weighted += weighted
+        row.weighted += call.weighted * share
+        row.raw += call.raw * share
         if res.tokens is not None:
             row.sizes.append(res.tokens)
             row.result_cost += result_weight(res.tokens, res)
+            row.result_raw += result_raw(res.tokens, res)
         detail = _detail(res, namer)
         if detail:
             row.details[detail] = row.details.get(detail, 0) + 1
@@ -146,6 +150,7 @@ class TopResult(NamedTuple):
     result_cost: float
     input: str  # short description of the input ("" when hidden)
     hidden: bool  # the input is hidden by --private
+    result_raw: float = 0.0
 
 
 def _short(text: str) -> str:
@@ -201,7 +206,7 @@ def top_results(calls: Iterable["Call"], n: int, namer: Optional["Namer"] = None
         text, hidden = describe_input(str(res.name), res.input, namer)
         out.append(TopResult(key, name, res.call, res.tokens or 0,
                              result_weight(res.tokens or 0, res),
-                             text, hidden))
+                             text, hidden, result_raw(res.tokens or 0, res)))
     return out
 
 
@@ -210,5 +215,6 @@ def tool_totals(rows: Iterable[ToolRow]) -> Dict[str, Any]:
     return {"uses": sum(r.uses for r in rows), "results": sum(r.results for r in rows),
             "tokens": sum(r.tokens for r in rows),
             "result_cost": sum(r.result_cost for r in rows),
+            "result_raw": sum(r.result_raw for r in rows), "raw": sum(r.raw for r in rows),
             "weighted": sum(r.weighted for r in rows)}
 

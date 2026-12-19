@@ -9,13 +9,16 @@ from __future__ import annotations
 import collections
 import dataclasses
 import datetime
+import os
 import re
 import statistics
 import threading
-from typing import Any, Callable, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
+from typing import Any, Callable, Container, Dict, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 from .. import __version__
 from . import trends as _trends
+from ..definitions import KINDS, definition
+from ..agents_usage import AgentRun, SkillCost, SkillEvent, SkillUse, agent_runs, skill_usage
 from ..classify import activity_name
 from ..formatting import pct, side_name
 from ..habits import Habit, habits, habits_json as _card_json
@@ -27,18 +30,21 @@ from ..report_text import cause_name
 from ..session_detail import SessionDetail, effort_name, session_detail, ultracode_text
 from ..stats import (CAUSES, CTX_BUCKETS, FEW_CALLS, LONG_CONTEXT, Bucket, Period, Stats, TTL_PAST, TTL_WITHIN,
                      _in_span, aggregate, cache_hit, cache_write_share, ctx_growth, day_range, filled_periods, iter_rebuilds, rate_compactions,
+                     rewritten_tokens,
                      rebuild_cause, ttl_kind_main, ttl_kind_sub, MAX_TIMELINE_DAYS)
 from ..tips import avoidable_waste
 from ..tooltips import HELP
-from ..tools_usage import (ToolRow, TopResult, describe_input, iter_tool_weights, tool_key,
+from ..tools_usage import (ToolRow, TopResult, describe_input, iter_tool_shares, tool_key,
                            tool_totals, tool_usage, top_results)
 from ..transcripts import REQUEST_KINDS, Call, SessionKey, SessionMeta, load
-from ..waste import advice, bash_note, iter_tool_results, skills_note
+from ..waste import CHARS_PER_TOKEN, advice, bash_note, iter_tool_results, skills_note
 from .. import work as _work
 
 FILTER_KEYS = ("from", "to", "project", "model")
 TOP_FILES = 10  # re-read files listed by /api/cache
 TOP_RESULTS = 20  # largest single tool results listed by /api/tools
+TOP_AGENT_RUNS = 1000  # single subagent runs listed by /api/agents, the costliest first
+TOP_SKILL_SESSIONS = 100  # sessions listed for one skill by /api/agents, the costliest first
 TOP_LONG_SESSIONS = 15  # sessions with a long context listed by /api/context
 SESSION_TOP_RESULTS = 10  # largest tool results of one session
 SESSION_SORTS = ("start", "duration", "active", "calls", "weighted", "sub_pct", "max_context", "compactions",
@@ -92,6 +98,13 @@ def _ranked(buckets: Mapping[str, Bucket], total: float,
     return [_bucket_json(k, name(k), b, total) for k, b in rows]
 
 
+def _sides_json(stats: Stats) -> List[Dict[str, Any]]:
+    """main conversation / subagents"""
+    total = stats.weighted
+    return [dict(_bucket_json(k, side_name(k), b, total), avg_context=int(b.avg_context))
+            for k, b in sorted(stats.by_side.items())]
+
+
 class DataStore:
     """Calls of the dashboard, loaded once (whole history or the last `days` days).
     All methods are safe to call from the server's threads."""
@@ -142,6 +155,7 @@ class DataStore:
     # trends per (filters, split); series per (name, filters); work per (filters, split, today)
     _stats = property(lambda self: self._cache("stats"))
     _tools = property(lambda self: self._cache("tools"))
+    _agents = property(lambda self: self._cache("agents"))
     _habits = property(lambda self: self._cache("habits"))
     _session_rows = property(lambda self: self._cache("session_rows"))
     _session_json = property(lambda self: self._cache("session_json"))
@@ -228,6 +242,44 @@ class DataStore:
                        top_results(calls, TOP_RESULTS, self.namer, self.sessions))
                 self._tools[f] = out
             return out
+
+    def agents(self, f: Filters) -> Tuple[List[AgentRun], List[SkillUse], List[SkillEvent]]:
+        """agent_runs() and skill_usage() of the filtered calls, cached like stats()"""
+        with self._lock:
+            cached = self._agents.get(f)
+            if cached is not None:
+                return cached
+        calls = self.select(f)
+        with self._lock:  # the Namer is shared and not thread-safe
+            out = self._agents.get(f)
+            if out is None:
+                runs = agent_runs(calls, self.namer)
+                out = (runs, *skill_usage(calls, self.sessions, self.namer, (f.from_, f.to), runs))
+                self._agents[f] = out
+            return out
+
+    def definition(self, query: Mapping[str, Sequence[str]]) -> Dict[str, Any]:
+        """the JSON of /api/definition?kind=skill|agent&name=…: the full text of one skill or agent.
+        KeyError for a name that is not in the transcripts and always with --private; `text` is
+        null when the text is nowhere on this computer (a built-in skill or agent)"""
+        unknown = set(query) - {"kind", "name"}
+        kind, name = _one(query, "kind"), _one(query, "name")
+        if unknown or kind not in KINDS or not name:
+            raise FilterError(L("podaj kind=skill albo kind=agent oraz name", "give kind=skill or kind=agent, and name"))
+        with self._lock:
+            sessions = dict(self.sessions)
+        if self.private or not any((kind, name) in m.descriptions or
+                                   (kind == "skill" and any(x.folder == name for x in m.skill_loads))
+                                   for m in sessions.values()):
+            raise KeyError(name)
+        found = definition(kind, name, sessions, os.path.dirname(os.path.abspath(self.root)))
+        if found is None:
+            return {"kind": kind, "name": name, "text": None}
+        home = os.path.expanduser("~")
+        path = "~" + found.path[len(home):] if found.path.startswith(home + os.sep) else found.path
+        return {"kind": kind, "name": name, "text": found.text, "source": found.source, "path": path,
+                "time": _iso(found.time) if found.time else None, "cut": found.cut,
+                "tokens": int(len(found.text) / CHARS_PER_TOKEN)}
 
     def habits(self, f: Filters) -> List[Habit]:
         """the habit card of the filtered calls, cached like stats()"""
@@ -636,7 +688,8 @@ def timeline_json(stats: Stats, span: Optional[Tuple[datetime.date, datetime.dat
         periods.append({"key": p.date.isoformat() if p.date else label, "label": label,
                         **({"days": cover[i]["days"], "partial": cover[i]["partial"]} if cover else {}),
                         "weighted": _r(p.weighted), "raw": p.raw, "calls": p.calls,
-                        "weighted_by_type": {t: _r(p.weighted_by_type[t]) for t in TOKEN_TYPES}})
+                        "weighted_by_type": {t: _r(p.weighted_by_type[t]) for t in TOKEN_TYPES},
+                        "raw_by_type": {t: p.tokens[t] for t in TOKEN_TYPES}})
     return {"kind": kind, "periods": periods}
 
 
@@ -689,29 +742,41 @@ def _rounded(values: Sequence[Optional[float]], digits: int = 1) -> List[Optiona
 
 
 def _top_series(axis: Axis, sums: Mapping[str, List[float]], order: Sequence[str],
-                name: Callable[[str], str] = str) -> List[Dict[str, Any]]:
-    """one series per key of the first TOP_SERIES of `order`, the other keys summed as "other"""
+                name: Callable[[str], str] = str,
+                raw: Optional[Mapping[str, List[float]]] = None) -> List[Dict[str, Any]]:
+    """one series per key of the first TOP_SERIES of `order`, the other keys summed as "other";
+    with `raw` (raw tokens of the same keys) every series also carries its raw values"""
     head = [k for k in order if k in sums][:TOP_SERIES]
-    out = [{"key": k, "name": name(k), "values": _rounded(sums[k])} for k in head]
-    rest = axis.zeros()
-    for k, values in sums.items():
-        if k not in head:
-            rest = [a + b for a, b in zip(rest, values)]
+
+    def rest_of(by_key: Mapping[str, List[float]]) -> List[float]:
+        rest = axis.zeros()
+        for k, values in by_key.items():
+            if k not in head:
+                rest = [a + b for a, b in zip(rest, values)]
+        return rest
+
+    def line(key: str, label: str, values: List[float], raws: Optional[List[float]]) -> Dict[str, Any]:
+        out = {"key": key, "name": label, "values": _rounded(values)}
+        return out if raws is None else dict(out, raw=_rounded(raws, 0))
+
+    out = [line(k, name(k), sums[k], raw[k] if raw else None) for k in head]
+    rest = rest_of(sums)
     if any(rest):
-        out.append({"key": "", "name": L("inne", "other"), "values": _rounded(rest)})
+        out.append(line("", L("inne", "other"), rest, rest_of(raw) if raw else None))
     return out
 
 
 def cache_series(stats: Stats, calls: List[Call], span: Optional[Tuple[datetime.date, datetime.date]] = None) -> Dict[str, Any]:
     """cache hit (% of the context) and the extra of cache rewrites per day / week"""
     axis = Axis(stats, span)
-    waste, count = axis.zeros(), [0] * len(axis)
-    for call, _, _, extra, _ in iter_rebuilds(calls):
+    waste, count, rewritten = axis.zeros(), [0] * len(axis), axis.zeros()
+    for call, prev, _, extra, _ in iter_rebuilds(calls):
         i = axis.index(call.time)
         waste[i] += extra
         count[i] += 1
+        rewritten[i] += rewritten_tokens(call, prev)
     hit = [cache_hit(p.tokens) for p in axis.periods]
-    return axis.json(hit=_rounded(hit), rebuilds=count, waste=_rounded(waste),
+    return axis.json(hit=_rounded(hit), rebuilds=count, waste=_rounded(waste), rewritten=_rounded(rewritten, 0),
                      waste_pct=_rounded([pct(w, p.weighted) for w, p in zip(waste, axis.periods)], 2))
 
 
@@ -719,7 +784,7 @@ def context_series(stats: Stats, calls: List[Call], span: Optional[Tuple[datetim
     """average and largest context and the average cost of a call, all of the main conversation"""
     axis = Axis(stats, span)
     ctx_sum, ctx_n, ctx_max = axis.zeros(), [0] * len(axis), [0] * len(axis)
-    w_sum = axis.zeros()
+    w_sum, r_sum = axis.zeros(), axis.zeros()
     for c in calls:
         if c.is_subagent:
             continue
@@ -728,10 +793,12 @@ def context_series(stats: Stats, calls: List[Call], span: Optional[Tuple[datetim
         ctx_n[i] += 1
         ctx_max[i] = max(ctx_max[i], c.context)
         w_sum[i] += c.weighted
+        r_sum[i] += c.raw
     return axis.json(
         avg_context=[int(round(s / n)) if n else None for s, n in zip(ctx_sum, ctx_n)],
         max_context=[m if n else None for m, n in zip(ctx_max, ctx_n)],
-        avg_weighted=_rounded([s / n if n else None for s, n in zip(w_sum, ctx_n)]))
+        avg_weighted=_rounded([s / n if n else None for s, n in zip(w_sum, ctx_n)]),
+        avg_raw=_rounded([s / n if n else None for s, n in zip(r_sum, ctx_n)], 0))
 
 
 def tools_series(stats: Stats, calls: List[Call], rows: Sequence[ToolRow],
@@ -739,16 +806,18 @@ def tools_series(stats: Stats, calls: List[Call], rows: Sequence[ToolRow],
     """weighted tokens of the largest tools (by weighted tokens) and the result tokens"""
     axis = Axis(stats, span)
     sums: Dict[str, List[float]] = {}
+    raws: Dict[str, List[float]] = {}
     names = {r.key: r.name for r in rows}
     results = [0] * len(axis)
-    for res, weighted in iter_tool_weights(calls):
+    for res, share in iter_tool_shares(calls):
         i = axis.index(res.call.time)
         key = tool_key(res.name, namer)[0]
-        sums.setdefault(key, axis.zeros())[i] += weighted
+        sums.setdefault(key, axis.zeros())[i] += res.call.weighted * share
+        raws.setdefault(key, axis.zeros())[i] += res.call.raw * share
         if res.tokens is not None:
             results[i] += res.tokens
     order = [r.key for r in sorted(rows, key=lambda r: (-r.weighted, r.key))]
-    return axis.json(tools=_top_series(axis, sums, order, lambda k: names.get(k, k)),
+    return axis.json(tools=_top_series(axis, sums, order, lambda k: names.get(k, k), raws),
                      result_tokens=results)
 
 
@@ -758,13 +827,18 @@ def models_series(stats: Stats, calls: List[Call], project_of: Mapping[SessionKe
     axis = Axis(stats, span)
     models: Dict[str, List[float]] = {}
     projects: Dict[str, List[float]] = {}
+    models_raw: Dict[str, List[float]] = {}
+    projects_raw: Dict[str, List[float]] = {}
     for c in calls:
         i = axis.index(c.time)
+        project = project_of.get(c.session_key, "")
         models.setdefault(c.model, axis.zeros())[i] += c.weighted
-        projects.setdefault(project_of.get(c.session_key, ""), axis.zeros())[i] += c.weighted
+        models_raw.setdefault(c.model, axis.zeros())[i] += c.raw
+        projects.setdefault(project, axis.zeros())[i] += c.weighted
+        projects_raw.setdefault(project, axis.zeros())[i] += c.raw
     rank = lambda b: [k for k, _ in sorted(b.items(), key=lambda kv: -kv[1].weighted)]  # noqa: E731
-    return axis.json(models=_top_series(axis, models, rank(stats.by_model)),
-                     projects=_top_series(axis, projects, rank(stats.by_project)))
+    return axis.json(models=_top_series(axis, models, rank(stats.by_model), raw=models_raw),
+                     projects=_top_series(axis, projects, rank(stats.by_project), raw=projects_raw))
 
 
 def sessions_series(stats: Stats, rows: Sequence[Mapping[str, Any]],
@@ -805,12 +879,15 @@ def _part_json(first: datetime.date, last: datetime.date, units: Sequence[_work.
     """one side of the before / after comparison: [first, last] in local calendar days"""
     days = max(0, (last - first).days + 1)
     weighted = sum(c.weighted for c in calls)
+    raw = sum(c.raw for c in calls)
     work = _work.totals(units)
     return {
         "from": first.isoformat(), "to": last.isoformat(), "days": days,
         "active_days": len({local_day(c.time) for c in calls}),
         "calls": len(calls), "weighted": _r(weighted),
         "weighted_per_day": _r(weighted / days) if days else None,
+        "raw": raw, "raw_per_day": _r(raw / days, 0) if days else None,
+        "per_unit_raw": {m: _rounded([_work.per_unit(raw, n)], 0)[0] for m, n in work.items()},
         "work": work,
         "work_per_day": {m: (_r(n / days, 2) if days else None) for m, n in work.items()},
         "per_unit": {m: _rounded([_work.per_unit(weighted, n)])[0] for m, n in work.items()},
@@ -831,9 +908,11 @@ def work_json(stats: Stats, calls: List[Call], sessions: Mapping[SessionKey, Ses
     per_bucket = {m: [0] * len(axis) for m in _work.MEASURES}
     for u in units:
         per_bucket[u.measure][axis.index(u.time)] += u.amount
-    tokens = [p.weighted for p in axis.periods]
+    tokens, raws = [p.weighted for p in axis.periods], [p.raw for p in axis.periods]
     series = axis.json(
-        weighted=_rounded(tokens),
+        weighted=_rounded(tokens), raw=raws,
+        per_unit_raw={m: _rounded([_work.per_unit(w, n) for w, n in zip(raws, v)], 0)
+                      for m, v in per_bucket.items()},
         work=per_bucket,
         per_unit={m: _rounded([_work.per_unit(w, n) for w, n in zip(tokens, v)])
                   for m, v in per_bucket.items()})
@@ -886,7 +965,8 @@ def work_json(stats: Stats, calls: List[Call], sessions: Mapping[SessionKey, Ses
         "few_units": _work.FEW_UNITS,
         "totals": work,
         "commit_warning": _work.commit_warning(work),
-        "weighted": _r(weighted),
+        "weighted": _r(weighted), "raw": stats.raw,
+        "per_unit_raw": {m: _rounded([_work.per_unit(stats.raw, n)], 0)[0] for m, n in work.items()},
         "per_unit": {m: _rounded([_work.per_unit(weighted, n)])[0] for m, n in work.items()},
         "per_mtok": {m: _rounded([_work.per_mtok(weighted, n)], 2)[0] for m, n in work.items()},
         "series": series,
@@ -910,6 +990,7 @@ def overview_json(stats: Stats, store: Optional[DataStore] = None,
     if store is not None:
         w = store.work_of(f or Filters())
         work = {"tasks": w["totals"]["tasks"], "per_task": w["per_unit"]["tasks"],
+                "per_task_raw": w["per_unit_raw"]["tasks"],
                 "definition": _work.measure_definition("tasks") + L(
                     " Liczba obejmuje wszystkie tokeny okresu, także rozmów bez efektu.",
                     " The figure covers all tokens of the period, including conversations with no result.")}
@@ -924,8 +1005,7 @@ def overview_json(stats: Stats, store: Optional[DataStore] = None,
                    for row in _ranked(stats.by_model, total)],
         **_model_warnings(stats),
         "projects": _ranked(stats.by_project, total),
-        "sides": [dict(_bucket_json(k, side_name(k), b, total), avg_context=int(b.avg_context))
-                  for k, b in sorted(stats.by_side.items())],
+        "sides": _sides_json(stats),
         "agent_types": [dict(row, avg_context=int(stats.by_agent_type[row["key"]].avg_context))
                         for row in _ranked(stats.by_agent_type, total)],
     }
@@ -946,7 +1026,7 @@ def cache_json(stats: Stats, store: Optional[DataStore] = None,
     top = []
     for e in rb.top:
         session_key = e.file_key[:2]
-        top.append({"waste": _r(e.waste), "time": e.time.astimezone().isoformat(timespec="seconds"),
+        top.append({"waste": _r(e.waste), "rewritten": int(e.rewritten), "time": e.time.astimezone().isoformat(timespec="seconds"),
                     "session": session_key[1], "project": project_of.get(session_key, ""),
                     "subagent": e.file_key[2] is not None, "context": e.context,
                     "gap_minutes": _r(e.gap_minutes), "cause": e.cause,
@@ -959,13 +1039,15 @@ def cache_json(stats: Stats, store: Optional[DataStore] = None,
         "cache_hit": None if hit is None else _r(hit),
         "cache_write_share": _r(cache_write_share(stats)),
         "tokens": {t: stats.tokens[t] for t in TOKEN_TYPES},
+        "weighted_by_type": {t: _r(stats.weighted_by_type[t]) for t in TOKEN_TYPES},
         "compact": {"warm": stats.compact.warm, "cold": stats.compact.cold,
                     "unknown": stats.compact.unknown, "extra": _r(stats.compact.extra)},
         "rebuilds": {
-            "count": rb.count, "waste": _r(rb.waste), "waste_pct": _r(pct(rb.waste, total), 2),
+            "count": rb.count, "rewritten": int(rb.rewritten), "waste": _r(rb.waste), "waste_pct": _r(pct(rb.waste, total), 2),
             "avoidable_pct": _r(pct(avoidable_waste(rb), total), 2),
             "by_cause": [{"key": c, "name": cause_name(c), "count": rb.by_cause[c],
-                          "waste": _r(rb.waste_by_cause[c])} for c in CAUSES],
+                          "waste": _r(rb.waste_by_cause[c]),
+                          "rewritten": int(rb.rewritten_by_cause[c])} for c in CAUSES],
             "by_gap": [{"key": key, "name": name, "count": rb.by_ttl_gap[key]} for key, name in
                        ((TTL_WITHIN, L("w czasie życia cache", "within cache lifetime")),
                         (TTL_PAST, L("po czasie życia cache", "past cache lifetime")))],
@@ -978,6 +1060,7 @@ def cache_json(stats: Stats, store: Optional[DataStore] = None,
                     "pct": _r(pct(rr.repeats, rr.reads)) if rr.reads else 0.0,
                     "files": [{"name": n, "count": k} for n, k in rr.files.most_common(TOP_FILES)]},
         "overhead": {"tokens": int(stats.overhead_tokens), "weighted": _r(stats.overhead_weighted),
+                     "raw": int(stats.overhead_raw),
                      "pct": _r(pct(stats.overhead_weighted, total), 2)},
     }
 
@@ -991,6 +1074,8 @@ def context_json(stats: Stats, store: Optional[DataStore] = None,
         buckets.append({"key": name, "calls": b.calls, "weighted": _r(b.weighted),
                         "raw": int(round(b.raw)), "reading": _r(b.reading),
                         "avg_weighted": _r(b.weighted / b.calls) if b.calls else 0.0,
+                        "avg_raw": _r(b.raw / b.calls, 0) if b.calls else 0.0,
+                        "reading_raw": int(b.reading_raw),
                         "share": _r(pct(b.weighted, total), 2)})
     lc = stats.long_context
     growth = ctx_growth(stats)
@@ -1001,7 +1086,7 @@ def context_json(stats: Stats, store: Optional[DataStore] = None,
         "series": store.series("context", f or Filters(), context_series) if store else None,
         "few_calls": FEW_CALLS,
         "by_context": buckets,
-        "long_buckets_weighted": _r(long_w),
+        "long_buckets_weighted": _r(long_w), "long_buckets_raw": int(stats.long_context_raw()),
         "long_buckets_pct": _r(pct(long_w, total), 2),
         "long_buckets_sub_pct": _r(pct(long_sub, long_w), 2),
         "long_context": {"threshold": LONG_CONTEXT, "calls": lc.calls, "weighted": _r(lc.weighted),
@@ -1038,7 +1123,7 @@ def _tool_row_json(row: ToolRow, total: float) -> Dict[str, Any]:
             "uses": row.uses, "sessions": row.sessions, "results": row.results,
             "tokens": row.tokens, "median": _r(row.median), "max": row.max,
             "weighted": _r(row.weighted), "share": _r(pct(row.weighted, total), 2),
-            "result_cost": _r(row.result_cost),
+            "raw": int(row.raw), "result_cost": _r(row.result_cost), "result_raw": int(row.result_raw),
             "details": [{"name": k, "uses": n}
                         for k, n in sorted(row.details.items(), key=lambda kv: (-kv[1], kv[0]))]}
 
@@ -1050,18 +1135,19 @@ def tools_json(stats: Stats, store: DataStore, f: Optional[Filters] = None) -> D
     return {
         "series": store.series("tools", f or Filters(),
                                lambda st, calls, span: tools_series(st, calls, rows, store.namer, span)),
-        "total_weighted": _r(total),
+        "total_weighted": _r(total), "total_raw": stats.raw,
         "sub_share": _r(pct(stats.by_side["sub"].weighted if "sub" in stats.by_side else 0, total), 2),
         "tools": [_tool_row_json(r, total) for r in rows],
         "totals": {"uses": totals["uses"], "results": totals["results"],
                    "tokens": totals["tokens"], "result_cost": _r(totals["result_cost"]),
                    "weighted": _r(totals["weighted"]),
+                   "raw": int(totals["raw"]), "result_raw": int(totals["result_raw"]),
                    "share": _r(pct(totals["weighted"], total), 2)},
         "top": [{"tool": t.tool, "name": t.name, "session": t.call.session_key[1],
                  "project": store.project_of.get(t.call.session_key, ""),
                  "subagent": t.call.is_subagent,
                  "time": t.call.time.astimezone().isoformat(timespec="seconds"),
-                 "tokens": t.tokens, "result_cost": _r(t.result_cost),
+                 "tokens": t.tokens, "result_cost": _r(t.result_cost), "result_raw": int(t.result_raw),
                  "input": t.input, "hidden": t.hidden} for t in top],
         "bash": bash_json(stats),
         "skills": skills_json(stats, store),
@@ -1072,10 +1158,11 @@ def bash_json(stats: Stats) -> Dict[str, Any]:
     """Bash noise: long results of commands that did nothing to cut their output (as in the report)"""
     w = stats.waste
     return {"results": w.bash_results, "tokens": w.bash_tokens, "noisy_tokens": w.noisy_tokens,
-            "noisy_weighted": _r(w.noisy_weighted),
+            "noisy_weighted": _r(w.noisy_weighted), "noisy_raw": int(w.noisy_raw),
             "noisy_pct": _r(pct(w.noisy_weighted, stats.weighted), 2),
             "families": [{"name": f.name, "runs": f.runs, "noisy": f.noisy, "unlimited": f.unlimited,
-                          "tokens": f.tokens, "weighted": _r(f.weighted), "biggest": f.biggest,
+                          "tokens": f.tokens, "weighted": _r(f.weighted), "raw": int(f.raw),
+                          "biggest": f.biggest,
                           "advice": advice(f.name),
                           # the command itself can name files of the project
                           "example": "" if stats.hotspots_hidden else f.example.replace("\n", " ")[:160]}
@@ -1099,6 +1186,153 @@ def skills_json(stats: Stats, store: DataStore) -> Dict[str, Any]:
             "note": skills_note()}
 
 
+def _run_models(models: Mapping[str, float]) -> List[Dict[str, Any]]:
+    total = sum(models.values())
+    return [{"name": m, "share": _r(pct(w, total))} for m, w in sorted(models.items(), key=lambda kv: -kv[1])]
+
+
+def agents_series(stats: Stats, calls: List[Call], runs: Sequence[AgentRun], events: Sequence[SkillEvent],
+                  skills: Sequence[SkillUse],
+                  span: Optional[Tuple[datetime.date, datetime.date]] = None) -> Dict[str, Any]:
+    """tokens of the subagents by type and skill uses by skill, per day / week"""
+    axis = Axis(stats, span)
+    type_of = {r.file_key: r.agent_type for r in runs}
+    sums: Dict[str, List[float]] = {}
+    raws: Dict[str, List[float]] = {}
+    for c in calls:
+        if c.is_subagent:
+            i, key = axis.index(c.time), type_of[c.file_key]
+            sums.setdefault(key, axis.zeros())[i] += c.weighted
+            raws.setdefault(key, axis.zeros())[i] += c.raw
+    uses: Dict[str, List[float]] = {}
+    for e in events:
+        if e.uses:
+            try:
+                i = axis.index(e.time)
+            except KeyError:
+                continue  # a typed /skill on a day outside the axis
+            uses.setdefault(e.skill, axis.zeros())[i] += e.uses
+    order = [k for k, _ in sorted(stats.by_agent_type.items(), key=lambda kv: -kv[1].weighted)]
+    by_uses = [s.name for s in sorted(skills, key=lambda s: (-s.uses, s.name)) if s.uses]
+    return axis.json(agents=_top_series(axis, sums, order, raw=raws), skills=_top_series(axis, uses, by_uses))
+
+
+def agents_json(stats: Stats, store: DataStore, f: Optional[Filters] = None) -> Dict[str, Any]:
+    """subagents by type and run by run, and the skills with what their loaded text costs"""
+    runs, skills, events = store.agents(f or Filters())
+    total = stats.weighted
+    sub = stats.by_side["sub"] if "sub" in stats.by_side else Bucket()
+    groups: Dict[str, List[AgentRun]] = collections.defaultdict(list)
+    for r in runs:
+        groups[r.agent_type].append(r)
+    types = []
+    for name, rs in groups.items():
+        n, calls = len(rs), sum(r.calls for r in rs)
+        weighted, raw = sum(r.weighted for r in rs), sum(r.raw for r in rs)
+        models: Dict[str, float] = collections.defaultdict(float)
+        for r in rs:
+            for m, w in r.models.items():
+                models[m] += w
+        types.append({"key": name, "name": name, "runs": n, "sessions": len({r.file_key[:2] for r in rs}),
+                      "calls": calls, "calls_per_run": _r(calls / n),
+                      "avg_context": int(sum(r.context for r in rs) / calls),
+                      "models": _run_models(models), "weighted": _r(weighted), "raw": raw,
+                      "share": _r(pct(weighted, total), 2), "per_run": _r(weighted / n),
+                      "per_run_raw": _r(raw / n, 0), "max_run": _r(max(r.weighted for r in rs)),
+                      "skills": _counts_json({s.name: s.loaded_by[name] for s in skills if s.loaded_by.get(name)})})
+    types.sort(key=lambda t: (-t["weighted"], t["name"]))
+    usage = calls_weighted(store.select(f or Filters()))
+    costs = _skill_costs_json(skills, usage, total, store)
+    texts = _descriptions(store, usage)
+    for kind, named in (("agent", types), ("skill", costs["rows"])):
+        for row in named:
+            row["description"] = texts.get((kind, row["name"]), "")
+    return {
+        "series": store.series("agents", f or Filters(), lambda st, calls, span: agents_series(
+            st, calls, runs, events, skills, span)),
+        "total_weighted": _r(total), "total_raw": stats.raw,
+        "sub": {"weighted": _r(sub.weighted), "raw": int(sub.raw), "calls": sub.calls,
+                "share": _r(pct(sub.weighted, total), 2)},
+        "sides": _sides_json(stats),
+        "types": types,
+        "n_runs": len(runs),
+        "runs": [{"id": (r.file_key[2] or "")[:8], "type": r.agent_type, "task": r.task[:160],
+                  "session": r.file_key[1], "project": store.project_of.get(r.file_key[:2], ""),
+                  "start": _iso(r.start), "duration": _r((r.end - r.start).total_seconds() / 60),
+                  "calls": r.calls, "max_context": r.max_context, "models": _run_models(r.models),
+                  "weighted": _r(r.weighted), "raw": r.raw, "share": _r(pct(r.weighted, total), 2)}
+                 for r in runs[:TOP_AGENT_RUNS]],
+        "skills": dict(skills_json(stats, store), **costs),
+    }
+
+
+def _descriptions(store: DataStore, keys: Container[SessionKey]) -> Dict[Tuple[str, str], str]:
+    """("skill" | "agent", name) -> its latest description, from the sessions `keys` when one of them
+    has it (projects can define the same name differently). Nothing with --private"""
+    best: Dict[Tuple[str, str], Tuple[bool, datetime.datetime, str]] = {}
+    for key, meta in ({} if store.namer.private else store.sessions).items():
+        for what, (t, text) in meta.descriptions.items():
+            if what not in best or (key in keys, t) > best[what][:2]:
+                best[what] = (key in keys, t, text)
+    return {what: x[2] for what, x in best.items()}
+
+
+def calls_weighted(calls: Sequence[Call]) -> Dict[SessionKey, Tuple[float, datetime.datetime]]:
+    """session -> (its weighted usage in these calls, its first call)"""
+    out: Dict[SessionKey, Tuple[float, datetime.datetime]] = {}
+    for c in calls:
+        w, first = out.get(c.session_key, (0.0, c.time))
+        out[c.session_key] = (w + c.weighted, min(first, c.time))
+    return out
+
+
+def _skill_cost_json(s: SkillCost, total: float) -> Dict[str, Any]:
+    """text + header = the cost of a skill (`weighted`, `raw`); the agents' usage is not a part of it"""
+    weighted = s.weighted + s.head_weighted
+    return {"uses": s.uses, "weighted": _r(weighted), "raw": int(s.raw + s.head_raw),
+            "share": _r(pct(weighted, total), 3),
+            "text_weighted": _r(s.weighted), "text_raw": int(s.raw),
+            "head_weighted": _r(s.head_weighted), "head_raw": int(s.head_raw),
+            "agents": _counts_json(s.agents), "agent_runs": sum(s.agents.values()),
+            "agents_weighted": _r(s.agents_weighted), "agents_raw": int(s.agents_raw)}
+
+
+def _counts_json(counts: Mapping[str, int]) -> List[Dict[str, Any]]:
+    return [{"name": k, "uses": n} for k, n in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))]
+
+
+def _skill_costs_json(skills: Sequence[SkillUse], usage: Mapping[SessionKey, Tuple[float, datetime.datetime]],
+                      total: float, store: DataStore) -> Dict[str, Any]:
+    """every skill used or listed, with its cost and its sessions, and the sums of all of them"""
+    rows = []
+    for s in skills:
+        used = [(k, p) for k, p in s.sessions.items() if (p.uses or p.weighted) and k in usage]
+        used.sort(key=lambda kp: -(kp[1].weighted + kp[1].head_weighted))
+        n = len(s.sizes)
+        rows.append(dict(
+            _skill_cost_json(s, total), name=s.name, main=s.main_uses, sub=s.sub_uses,
+            loaded_by=_counts_json(s.loaded_by), sessions=s.used_sessions, loads=n,
+            body=int(statistics.median(s.sizes)) if n else None, listing=s.head_tokens or None,
+            contexts=len(s.head_contexts),
+            per_load=_r(s.weighted / n) if n else None, per_load_raw=_r(s.raw / n, 0) if n else None,
+            in_sessions=[dict(_skill_cost_json(p, usage[k][0]), session=k[1], project=store.project_of.get(k, ""),
+                              start=_iso(usage[k][1]), session_weighted=_r(usage[k][0]))
+                         for k, p in used[:TOP_SKILL_SESSIONS]]))
+    idle = [s for s in skills if not s.uses]
+
+    def sums(prefix: str, weighted: float, raw: float) -> Dict[str, Any]:
+        return {prefix + "weighted": _r(weighted), prefix + "raw": int(raw),
+                prefix + "share": _r(pct(weighted, total), 2)}
+
+    text, text_raw = sum(s.weighted for s in skills), sum(s.raw for s in skills)
+    head, head_raw = sum(s.head_weighted for s in skills), sum(s.head_raw for s in skills)
+    return dict(rows=rows, uses=sum(s.uses for s in skills), used_count=len(skills) - len(idle),
+                contexts=len({k for s in skills for k in s.head_contexts}),
+                **sums("", text + head, text_raw + head_raw), **sums("text_", text, text_raw),
+                **sums("head_", head, head_raw),
+                **sums("idle_", sum(s.head_weighted for s in idle), sum(s.head_raw for s in idle)))
+
+
 def habits_json(stats: Stats, store: DataStore, f: Optional[Filters] = None) -> Dict[str, Any]:
     return _card_json(store.habits(f or Filters()), stats.weighted, stats.n_calls)
 
@@ -1116,6 +1350,7 @@ def _detail_json(d: SessionDetail, topic: str, namer: Namer) -> Dict[str, Any]:
         "weighted": _r(d.weighted), "raw": d.raw, "max_context": d.max_context,
         "requests": d.requests, "notifications": d.notifications, "compactions": d.compactions,
         "rebuilds": {"count": d.rebuilds.count, "waste": _r(d.rebuilds.waste),
+                     "rewritten": int(d.rebuilds.rewritten),
                      "waste_pct": _r(pct(d.rebuilds.waste, total), 2),
                      "longest_gap": _r(d.rebuilds.longest_gap)},
         "long_context": {"threshold": LONG_CONTEXT, "calls": d.long_calls,
@@ -1131,10 +1366,12 @@ def _detail_json(d: SessionDetail, topic: str, namer: Namer) -> Dict[str, Any]:
         "ultracode": ultracode_text(d),
         "agents": [{"id": a.agent_id[:8], "type": a.agent_type, "task": a.task,
                     "models": list(a.models), "calls": a.calls, "weighted": _r(a.weighted),
+                    "raw": a.raw,
                     "share": _r(pct(a.weighted, total), 2)} for a in d.agents],
         # session_detail() counts skills by their real names; --private replaces them here
         "skills": [{"name": namer.skill(k), "uses": n} for k, n in d.skills.most_common()],
         "files": [{"name": f.name, "reads": f.reads, "edits": f.edits, "weighted": _r(f.weighted),
+                   "raw": int(f.raw),
                    "share": _r(pct(f.weighted, total), 2)} for f in d.files],
         "n_files": d.n_files,
         "searches": [{"pattern": p, "count": n} for p, n in d.searches.most_common()],
@@ -1180,6 +1417,7 @@ def _timeline_calls(calls: List[Call], meta: Optional[SessionMeta], namer: Namer
             "weighted": _r(c.weighted), "raw": c.raw,
             "by_type": {t: _r(c.weighted_by_type[t]) for t in TOKEN_TYPES
                         if c.weighted_by_type.get(t)},
+            "raw_by_type": {t: c.tokens[t] for t in TOKEN_TYPES if c.tokens.get(t)},
             "sub": c.is_subagent, "agent": c.agent_id[:8] if c.is_subagent and c.agent_id else None,
             "agent_type": (namer.agent_type(c.agent_type) if c.agent_type else None)
             if c.is_subagent else None,
@@ -1213,8 +1451,12 @@ def session_json(d: SessionDetail, calls: List[Call], meta: Optional[SessionMeta
         "tools": [_tool_row_json(r, total) for r in rows],
         "top_results": [{"tool": t.tool, "name": t.name, "i": index_of[id(t.call)],
                          "time": _iso(t.call.time), "subagent": t.call.is_subagent,
-                         "tokens": t.tokens, "result_cost": _r(t.result_cost), "input": t.input,
+                         "tokens": t.tokens, "result_cost": _r(t.result_cost),
+                         "result_raw": int(t.result_raw), "input": t.input,
                          "hidden": t.hidden} for t in top_results(calls, SESSION_TOP_RESULTS, namer)],
+        "skills": _skill_costs_json(skill_usage(calls, {key: meta} if meta else {}, namer,
+                                                runs=agent_runs(calls, namer))[0],
+                                    calls_weighted(calls), total, store),
         "habits": _card_json(card, stats.weighted, stats.n_calls),
         "empty": False,
     }
@@ -1225,6 +1467,7 @@ _ENDPOINTS: Dict[str, Callable[[Stats, DataStore, Filters], Dict[str, Any]]] = {
     "cache": cache_json,
     "context": context_json,
     "tools": tools_json,
+    "agents": agents_json,
     "habits": habits_json,
 }
 ENDPOINTS: Tuple[str, ...] = tuple(_ENDPOINTS)

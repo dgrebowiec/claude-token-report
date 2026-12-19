@@ -97,6 +97,7 @@ class Family:
     unlimited: int = 0  # noisy and the command did nothing to cut its output
     tokens: int = 0  # estimated tokens of the unlimited noisy results
     weighted: float = 0.0  # what they cost, counting the re-reads on later calls
+    raw: float = 0.0  # the same in raw tokens: written once, then read on every later call
     biggest: int = 0  # largest unlimited result, tokens
     example: str = ""  # the largest unlimited command (not shown with --private)
 
@@ -156,6 +157,7 @@ class Waste:
     bash_tokens: int = 0  # estimated tokens of all of them
     noisy_tokens: int = 0  # of the unlimited noisy ones
     noisy_weighted: float = 0.0
+    noisy_raw: float = 0.0
     noisy_excess_weighted: float = 0.0  # the part of them above NOISY_TOKENS: what a limit would save
     families: List[Family] = field(default_factory=list)
     skills: Skills = field(default_factory=Skills)
@@ -235,9 +237,22 @@ def result_weight(tokens: float, res: ToolResult) -> float:
         p_in, _p_out, p_cache_read = price_for(call.model)
         w_write = W_WRITE_5M
     else:
-        p_in, _p_out, p_cache_read = price_for(writer.model, writer.context)
-        w_write = W_WRITE_1H if writer.tokens.get("cache_write_1h", 0) > 0 else W_WRITE_5M
+        return kept_weight(tokens, later, writer)
     return tokens * (p_in * w_write + p_cache_read * (later - 1)) / REF_PRICE
+
+
+def kept_weight(tokens: float, later: int, writer: "Call") -> float:
+    """weighted tokens of a text that the call `writer` writes to the cache and that is in the
+    context of `later` calls (the writer included)"""
+    p_in, _p_out, p_cache_read = price_for(writer.model, writer.context)
+    w_write = W_WRITE_1H if writer.tokens.get("cache_write_1h", 0) > 0 else W_WRITE_5M
+    return tokens * (p_in * w_write + p_cache_read * (later - 1)) / REF_PRICE
+
+
+def result_raw(tokens: float, res: ToolResult) -> float:
+    """the raw counterpart of result_weight(): every call that has the result in its context
+    processes all its tokens once (the first writes it, the rest read it)"""
+    return tokens * max(0, res.later)
 
 
 def _bash_noise(calls: Iterable["Call"], out: Waste,
@@ -261,6 +276,7 @@ def _bash_noise(calls: Iterable["Call"], out: Waste,
         fam.unlimited += 1
         fam.tokens += tokens
         fam.weighted += weighted
+        fam.raw += result_raw(tokens, res)
         out.noisy_excess_weighted += result_weight(tokens - NOISY_TOKENS, res)
         if tokens > fam.biggest:
             fam.biggest, fam.example = tokens, command
@@ -271,6 +287,7 @@ def _bash_noise(calls: Iterable["Call"], out: Waste,
     out.families = reported[:TOP_FAMILIES]
     out.noisy_tokens = sum(f.tokens for f in families.values())
     out.noisy_weighted = sum(f.weighted for f in families.values())
+    out.noisy_raw = sum(f.raw for f in families.values())
 
 
 # --------------------------------------------------------------------------- skills

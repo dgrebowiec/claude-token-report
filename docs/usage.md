@@ -61,7 +61,9 @@ a chart over time with the mouse to narrow the whole screen to the selected days
 so); “Back to the chosen range” or a double-click on the chart returns to the period chosen in the filters.
 On a session, dragging across its timeline narrows the rest of the session screen to those calls.
 
-**Language and raw tokens.** The `PL | EN` button in the header switches the language; the choice is remembered in the browser (`-l` sets the default). Next to the weighted token counts, the raw count is shown in brackets.
+**Language and raw tokens.** The `PL | EN` button in the header switches the language; the choice is remembered in the browser (`-l` sets the default). Weighted and raw token counts stand side by side in cards, tables, charts and tooltips.
+
+**Agents & skills.** Subagents by type and run by run (cost, calls, context, models), and skills: how often each one was used, what its instructions and its header in the skill list cost (the header is paid even when the skill is not used), who loaded it, which agents were started with it and its share in each session.
 
 **Privacy.** The server listens on `127.0.0.1` only (there is no option to change that), rejects requests
 with a foreign `Host` header, loads nothing from outside and sends nothing anywhere. It uses no tokens.

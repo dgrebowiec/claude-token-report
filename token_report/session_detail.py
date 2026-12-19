@@ -12,7 +12,7 @@ from .formatting import home_relative
 from .hotspots import bash_read_files
 from .i18n import L
 from .naming import Namer
-from .stats import LONG_CONTEXT, SessionRebuilds, iter_rebuilds
+from .stats import LONG_CONTEXT, SessionRebuilds, iter_rebuilds, rewritten_tokens
 from .transcripts import REQUEST_KINDS, Call, SessionKey, SessionMeta
 
 TOP_FILES = 15
@@ -51,6 +51,7 @@ class AgentUse:
     models: Counter[str] = field(default_factory=collections.Counter)
     calls: int = 0
     weighted: float = 0.0
+    raw: int = 0
 
 
 @dataclass
@@ -59,6 +60,7 @@ class FileUse:
     reads: int = 0
     edits: int = 0
     weighted: float = 0.0  # share of the calls that read or changed the file
+    raw: float = 0.0
 
 
 @dataclass
@@ -173,6 +175,7 @@ def session_detail(key: SessionKey, calls: List[Call], meta: Optional[SessionMet
             a.models[call.model] += 1
             a.calls += 1
             a.weighted += call.weighted
+            a.raw += call.raw
         for name, tool_input in call.tools.values():
             if name == "Skill" and tool_input.get("skill"):
                 skills[str(tool_input["skill"])] += 1
@@ -188,11 +191,13 @@ def session_detail(key: SessionKey, calls: List[Call], meta: Optional[SessionMet
             else:
                 f.edits += 1
             f.weighted += call.weighted * share
+            f.raw += call.raw * share
 
     rebuilds = SessionRebuilds()
-    for _call, _prev, gap, waste, _ttl in iter_rebuilds(calls):
+    for call, prev, gap, waste, _ttl in iter_rebuilds(calls):
         rebuilds.count += 1
         rebuilds.waste += waste
+        rebuilds.rewritten += rewritten_tokens(call, prev)
         rebuilds.longest_gap = max(rebuilds.longest_gap, gap)
     long_calls = [c for c in calls if not c.is_subagent and c.context >= LONG_CONTEXT]
 

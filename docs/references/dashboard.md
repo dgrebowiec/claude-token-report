@@ -101,6 +101,8 @@ nie odczyta danych z API).
 | `GET /api/cache?…` | trafienie cache, przebudowy, TTL, ponowne odczyty, stały narzut |
 | `GET /api/context?…` | zużycie wg długości kontekstu, długie rozmowy, wzrost kosztu |
 | `GET /api/tools?…` | użycie narzędzi i największe pojedyncze wyniki (sekcja „Narzędzia”) |
+| `GET /api/definition?kind=…&name=…` | cała treść jednego skilla albo agenta, na żądanie (sekcja „Agenci i skille”) |
+| `GET /api/agents?…` | subagenci (typy, uruchomienia) i skille (użycia, koszt treści) (sekcja „Agenci i skille”) |
 | `GET /api/habits?…` | karta oceny nawyków i wynik ogólny (sekcja „Karta nawyków”) |
 | `GET /api/sessions?…` | lista sesji z filtrami, wyszukiwaniem, sortowaniem i stronicowaniem (sekcja „Sesje”) |
 | `GET /api/session/<id>` | jedna sesja: szczegóły, oś czasu, narzędzia, karta nawyków; 404 bez dopasowania (sekcja „Sesje”) |
@@ -199,8 +201,12 @@ każda lista ma tyle punktów, ile `keys`. `null` = brak danych w kubełku. Seri
 | `overview` | `models`, `projects` — `[{key, name, values}]`: tokeny ważone `TOP_SERIES` (5) największych modeli / projektów za okres, reszta jako `{key: "", name: "inne"}`; suma serii = `summary.weighted` |
 | `cache` | `hit` (trafienie cache % kontekstu kubełka, `cache_hit()`), `rebuilds` (liczba przebudów), `waste` (nadmiar z `iter_rebuilds()`; suma = `rebuilds.waste`), `waste_pct` (% tokenów ważonych kubełka) |
 | `context` | `avg_context`, `max_context` (kontekst głównej rozmowy — bez subagentów), `avg_weighted` (średni koszt wywołania, wszystkie wywołania) |
-| `tools` | `tools` — tokeny ważone 5 narzędzi o największym `weighted` + „inne” (podział jak w `tool_usage()`, wspólny generator `iter_tool_weights()`; suma = `totals.weighted`); `result_tokens` (szacowane tokeny wyników; suma = `totals.tokens`) |
+| `tools` | `tools` — tokeny ważone 5 narzędzi o największym `weighted` + „inne” (podział jak w `tool_usage()`, wspólny generator `iter_tool_shares()`; suma = `totals.weighted`); `result_tokens` (szacowane tokeny wyników; suma = `totals.tokens`) |
 | `sessions` | `sessions` (sesje rozpoczęte w kubełku — wg pierwszego wywołania w filtrze), `median_weighted` (mediana tokenów ważonych tych sesji), `median_raw` (mediana tokenów surowych), `median_ratio` (mediana stosunku ważone/surowe liczonego dla każdej sesji osobno, ułamek np. 0.1166; sesje bez surowych tokenów pomijane); liczone z całej listy okresu, bez wyszukiwania `q` i stronicowania |
+| `agents` | `agents` (tokeny 5 największych typów + „inne”), `skills` (liczba użyć 5 najczęstszych skilli + „inne”) |
+
+Serie tokenów ważonych mają obok surowe: `raw` w pozycjach `[{key, name, values}]`, `raw_by_type` w `timeline`, `avg_raw` (kontekst),
+`rewritten` (cache: tokeny zapisane od nowa).
 
 Nawyki nie mają `series`: wykres wyniku w czasie bierze `weeks[].score` z `/api/trends` (zawsze tygodnie).
 
@@ -265,6 +271,40 @@ result_cost, input, hidden}`. `input` to krótki opis wejścia: ścieżka pliku 
 domowego), wzorzec Grep/Glob ze ścieżką, polecenie, URL lub zapytanie — jednolinijkowo, obcięte do 120 znaków.
 Przy `--private` z wejścia zostaje tylko zanonimizowana nazwa pliku (`file-N.ext`), nazwa skilla
 (`skill-N`) i typ subagenta; polecenia, wzorce, URL-e i opisy zadań są ukryte (`input: ""`, `hidden: true`).
+
+## Agenci i skille
+
+Kod: `token_report/agents_usage.py` — `agent_runs(calls, namer)`, `skill_usage(calls, sessions, namer, span, runs)`; endpoint
+`GET /api/agents?…` (filtry jak wyżej, wynik w cache `DataStore.agents(f)`).
+
+- `types [{name, runs, sessions, calls, calls_per_run, avg_context, models, weighted, raw, share, per_run, per_run_raw, max_run, skills}]` —
+  jeden wiersz na typ subagenta; suma wierszy = `sub` (zużycie wszystkich subagentów).
+- `runs [...]` — jedno uruchomienie = jeden plik transkryptu subagenta; od najdroższego, najwyżej `TOP_AGENT_RUNS` (1000), `n_runs` to
+  pełna liczba.
+- `sides` — główna rozmowa i subagenci (jak w Przeglądzie).
+- `skills {…pola listy skilli jak w /api/tools, rows, uses, used_count, contexts, weighted, raw, share}` oraz te same trzy sumy z
+  przedrostkiem `text_` (treść), `head_` (nagłówki), `idle_` (nagłówki nieużytych skilli). `rows` ma każdy skill użyty lub obecny na
+  liście: `weighted`/`raw`/`share` = treść + nagłówek, części w `text_*` i `head_*`, `loaded_by [{name, uses}]` (`""` = główna rozmowa),
+  `agents`, `agent_runs`, `agents_weighted`, `agents_raw`, `contexts` (ile rozmów i subagentów dostało nagłówek), `in_sessions` (do
+  `TOP_SKILL_SESSIONS`; `share` liczony od zużycia sesji). `/api/session/<id>` ma to samo w `skills`, dla jednej sesji.
+
+**Użycie skilla** to wywołanie narzędzia `Skill`, wpisane `/nazwa` albo skill wczytany z definicji subagenta. **Koszt skilla** to
+nagłówek i treść. **Nagłówek** (linia na liście skilli, rekord `skill_listing`) trafia do każdej głównej rozmowy i każdego subagenta z
+dostępem do skilli, także bez użycia, i ponownie po `/compact`. **Treść** dochodzi przy użyciu (rekord „Base directory for this skill:”): następne wywołanie zapisuje ją do cache, a każde kolejne czyta aż do
+`/compact` — metoda jak przy wyniku narzędzia. Praca wykonana po wczytaniu skilla nie jest jego kosztem. Przy `--private` zadania
+są puste, a typy własnych agentów i skille mają nazwy zastępcze.
+
+**Opisy** (`description` w `types` i `skills.rows`) to ostatni tekst, jaki dostał Claude: z `skill_listing` i `agent_listing_delta`,
+najpierw z sesji objętych filtrem. Bez wpisu w transkryptach i przy `--private` pole jest puste.
+
+**Cała treść** (`token_report/definitions.py`, `GET /api/definition?kind=skill|agent&name=…`) jest czytana dopiero po kliknięciu. Użyty
+skill: tekst ostatniego wczytania z transkryptu (`source: "transcript"`, `time`). Nieużyty skill i agent: plik (`source: "file"`,
+`path`) projektu, w którym był na liście, użytkownika albo zainstalowanej wtyczki. `text: null`, gdy pliku nie ma (wbudowane).
+Serwer szuka tylko nazw obecnych w transkryptach; nieznana nazwa i tryb `--private` dają 404.
+
+**Agenci uruchomieni przy skillu**: skill wczytano w rozmowie, która uruchomiła agenta (`toolUseId`), po ostatniej prośbie użytkownika i
+ostatnim `/compact` przed uruchomieniem. Przy dwóch wczytanych skillach agent liczy się przy obu, więc tych liczb się nie sumuje; nie są
+częścią kosztu skilla. Karta „Skille” w Nawykach podaje mniejszy koszt: liczy tylko ponowne czytanie opisów w głównych rozmowach.
 
 ## Karta nawyków
 
@@ -676,9 +716,9 @@ Pliki w `token_report/assets/dashboard/` (wszystkie na białej liście `ASSET_TY
 | `dashboard.css` | motywy, układ, karty, panele, tabele, statusy, wykresy, stany (ładowanie, błąd, brak danych) |
 | `charts.js` | `window.Charts` — własne wykresy SVG i wspólny tooltip |
 | `dashboard.js` | `window.Dash` — słownik pl/en, routing, filtry, API, tabele, karty, zaślepki widoków |
-| `views.js` | widoki (Przegląd, Nawyki, Efektywność, Cache, Kontekst, Narzędzia, Modele i projekty, Sesje, sesja); dopisuje swoje teksty do `Dash.i18n`; ładowany po `dashboard.js` |
+| `views.js` | widoki (Przegląd, Nawyki, Efektywność, Cache, Kontekst, Narzędzia, Agenci i skille, Modele i projekty, Sesje, sesja); dopisuje swoje teksty do `Dash.i18n`; ładowany po `dashboard.js`, który rysuje pierwszy widok dopiero po `DOMContentLoaded` |
 
-**Układ.** Pasek boczny z widokami: Przegląd, Nawyki, Efektywność, Cache, Kontekst, Narzędzia, Modele i projekty, Sesje,
+**Układ.** Pasek boczny z widokami: Przegląd, Nawyki, Efektywność, Cache, Kontekst, Narzędzia, Agenci i skille, Modele i projekty, Sesje,
 Trend; na dole tryb prywatny (gdy `--private`), czas wczytania, liczba wywołań i zakres (`--days`), wersja.
 Górny pasek: tytuł widoku, okres (7 dni / 30 dni / wszystko / własny zakres z dwoma polami daty), projekt,
 model (listy z `/api/meta`), „Odśwież” (`POST /api/reload`, potem nowe `meta` i ponowne pobranie widoku)
@@ -687,19 +727,14 @@ przełącznik języka „PL | EN” (aktywny pogrubiony; klik zapisuje ciasteczk
 zostaje) i przełącznik motywu. Poniżej 900 px pasek boczny chowa się pod przyciskiem menu, poniżej 560 px filtry
 zajmują całą szerokość; strona działa od 360 px.
 
-**Surowe tokeny w nawiasie.** Przy liczbie tokenów ważonych zawsze stoi liczba surowych w nawiasie:
-„1,2M (surowe: 15M)” / „(raw: …)”. Nie ma przełącznika (usunięty 2026-12-01 na prośbę właściciela; może wrócić).
-Liczby, sortowanie, wykresy i oceny nawyków zostają na ważonych. Pomocniki: `Dash.wtok(weighted, raw)`
-(`tok(weighted)` + nawias albo samo `tok(weighted)`, gdy `raw` nieznane),
-`Dash.rawPart(raw)` (sam nawias albo pusty tekst); w `views.js` `wcol` (fmt kolumny dla wierszy
-z `raw`) i `rawUnit` (nawias jako mały tekst po wartości karty, `white-space: nowrap`).
-Gdzie działa: karta „Tokeny ważone” w Przeglądzie i w sesji; podpowiedź słupka wykresu „W czasie” w Przeglądzie
-(stopka sumy, `Charts.stacked` `opts.footExtra(i)` — tylko gdy żadna seria nie jest ukryta, bo surowe dotyczą całej
-kolumny); paski „Gdzie idą tokeny” (aktywności) oraz modeli i projektów; tabele bez własnej kolumny „surowe”:
-długich sesji (`long_raw`), najdroższych wywołań i modeli sesji; podpowiedź wywołania na osi czasu sesji. Tabele z osobną kolumną „surowe” (modele, projekty, typy subagentów, strony, kubełki kontekstu, lista sesji)
-nawiasu w kolumnie ważonych nie mają — liczba surowych nie powtarza się w wierszu. Gdzie nie: Narzędzia, Bash, nawyki,
-koszty przebudów cache i inne liczby „do uniknięcia” — tam waga jest dzielona między narzędzia albo
-szacowana, a taki podział nie ma odpowiednika w tokenach surowych.
+**Ważone i surowe obok siebie.** Wszędzie, gdzie jest koszt w tokenach, stoją obie liczby; przełącznika nie ma (usunięty 2026-12-01 na
+prośbę właściciela). Sortowanie, wysokość słupków i oceny nawyków zostają na ważonych. Sposoby zapisu: karta — `card({raw})`
+(„126,0M ważone 1,53B surowe”); tabela — kolumny „ważone” i „surowe” (`wrCols()`), a przy kosztach „na coś” liczba surowych drobno pod
+ważoną (`pairFmt()`); paski i donut — kolumny z nagłówkiem (`opts.heads`, `item.cells`); wykresy w czasie — dwie kolumny w dymku i surowe
+w legendzie (`series[].raw`); zdania — `Dash.wpair(w, raw)`.
+Odpowiedniki surowe szacunków: wynik narzędzia lub treść skilla = tokeny × liczba późniejszych wywołań, które mają je w kontekście
+(`waste.result_raw()`); przebudowa cache = tokeny zapisane od nowa ponad przyrost kontekstu (`stats.rewritten_tokens()`). Rozmiar kontekstu,
+wyniku i opisu skilla jest z natury surowy i tak podpisany. Tylko ważone mają koszty nawyków („do uniknięcia”).
 
 **Routing.** Widok i filtry są w hashu: `#/<widok>[/<argument>]?p=7d|30d|all|custom&from=…&to=…&project=…&model=…`
 (wartości domyślne — `p=7d`, brak projektu i modelu — są pomijane), więc link i odświeżenie strony zachowują
@@ -773,11 +808,12 @@ nie wywołuje `opts.onClick`. Oś czasu po powiększeniu do ≤ 600 wywołań po
 i legenda się do tego dostosowuje.
 
 `Charts.tip.show(x, y, treść)` / `hide()` to wspólny tooltip (tekst albo `{title, rows: [{color, label,
-value}], foot: [etykieta, wartość]}`; zawartość zawsze przez `textContent`).
+value, value2?}], head?, foot: [etykieta, wartość, wartość2?]}`; zawartość zawsze przez `textContent`).
 
-**Tabele.** `Dash.table(cols, rows, {sort, dir, onRow, limit})`: klik w nagłówek sortuje (drugi klik odwraca,
+**Tabele.** `Dash.table(cols, rows, {sort, dir, onRow, limit, sel, detail})`: `detail(row)` rozwija szczegóły pod klikniętym wierszem (drugi klik zwija, może być otwartych kilka); klik w nagłówek sortuje (drugi klik odwraca,
 `aria-sort`), kolumna `{key, label, num?, fmt(v, row)?, value(row)?, help?, sort: false?, cls?}`; `onRow`
-robi wiersze klikalne (także Enter).
+robi wiersze klikalne (także Enter). Gdy tabela nie mieści się na szerokość, cień przy krawędzi pokazuje, że są dalsze kolumny,
+a pierwsza kolumna zostaje przy przewijaniu. Najważniejsze kolumny (ważone, surowe, %) stoją zaraz po nazwie.
 
 ## Widoki
 
@@ -788,11 +824,12 @@ Nawyki, Sesje) prowadzą na `#/session/<id>` z zachowaniem filtrów — funkcja 
 
 | widok | co pokazuje | dane |
 |---|---|---|
-| Przegląd | karty (tokeny ważone ze sparkline, trafienie cache, wywołania, sesje + subagenci, prośby (przy filtrze modelu karta nazywa się „Prośby w sesjach z tym modelem” — liczy prośby całych sesji, więc bez „wywołań na prośbę”), tokeny na zadanie z odnośnikiem do Efektywności, tokeny surowe, aktywne dni); „Najważniejsze sygnały” — do 3 obszarów z karty nawyków (`do_first`: status, koszt w % zużycia, pierwsze działanie, wynik ogólny, link do Nawyków); zużycie w czasie (słupki skumulowane wg 5 rodzajów tokenów); ranking czynności (10); donut sesja główna / subagenci ze średnim kontekstem | `/api/overview`, `/api/habits` |
+| Przegląd | karty (tokeny ważone ze sparkline, trafienie cache, wywołania, sesje + subagenci, prośby (przy filtrze modelu karta nazywa się „Prośby w sesjach z tym modelem” — liczy prośby całych sesji, więc bez „wywołań na prośbę”), tokeny na zadanie z odnośnikiem do Efektywności, aktywne dni); „Najważniejsze sygnały” — do 3 obszarów z karty nawyków (`do_first`: status, koszt w % zużycia, pierwsze działanie, wynik ogólny, link do Nawyków); zużycie w czasie (słupki skumulowane wg 5 rodzajów tokenów); ranking czynności (10); donut sesja główna / subagenci ze średnim kontekstem | `/api/overview`, `/api/habits` |
 | Cache | (przebudowa = zapis ≥ 50% kontekstu i odczyt < 50% kontekstu poprzedniego wywołania; kompaktowanie jako przyczyna tylko z tego samego pliku) karty: trafienie cache, przebudowy (w ilu sesjach), nadmiar przez przebudowy (% i tokeny; drugi wiersz „do uniknięcia X%” z `rebuilds.avoidable_pct`), ponowne odczyty plików, stały narzut; donut składu kontekstu (odczyt / zapis 5 min / zapis 1 h / wejście); czas życia cache w sesjach osobno dla głównej rozmowy i subagentów (dwie grupy słupków 5 min / 1 h / mieszany; rodzaj z ≥ 90% zapisów danej strony, `Stats.ttl_main` / `ttl_sub`, `cache_json.ttl_sessions.main` / `.sub`) — razem dawałyby fałszywe „mieszany”, bo główna rozmowa pisze 1 h, a subagenci 5 min; przebudowy wg przyczyny (liczba + nadmiar; przyczyny: zmiana modelu, po kompakcji, przerwa w subagencie (`expired_sub` — wywołanie subagenta po przerwie dłuższej niż czas życia cache, zwykle długie narzędzie; koszt strukturalny, rada „dokończ wątek” dotyczy tylko głównej rozmowy), przerwa dłuższa niż cache, czekanie na zadanie w tle (`bg_wait` — główna rozmowa po przerwie dłuższej niż czas życia cache, w której nie było prośby, tylko ≥ 1 powiadomienie `notif` o zadaniu w tle; poza „do uniknięcia” i kosztem karty `cache`; `rebuild_cause(..., prompts)`), inne) i wg przerwy: dwa słupki „w czasie życia cache” (przerwa ≤ czas życia cache tego zdarzenia, `Call.ttl_before`) i „po czasie życia” (dłuższa), `Rebuilds.by_ttl_gap`; suma = liczba przebudów; stałe kubełki `GAP_BUCKETS` / `Rebuilds.by_gap` zostają tylko dla raportów CLI; nadmiar przebudowy = `max(0, zapis − max(0, kontekst − kontekst poprzedniego wywołania)) × (waga zapisu − waga odczytu)` — przyrost kontekstu to nowa treść, zapisana i tak; tabela najdroższych przebudów (czas, sesja, projekt, gdzie, kontekst, przerwa, przyczyna, nadmiar); top 10 ponownie czytanych plików; notka o stałym narzucie | `/api/cache` |
 | Kontekst | jeden próg długiego kontekstu: `LONG_CONTEXT` = 200k. Populacje: kubełki — wszystkie wywołania (główna rozmowa i subagenci); długie rozmowy i średni koszt wywołania na osi czasu — tylko główna rozmowa. Karty: udział kubełków ≥ 200k (z dopiskiem „w tym subagenci X%” z `long_buckets_sub_pct`), udział czytania rozmowy (`Σ reading / Σ weighted`), wzrost kosztu wywołania (`ctx_growth`, tylko kubełki powyżej 100k z co najmniej `few_calls` wywołań; inaczej brak karty), długie rozmowy (≥ 200k, główna rozmowa) i ile z nich bez `/compact` w tym okresie; słupki kubełków z podziałem czytanie / reszta; średni koszt wywołania na kubełek; tabela kubełków (z oznaczeniem „mało danych” poniżej `few_calls`); tabela rozmów z długim kontekstem (sesja, projekt, temat — kolumna znika przy `--private`, maks. kontekst, długie wywołania, ich koszt, `/compact` albo ostrzeżenie „bez /compact w tym okresie”) | `/api/context` |
-| Narzędzia | karty: użycia, tokeny wyników, koszt wyników (% zużycia), szum Bash (%), nieużywane skille (liczba nieużywanych, w podpisie średnio tokenów opisów na rozmowę, `mean_unused_tokens`); donut udziałów narzędzi (6 największych + „pozostałe”); 10 najdroższych wyników wg `result_cost`; sortowalna tabela wszystkich narzędzi (15 wierszy + „Pokaż wszystkie”); największe pojedyncze wyniki (10 + „Pokaż wszystkie”); szum z Bash (rodziny poleceń — treść heredoca `<<EOF` nie jest liczona jako polecenia, tylko linia nagłówka; porada `advice()`, największe polecenie, notka); skille używane i nieużywane (po 15) z notką | `/api/tools` |
-| Modele i projekty | modele (ranking + tabela z wagą — dla haiku-5-5 także „x0,1 > 100k” — notka o nieznanych i przybliżonych modelach, ta druga także na Cache i Kontekście), projekty (ranking + tabela), subagenci wg typu, sesja główna / subagenci; klik w słupek lub wiersz modelu / projektu ustawia filtr (`Dash.go`), a pasek „Aktywny filtr … Wyczyść filtr” go zdejmuje | `/api/overview` |
+| Narzędzia | karty: użycia, tokeny wyników, koszt wyników (% zużycia), szum Bash (%); paski zużycia wywołań z danym narzędziem; 10 najdroższych wyników wg `result_cost`; sortowalna tabela wszystkich narzędzi (15 wierszy + „Pokaż wszystkie”); największe pojedyncze wyniki (10 + „Pokaż wszystkie”); szum z Bash (rodziny poleceń — treść heredoca `<<EOF` nie jest liczona jako polecenia, tylko linia nagłówka; porada `advice()`, największe polecenie, notka) | `/api/tools` |
+| Agenci i skille | zakładka „Agenci”: karty (praca subagentów, uruchomienia, średni koszt uruchomienia), typy w czasie, tabela typów (klik rozwija pod wierszem uruchomienia), najdroższe uruchomienia (klik otwiera sesję), główna rozmowa a subagenci; zakładka „Skille” (`tab=skills`): karty (koszt skilli, treść, nagłówki, użycia, nieużywane), lista używanych / nieużywanych / wszystkich z kosztem, uruchomionymi agentami i tym, kto wczytał (klik rozwija pod wierszem udział w sesjach), użycia w czasie | `/api/agents` |
+| Modele i projekty | modele (tabela z wagą i paskiem udziału — dla haiku-5-5 także „x0,1 > 100k” — notka o nieznanych i przybliżonych modelach, ta druga także na Cache i Kontekście), projekty (tabela), odnośnik do Agentów i skilli; klik w wiersz modelu / projektu ustawia filtr (`Dash.go`), a pasek „Aktywny filtr … Wyczyść filtr” go zdejmuje | `/api/overview` |
 
 ### Widok Nawyki
 

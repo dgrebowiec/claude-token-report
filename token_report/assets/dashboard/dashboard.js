@@ -15,14 +15,14 @@
   var I18N = {
     pl: {
       v_overview: 'Przegląd', v_habits: 'Nawyki', v_cache: 'Cache', v_context: 'Kontekst',
-      v_tools: 'Narzędzia', v_models: 'Modele i projekty', v_sessions: 'Sesje', v_trend: 'Trend', v_work: 'Efektywność',
+      v_tools: 'Narzędzia', v_agents: 'Agenci i skille', v_models: 'Modele i projekty', v_sessions: 'Sesje', v_trend: 'Trend', v_work: 'Efektywność',
       p_7d: '7 dni', p_30d: '30 dni', p_all: 'Wszystko', p_custom: 'Zakres',
       period: 'Okres', from: 'od', to: 'do', all_projects: 'Wszystkie projekty', all_models: 'Wszystkie modele',
       project: 'Projekt', model: 'Model',
       reload: 'Odśwież', reloading: 'Wczytuję…', reloaded: 'Wczytano ponownie: {n} {n|wywołanie|wywołania|wywołań}',
       theme_dark: 'Włącz ciemny motyw', theme_light: 'Włącz jasny motyw', menu: 'Menu',
       lang_switch: 'Switch to English (język: polski)',
-      raw_short: 'surowe',
+      raw_short: 'surowe', w_short_n: 'ważone', raw_n: 'surowe {v}', w_pair: '{w} ważone · {r} surowe', w_only: '{w} ważone', more: 'więcej', less: 'mniej',
       private: 'Tryb prywatny', private_tip: 'Nazwy projektów i plików są zastąpione, treść próśb ukryta.',
       loaded: 'Wczytano {t}', calls_n: '{n} {n|wywołanie|wywołania|wywołań}', last_days: 'ostatnie {n} {n|dzień|dni|dni}', whole: 'cała historia',
       computing: 'Liczę dane dla tego filtra… {s} s',
@@ -32,10 +32,10 @@
       empty_text: 'Filtry nie objęły żadnego wywołania. Wybierz dłuższy okres albo inny projekt lub model.',
       show_all: 'Pokaż całą historię',
       soon_title: 'Ten widok jest w przygotowaniu', soon_text: 'Pojawi się w kolejnej wersji dashboardu.',
-      c_weighted: 'Tokeny ważone', c_calls: 'Wywołania', c_sessions: 'Sesje', c_hit: 'Trafienie cache',
-      c_raw: 'Tokeny surowe', c_days: 'Aktywne dni', c_turns: 'Twoje prośby', c_turns_model: 'Prośby w sesjach z tym modelem',
+      c_calls: 'Wywołania', c_sessions: 'Sesje', c_hit: 'Trafienie cache',
+      c_days: 'Aktywne dni', c_turns: 'Twoje prośby', c_turns_model: 'Prośby w sesjach z tym modelem',
       per_day: '{v} na aktywny dzień', per_call: '{v} na wywołanie', subagents: '+ {n} {n|subagent|subagenty|subagentów}',
-      hit_good: 'z odczytu cache', hit_writes: 'zapisy do cache: {v}% zużycia ważonego', raw_sub: 'przeczytane i napisane przez model', per_turn: '{v} wywołań na prośbę',
+      hit_good: 'z odczytu cache', hit_writes: 'zapisy do cache: {v}% zużycia ważonego', per_turn: '{v} wywołań na prośbę',
       range_sub: '{a} – {b}', explain: 'wyjaśnienie', total: 'Razem', no_data: 'brak danych',
       st_good: 'dobrze', st_minor: 'drobne', st_warn: 'do poprawy', st_bad: 'źle', st_na: 'brak oceny',
       zoom_dates: 'Zawężono do {r} (zaznaczenie na wykresie)', zoom_calls: 'Zawężono do wywołań {a}–{b} (zaznaczenie na wykresie)',
@@ -43,14 +43,14 @@
     },
     en: {
       v_overview: 'Overview', v_habits: 'Habits', v_cache: 'Cache', v_context: 'Context',
-      v_tools: 'Tools', v_models: 'Models & projects', v_sessions: 'Sessions', v_trend: 'Trend', v_work: 'Efficiency',
+      v_tools: 'Tools', v_agents: 'Agents & skills', v_models: 'Models & projects', v_sessions: 'Sessions', v_trend: 'Trend', v_work: 'Efficiency',
       p_7d: '7 days', p_30d: '30 days', p_all: 'All', p_custom: 'Range',
       period: 'Period', from: 'from', to: 'to', all_projects: 'All projects', all_models: 'All models',
       project: 'Project', model: 'Model',
       reload: 'Reload', reloading: 'Loading…', reloaded: 'Reloaded: {n} {n|call|calls}',
       theme_dark: 'Switch to dark theme', theme_light: 'Switch to light theme', menu: 'Menu',
       lang_switch: 'Przełącz na polski (language: English)',
-      raw_short: 'raw',
+      raw_short: 'raw', w_short_n: 'weighted', raw_n: 'raw {v}', w_pair: '{w} weighted · {r} raw', w_only: '{w} weighted', more: 'more', less: 'less',
       private: 'Private mode', private_tip: 'Project and file names are replaced, prompt text is hidden.',
       loaded: 'Loaded {t}', calls_n: '{n} {n|call|calls}', last_days: 'last {n} {n|day|days}', whole: 'whole history',
       computing: 'Computing this filter… {s} s',
@@ -60,10 +60,10 @@
       empty_text: 'The filters matched no calls. Pick a longer period or another project or model.',
       show_all: 'Show the whole history',
       soon_title: 'This view is coming', soon_text: 'It arrives in a later version of the dashboard.',
-      c_weighted: 'Weighted tokens', c_calls: 'Calls', c_sessions: 'Sessions', c_hit: 'Cache hit',
-      c_raw: 'Raw tokens', c_days: 'Active days', c_turns: 'Your prompts', c_turns_model: 'Prompts in sessions with this model',
+      c_calls: 'Calls', c_sessions: 'Sessions', c_hit: 'Cache hit',
+      c_days: 'Active days', c_turns: 'Your prompts', c_turns_model: 'Prompts in sessions with this model',
       per_day: '{v} per active day', per_call: '{v} per call', subagents: '+ {n} {n|subagent|subagents}',
-      hit_good: 'read from cache', hit_writes: 'cache writes: {v}% of weighted usage', raw_sub: 'read and written by the model', per_turn: '{v} calls per prompt',
+      hit_good: 'read from cache', hit_writes: 'cache writes: {v}% of weighted usage', per_turn: '{v} calls per prompt',
       range_sub: '{a} – {b}', explain: 'explain', total: 'Total', no_data: 'no data',
       st_good: 'good', st_minor: 'minor', st_warn: 'needs work', st_bad: 'bad', st_na: 'not rated',
       zoom_dates: 'Narrowed to {r} (selected on a chart)', zoom_calls: 'Narrowed to calls {a}–{b} (selected on a chart)',
@@ -151,6 +151,7 @@
     cache: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/>',
     context: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 8h8M8 12h5"/>',
     tools: '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.5-.5-.5-2.5z"/>',
+    agents: '<circle cx="12" cy="5" r="2.6"/><circle cx="5" cy="18.5" r="2.6"/><circle cx="19" cy="18.5" r="2.6"/><path d="M12 7.6v4.4M5 15.9V14a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v1.9"/>',
     models: '<path d="M12 2l9 5-9 5-9-5z"/><path d="M3 12l9 5 9-5"/><path d="M3 17l9 5 9-5"/>',
     sessions: '<path d="M8 6h13M8 12h13M8 18h13"/><circle cx="3.5" cy="6" r="1"/><circle cx="3.5" cy="12" r="1"/><circle cx="3.5" cy="18" r="1"/>',
     trend: '<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>',
@@ -181,7 +182,7 @@
 
   // ------------------------------------------------------------------ state and routing
 
-  var NAV = ['overview', 'habits', 'work', 'cache', 'context', 'tools', 'models', 'sessions', 'trend'];
+  var NAV = ['overview', 'habits', 'work', 'cache', 'context', 'tools', 'agents', 'models', 'sessions', 'trend'];
   var PERIODS = ['7d', '30d', 'all', 'custom'];
   var DEFAULT_PERIOD = '7d';
   /* Trend needs weeks of history: without an explicit `p` in the hash it covers the whole loaded history
@@ -399,46 +400,107 @@
     var c = h('div.card' + (o.cls ? '.' + o.cls : ''));
     var lbl = h('div.lbl', [o.label, o.help ? help(o.help) : null]);
     var val = h('div.val', o.value == null ? '—' : o.value);
-    if (o.unit) val.appendChild(h('small', o.unit));
-    c.appendChild(lbl); c.appendChild(val);
+    if (o.unit) val.appendChild(h('small' + (o.unit.length > 2 ? '.word' : ''), o.unit));
+    c.appendChild(lbl);
+    if (o.raw != null) { // both token counts, side by side
+      val.appendChild(h('small', t('w_short_n')));
+      c.appendChild(h('div.vals', [val, h('div.val2', [fmt.tok(o.raw), h('small', t('raw_short'))])]));
+    } else c.appendChild(val);
     if (o.sub) c.appendChild(h('div.sub', o.sub));
     if (o.corner) { c.classList.add('has-corner'); o.corner.classList.add('corner'); c.appendChild(o.corner); }
     if (o.viz) c.appendChild(h('div.viz', o.viz));
     return c;
   }
 
-  function panel(title, opts) {
-    opts = opts || {};
-    var p = h('section.panel');
-    p.appendChild(h('h2', [title, opts.help ? help(opts.help) : null]));
-    if (opts.hint) p.appendChild(h('p.hint', opts.hint));
+  function qTip(text) { return h('button.q', { type: 'button', 'aria-label': t('explain'), 'data-tip': text }, '?'); }
+
+  /* an explanation under a title: the first sentences, the rest behind "more" when the text is long */
+  var HINT_MAX = 190, openHints = {};
+  function hint(text, cls) {
+    var p = h('p.hint' + (cls ? '.' + cls : '')), head = '', rest = '';
+    if (text.length > HINT_MAX + 40) {
+      (text.match(/[^]+?[.!?][”)]?(?=\s+[A-ZĄĆĘŁŃÓŚŹŻ„“]|$)/g) || [text]).forEach(function (s) {
+        if (!head || (!rest && head.length + s.length <= HINT_MAX)) head += s; else rest += s;
+      });
+    }
+    if (rest.trim().length < 40) { p.textContent = text; return p; }
+    var tail = h('span', rest + ' '), btn = h('button.hint-more', { type: 'button', onclick: function () {
+      openHints[text] = !openHints[text]; sync();
+    } });
+    function sync() {
+      tail.hidden = !openHints[text];
+      btn.textContent = t(openHints[text] ? 'less' : 'more');
+      btn.setAttribute('aria-expanded', openHints[text] ? 'true' : 'false');
+    }
+    sync();
+    [head, tail, ' ', btn].forEach(function (x) { p.appendChild(x.nodeType ? x : document.createTextNode(x)); });
     return p;
   }
 
+  /* opts: hint (text under the title), help (key of a "?" text), tip (text of a "?") */
+  function panel(title, opts) {
+    opts = opts || {};
+    var p = h('section.panel');
+    p.appendChild(h('h2', [title, opts.help ? help(opts.help) : null, opts.tip ? qTip(opts.tip) : null]));
+    if (opts.hint) p.appendChild(hint(opts.hint));
+    return p;
+  }
+
+  /* a table in a box that scrolls sideways; the box shows a shadow on the side with hidden columns */
+  var tblRo = typeof ResizeObserver === 'function' ? new ResizeObserver(function (list) {
+    list.forEach(function (x) { edges(x.target.closest('.tbl-wrap')); });
+  }) : null;
+  function edges(wrap) {
+    if (!wrap) return;
+    var max = wrap.scrollWidth - wrap.clientWidth;
+    wrap.parentNode.classList.toggle('cut-l', wrap.scrollLeft > 2);
+    wrap.parentNode.classList.toggle('cut-r', wrap.scrollLeft < max - 2);
+  }
+  function tableBox(tbl, cls) {
+    var wrap = h('div.tbl-wrap', tbl);
+    wrap.addEventListener('scroll', function () { edges(wrap); }, { passive: true });
+    if (tblRo) { tblRo.observe(wrap); tblRo.observe(tbl); }
+    return h('div.tbl-box' + (cls ? '.' + cls : ''), wrap);
+  }
+  /* a header cell; on number columns the "?" stands before the name, so the name ends above the numbers */
+  function headCell(c, onSort) {
+    var th = h('th' + (c.num ? '.n' : ''), { scope: 'col', title: c.title });
+    var q = c.help ? help(c.help) : null;
+    var name = c.sort === false ? h('span', c.label) : h('button', { type: 'button', onclick: onSort }, c.label);
+    th.appendChild(h('span.hd', c.num ? [q, name] : [name, q])); // a number column ends with its name
+    return th;
+  }
+
   /* sortable table: cols [{key, label, num?, fmt(v, row)?, help?, sort?: false, cls?, value(row)?}]
-     opts {sort: key, dir: 'desc'|'asc', onRow(row), limit} */
+     opts {sort: key, dir: 'desc'|'asc', onRow(row), limit, sel(row) -> marked,
+     detail(row) -> node: a click opens it in a row of its own under the clicked one, the next click closes it;
+     open: [[row, node]] already opened (shared by the redraws of one table)} */
   function table(cols, rows, opts) {
     opts = opts || {};
-    var sortKey = opts.sort || null, dir = opts.dir || 'desc';
-    var wrap = h('div.tbl-wrap'), tbl = h('table.tbl'), thead = h('thead'), tbody = h('tbody');
+    var sortKey = opts.sort || null, dir = opts.dir || 'desc', open = opts.open || [];
+    var tbl = h('table.tbl' + (opts.detail ? '.has-detail' : '')), thead = h('thead'), tbody = h('tbody');
     var hr = h('tr');
     function val(c, r) { return c.value ? c.value(r) : r[c.key]; }
     cols.forEach(function (c) {
-      var th = h('th' + (c.num ? '.n' : ''), { scope: 'col' });
-      if (c.sort === false) th.appendChild(document.createTextNode(c.label));
-      else {
-        th.appendChild(h('button', { type: 'button', onclick: function () {
-          if (sortKey === c.key) dir = dir === 'desc' ? 'asc' : 'desc';
-          else { sortKey = c.key; dir = c.num ? 'desc' : 'asc'; }
-          fill();
-        } }, c.label));
-      }
-      if (c.help) { var q = help(c.help); if (q) th.appendChild(q); }
-      if (c.title) th.title = c.title;
+      var th = headCell(c, function () {
+        if (sortKey === c.key) dir = dir === 'desc' ? 'asc' : 'desc';
+        else { sortKey = c.key; dir = c.num ? 'desc' : 'asc'; }
+        fill();
+      });
       th._col = c;
       hr.appendChild(th);
     });
     thead.appendChild(hr);
+    function opened(row) { return open.filter(function (x) { return x[0] === row; })[0]; }
+    function mark(tr, on) { tr.classList.toggle('sel', on); tr.setAttribute('aria-expanded', on ? 'true' : 'false'); }
+    function detailRow(node) { return h('tr.detail', h('td', { colspan: cols.length }, h('div.detail-in', node))); }
+    function toggle(row, tr) {
+      var x = opened(row);
+      if (x) { open.splice(open.indexOf(x), 1); tr.nextSibling.remove(); }
+      else { x = [row, opts.detail(row)]; open.push(x); tr.after(detailRow(x[1])); }
+      mark(tr, !!opened(row));
+    }
+    var onRow = opts.detail ? toggle : opts.onRow;
     function fill() {
       var col = cols.filter(function (c) { return c.key === sortKey; })[0];
       var list = rows.slice();
@@ -455,24 +517,28 @@
       });
       tbody.textContent = '';
       list.forEach(function (row) {
-        var tr = h('tr' + (opts.onRow ? '.click' : ''));
+        var tr = h('tr' + (onRow ? '.click' : '') + (opts.sel && opts.sel(row) ? '.sel' : ''));
         cols.forEach(function (c) {
           var v = val(c, row), out = c.fmt ? c.fmt(v, row) : v;
           var td = h('td' + (c.num ? '.n' : '') + (c.cls ? '.' + c.cls : ''), out == null ? '' : out);
           if (c.cls && c.cls.indexOf('t') >= 0 && typeof out === 'string') td.title = out;
           tr.appendChild(td);
         });
-        if (opts.onRow) {
+        if (onRow) {
           tr.tabIndex = 0;
-          tr.addEventListener('click', function () { opts.onRow(row); });
-          tr.addEventListener('keydown', function (e) { if (e.key === 'Enter') opts.onRow(row); });
+          tr.addEventListener('click', function () { onRow(row, tr); });
+          tr.addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target === tr) onRow(row, tr); });
         }
         tbody.appendChild(tr);
+        if (opts.detail) {
+          mark(tr, !!opened(row));
+          if (opened(row)) tbody.appendChild(detailRow(opened(row)[1]));
+        }
       });
     }
     fill();
-    tbl.appendChild(thead); tbl.appendChild(tbody); wrap.appendChild(tbl);
-    return wrap;
+    tbl.appendChild(thead); tbl.appendChild(tbody);
+    return tableBox(tbl);
   }
 
   function stateBox(kind, title, text, action) {
@@ -550,7 +616,7 @@
       sel.textContent = '';
       sel.appendChild(h('option', { value: '' }, allLabel));
       items.forEach(function (it) {
-        sel.appendChild(h('option', { value: it.key, title: t('calls_n', { n: fmt.int(it.calls) }) }, it.name));
+        sel.appendChild(h('option', { value: it.key, title: it.name + ' · ' + t('calls_n', { n: fmt.int(it.calls) }) }, proj(it.name)));
       });
     }
     fill(F.project, S.meta.projects, t('all_projects'));
@@ -616,11 +682,33 @@
   }
   if (dark && dark.addEventListener) dark.addEventListener('change', syncTheme);
 
-  /* The raw token count in brackets next to the weighted one: always shown where the API gives `raw`. */
-  function rawPart(raw) {
-    return raw != null && isFinite(raw) ? ' (' + t('raw_short') + ': ' + fmt.tok(raw) + ')' : '';
+  /* a project path by its last folder (with the parent when two projects share the folder name): a long
+     path cut at the end would look the same for every project; the full path is in the title */
+  function proj(name) {
+    var m = /^(.*?)( \[worktree.*\])?$/.exec(name || ''), parts = m[1].split(/[\\/]/).filter(Boolean);
+    if (parts.length < 2) return name || '';
+    var last = parts[parts.length - 1];
+    var twin = ((S.meta && S.meta.projects) || []).some(function (p) {
+      var o = p.name.replace(/ \[worktree.*\]$/, '');
+      return o !== m[1] && o.split(/[\\/]/).filter(Boolean).pop() === last;
+    });
+    return (twin ? parts[parts.length - 2] + '/' : '') + last + (m[2] || '');
   }
-  function wtok(weighted, raw) { return fmt.tok(weighted) + rawPart(raw); }
+
+  /* a long path by its end: the start is the same for most files */
+  function tail(path, max) {
+    path = String(path || ''); max = max || 40;
+    if (path.length <= max || !/^[~.\/\w-]*\/[^\s]*$/.test(path)) return path;
+    var parts = path.split('/'), out = parts.pop();
+    while (parts.length && out.length + parts[parts.length - 1].length + 3 <= max) out = parts.pop() + '/' + out;
+    return '…/' + out;
+  }
+
+  /* Weighted and raw tokens always stand together (there is no switch): wpair "1,2M ważone · 15M surowe" in a
+     sentence, card({raw}) and two table columns elsewhere. */
+  function wpair(weighted, raw) {
+    return raw == null ? t('w_only', { w: fmt.tok(weighted) }) : t('w_pair', { w: fmt.tok(weighted), r: fmt.tok(raw) });
+  }
 
   /* the language lives in a cookie: the server answers the page and the API in it (texts of the
      API too), so a reload is enough; the hash keeps the view and the filters */
@@ -758,6 +846,7 @@
   function setMeta(meta) {
     S.meta = meta;
     if (meta.lang && I18N[meta.lang]) lang = meta.lang;
+    Charts.heads = [t('w_short_n'), t('raw_short')];
   }
 
   // ------------------------------------------------------------------ views
@@ -804,7 +893,9 @@
   window.Dash = { view: view, h: h, t: t, fmt: fmt, table: table, help: help, status: status, card: card,
     panel: panel, stateBox: stateBox, link: link, go: go, zoomDates: zoomDates, zoomCalls: zoomCalls,
     zoomReset: zoomReset, get zoomed() { return !!(S.route && zoomOf(S.route)); }, api: api, icon: icon, toast: toast,
-    wtok: wtok, rawPart: rawPart,
+    wpair: wpair, proj: proj, tail: tail, hint: hint, qTip: qTip, tableBox: tableBox, headCell: headCell,
     i18n: I18N, get lang() { return lang; }, get meta() { return S.meta; }, get route() { return S.route; } };
-  start();
+  // views.js registers the views after this file: drawing earlier would show the placeholder
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+  else start();
 })();

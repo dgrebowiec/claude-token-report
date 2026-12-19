@@ -21,18 +21,21 @@ what to change to use fewer tokens.
 
 <table>
 <tr>
-<td><img src="docs/screenshots/dashboard-sessions.png" alt="Sessions"><br><sub>Sessions: every conversation, heaviest first</sub></td>
+<td><img src="docs/screenshots/dashboard-skills.png" alt="Skills"><br><sub>Agents &amp; skills: what each skill costs and starts</sub></td>
 <td><img src="docs/screenshots/dashboard-session.png" alt="One session"><br><sub>One session: context, compactions, cache rewrites</sub></td>
 </tr>
 </table>
 
 <sub>Screenshots use synthetic demo data.</sub>
 
-Views: Overview, Habits, Efficiency, Cache, Context, Tools, Models and projects, Sessions, Trend.
-The header has a PL | EN switch, and raw token counts are shown in parentheses next to weighted ones.
+Views: Overview, Habits, Efficiency, Cache, Context, Tools, Agents & skills, Models and projects, Sessions, Trend.
+The header has a PL | EN switch, and weighted and raw tokens stand side by side in every view.
 
 - **Overview**: weighted tokens, cache hit, calls, sessions and the top signals.
 - **Habits**: per area good / needs work / bad, what it costs and what to do first.
+- **Agents & skills**: every subagent run and every skill with its cost. A skill also costs when nobody uses it,
+  because its name and description go into each conversation. Click a row for its description, the agents started
+  with it, its share in each session and its whole text.
 - **Sessions**: a searchable list; open one for its timeline of calls, context and cache rewrites.
 - **Trend**: the habit card week by week, and recent weeks against earlier ones.
 
@@ -42,8 +45,8 @@ claude-token-dashboard --session current      # shortcut command, opens the newe
 claude-token-report dashboard --no-browser --port 9000 --days 30 --private
 ```
 
-Main options: `--days N` (load only the last N days), `--port N` (default `8765`), `--private` (hide project
-names and prompt text), `-l en|pl`. The server listens on `127.0.0.1` only and sends nothing anywhere;
+Main options: `--days N` (load only the last N days), `--port N` (default `8765`), `--private` (hide project,
+agent and skill names and prompt text), `-l en|pl`. The server listens on `127.0.0.1` only and sends nothing anywhere;
 use `--private` before sharing a screenshot. All options, the views and privacy details:
 [docs/usage.md](docs/usage.md#dashboard-options-and-details) and [docs/references/dashboard.md](docs/references/dashboard.md).
 
