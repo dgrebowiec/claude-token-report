@@ -82,6 +82,7 @@ class ContextBucket:
     raw: float = 0.0
     calls: int = 0
     reading: float = 0.0  # weighted tokens spent just on reading the conversation
+    reading_raw: float = 0.0
     sub_weighted: float = 0.0  # the part of `weighted` made by subagent calls
 
 
@@ -109,6 +110,7 @@ class RebuildEvent(NamedTuple):
     context: int
     gap_minutes: float
     cause: str
+    rewritten: float = 0.0  # raw tokens written again
 
 
 # why an expired cache was rewritten (keys of Rebuilds.by_cause)
@@ -131,6 +133,7 @@ class SessionRebuilds:
     count: int = 0
     waste: float = 0.0
     longest_gap: float = 0.0  # minutes
+    rewritten: float = 0.0  # raw tokens written again
 
 
 @dataclass
@@ -138,11 +141,14 @@ class Rebuilds:
     """calls where an expired cache made the whole conversation be written again"""
     count: int = 0
     waste: float = 0.0
+    rewritten: float = 0.0  # raw tokens written again
     top: List[RebuildEvent] = field(default_factory=list)
     by_gap: Counter[str] = field(default_factory=collections.Counter)
     by_ttl_gap: Counter[str] = field(default_factory=collections.Counter)  # TTL_WITHIN / TTL_PAST
     by_cause: Counter[str] = field(default_factory=collections.Counter)
     waste_by_cause: DefaultDict[str, float] = field(
+        default_factory=lambda: collections.defaultdict(float))
+    rewritten_by_cause: DefaultDict[str, float] = field(
         default_factory=lambda: collections.defaultdict(float))
     by_session: DefaultDict[SessionKey, SessionRebuilds] = field(
         default_factory=lambda: collections.defaultdict(SessionRebuilds))
@@ -226,6 +232,7 @@ class Stats:
     turns: int = 0  # prompts typed by the user in the sessions of the period
     overhead_tokens: float = 0.0  # median context of a conversation's first call: the fixed part
     overhead_weighted: float = 0.0  # weight of re-reading that fixed part in every call
+    overhead_raw: float = 0.0  # raw tokens of the same
     ttl_sessions: Counter[str] = field(default_factory=collections.Counter)  # "5m" / "1h" / "mixed"
     ttl_main: Counter[str] = field(default_factory=collections.Counter)  # the same, main-conversation writes only
     ttl_sub: Counter[str] = field(default_factory=collections.Counter)  # the same, subagent writes only
@@ -242,6 +249,9 @@ class Stats:
 
     def long_context_weighted(self) -> float:
         return sum(self.by_context[k].weighted for k in LONG_CTX_BUCKETS)
+
+    def long_context_raw(self) -> float:
+        return sum(self.by_context[k].raw for k in LONG_CTX_BUCKETS)
 
     def long_context_sub_weighted(self) -> float:
         """the part of long_context_weighted() made by subagent calls"""
@@ -368,7 +378,7 @@ def aggregate(calls: List[Call], sessions: Mapping[SessionKey, SessionMeta],
             lc.calls += sess.long_calls
             lc.weighted += sess.long_weighted
             lc.uncompacted_sessions += not sess.compactions
-    stats.overhead_tokens, stats.overhead_weighted = _overhead(calls, sessions)
+    stats.overhead_tokens, stats.overhead_weighted, stats.overhead_raw = _overhead(calls, sessions)
     stats.rereads = _find_rereads(by_file, sessions, namer)
     if hotspots:
         stats.hotspots_hidden = namer.private
@@ -416,6 +426,7 @@ def _add_call(stats: Stats, call: Call, sessions: Mapping[SessionKey, SessionMet
             b.raw += raw
             b.calls += 1
             b.reading += call.weighted_by_type["cache_read"] + call.weighted_by_type["input"]
+            b.reading_raw += call.tokens["cache_read"] + call.tokens["input"]
             if call.is_subagent:
                 b.sub_weighted += w
             break
@@ -436,6 +447,12 @@ def _add_call(stats: Stats, call: Call, sessions: Mapping[SessionKey, SessionMet
             s.long_calls += 1
             s.long_weighted += w
             s.long_raw += raw
+
+
+def rewritten_tokens(call: Call, prev: Call) -> int:
+    """raw tokens of a rebuild: what the call wrote to the cache beyond the growth of the context"""
+    written = call.tokens["cache_write_5m"] + call.tokens["cache_write_1h"]
+    return max(0, written - max(0, call.context - prev.context))
 
 
 def iter_rebuilds(calls: Iterable[Call]) -> Iterator[Tuple[Call, Call, float, float, float]]:
@@ -467,8 +484,7 @@ def iter_rebuilds(calls: Iterable[Call]) -> Iterator[Tuple[Call, Call, float, fl
             if call.tokens["cache_read"] >= 0.5 * prev.context:
                 continue  # the cache hit: the new content is not a rebuild
             gap = (call.time - prev.time).total_seconds() / 60
-            rewritten = max(0, written - max(0, call.context - prev.context))
-            waste = cache_rewrite_waste(call.tokens, call.model) * rewritten / written
+            waste = cache_rewrite_waste(call.tokens, call.model) * rewritten_tokens(call, prev) / written
             yield call, prev, gap, waste, ttl if life is None else life
 
 
@@ -526,8 +542,11 @@ def _find_rebuilds(by_file: Mapping[FileKey, List[Call]],
         meta = sessions.get(call.session_key)
         compactions = [c[0] for c in meta.compactions if c[1] == call.file_key] if meta else []
         cause = rebuild_cause(prev, call, compactions, ttl, meta.prompts if meta else ())
+        rewritten = rewritten_tokens(call, prev)
         out.count += 1
         out.waste += waste
+        out.rewritten += rewritten
+        out.rewritten_by_cause[cause] += rewritten
         out.by_gap[gap_bucket(gap)] += 1
         out.by_ttl_gap[TTL_PAST if gap > ttl else TTL_WITHIN] += 1
         out.by_cause[cause] += 1
@@ -535,8 +554,10 @@ def _find_rebuilds(by_file: Mapping[FileKey, List[Call]],
         s = out.by_session[call.session_key]
         s.count += 1
         s.waste += waste
+        s.rewritten += rewritten
         s.longest_gap = max(s.longest_gap, gap)
-        out.top.append(RebuildEvent(waste, call.time, call.file_key, call.context, gap, cause))
+        out.top.append(RebuildEvent(waste, call.time, call.file_key, call.context, gap, cause,
+                                    rewritten))
     out.top.sort(key=lambda e: -e.waste)
     out.top = out.top[:TOP_REBUILDS]
     return out
@@ -570,9 +591,9 @@ def ttl_kind_sub(s: SessionStats) -> Optional[str]:
 
 
 def _overhead(calls: List[Call], sessions: Mapping[SessionKey, SessionMeta]
-              ) -> Tuple[float, float]:
+              ) -> Tuple[float, float, float]:
     """(median context of the first call of a main conversation, weight of re-reading that part
-    in every call): the fixed part is system prompt, tools, CLAUDE.md and the skill list.
+    in every call, raw tokens of the same): the fixed part is system prompt, tools, CLAUDE.md and the skill list.
 
     Only conversations that truly start inside `calls` count: their first call ever (not merely
     the first one in the range) is among the calls, and the file does not open with a compact
@@ -588,15 +609,16 @@ def _overhead(calls: List[Call], sessions: Mapping[SessionKey, SessionMeta]
                 meta.first_calls.get(key) == call.time:
             contexts.append(call.context)
     if not contexts:
-        return 0.0, 0.0
+        return 0.0, 0.0, 0.0
     contexts.sort()
     median = float(contexts[len(contexts) // 2])
-    reread = 0.0
+    reread = raw = 0.0
     for call in calls:
         if call.context and not call.is_subagent and call.file_key[2] is None:
             share = min(1.0, median / call.context)
             reread += call.weighted_by_type["cache_read"] * share
-    return median, reread
+            raw += call.tokens["cache_read"] * share
+    return median, reread, raw
 
 
 def _read_range(tool_input: Mapping) -> Tuple[float, float]:

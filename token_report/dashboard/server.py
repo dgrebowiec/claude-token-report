@@ -191,6 +191,12 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(store.trends(params))
             elif name == "work":
                 self._json(store.work(params))
+            elif name == "definition":
+                try:
+                    self._json(store.definition(params))
+                except KeyError:
+                    self._json({"error": L("nie ma takiego skilla ani agenta w transkryptach",
+                                           "no such skill or agent in the transcripts")}, HTTPStatus.NOT_FOUND)
             elif name.startswith("session/"):
                 ident = unquote(name[len("session/"):])
                 try:
@@ -243,7 +249,8 @@ class Handler(BaseHTTPRequestHandler):
             srv = self.server
             self._json({"app": APP, "ok": True, "version": __version__,
                         "private": srv.private, "days": srv.days})  # type: ignore[attr-defined]
-        elif path.startswith("/api/") and path[len("/api/"):] in ("meta", "sessions", "trends", "work") + ENDPOINTS:
+        elif path.startswith("/api/") and path[len("/api/"):] in ("meta", "sessions", "trends", "work",
+                                                                        "definition") + ENDPOINTS:
             self._api(path[len("/api/"):], parts.query)
         elif path.startswith("/api/session/") and len(path) > len("/api/session/"):
             self._api(path[len("/api/"):], parts.query)

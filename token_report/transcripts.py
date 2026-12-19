@@ -4,9 +4,11 @@ from __future__ import annotations
 import bisect
 import datetime
 import glob
+import html
 import json
 import os
 import re
+import sys
 from dataclasses import dataclass, field
 from typing import Any, Dict, Iterable, Iterator, List, NamedTuple, Optional, Set, Tuple
 
@@ -53,6 +55,25 @@ class Prompt(NamedTuple):
     text: str
 
 
+class SkillLoad(NamedTuple):
+    """the text of a skill put into a conversation file: after a Skill call (tool_id), or without
+    one for a typed /name and for a skill preloaded into a subagent"""
+    time: datetime.datetime
+    file_key: FileKey
+    folder: str  # name of the skill's directory (a plugin skill has no plugin prefix here)
+    chars: int
+    tool_id: Optional[str]
+    path: str = ""  # the transcript with the text: skill_text()
+
+
+class SkillListing(NamedTuple):
+    """the skill list put into a conversation file: at its start, again after a /compact, and for
+    skills added later. Subagents that can use skills get one too"""
+    time: datetime.datetime
+    file_key: FileKey
+    skills: Dict[str, int]  # skill -> chars of its line
+
+
 REQUEST_KINDS = ("prompt", "skill_command")  # the Prompt kinds that count as a user request
 
 
@@ -67,6 +88,10 @@ class SessionMeta:
     version: Optional[str] = None  # of Claude Code
     ultracode: List[datetime.datetime] = field(default_factory=list)  # when it was switched on
     skills: Dict[str, int] = field(default_factory=dict)  # skill -> chars of its listing line
+    skill_loads: List[SkillLoad] = field(default_factory=list)  # skill texts put into the conversation
+    listings: List[SkillListing] = field(default_factory=list)  # every skill list, subagents' too
+    # ("skill" | "agent", name) -> (when, the description Claude was given), the latest one
+    descriptions: Dict[Tuple[str, str], Tuple[datetime.datetime, str]] = field(default_factory=dict)
     # first call of each main conversation file, whatever the loaded window: a conversation starts
     # inside an analysed range only when its first call is there
     first_calls: Dict[FileKey, datetime.datetime] = field(default_factory=dict)
@@ -86,6 +111,7 @@ class Call:
     tools: Dict[Any, Tuple[str, Dict[str, Any]]] = field(default_factory=dict)
     agent_type: Optional[str] = None
     agent_task: Optional[str] = None  # the Agent tool's description of the subagent's job
+    agent_tool: Optional[str] = None  # id of the Agent tool use that started the subagent
     result_chars: Dict[Any, int] = field(default_factory=dict)  # tool id -> chars of its result
     effort: Optional[str] = None  # effort level the call ran with (low ... max)
     speed: Optional[str] = None  # "fast" in fast mode
@@ -234,6 +260,30 @@ def _clean_prompt(txt: str) -> str:
     return re.sub(r"\s+", " ", txt).strip()
 
 
+_SKILL_BODY = re.compile(r"Base directory for this skill: *([^\n]+)")  # first line of a loaded skill
+
+
+def skill_text(load: SkillLoad) -> str:
+    """the text of a loaded skill, read again from its transcript; "" when it is gone"""
+    try:
+        with open(load.path, encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                if "Base directory for this skill" not in line:
+                    continue
+                try:
+                    record = json.loads(line)
+                    if not record.get("isMeta") or _parse_time(record["timestamp"]) != load.time:
+                        continue
+                    text = _user_text(record["message"].get("content"))
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    continue
+                if len(text) == load.chars and _SKILL_BODY.match(text):
+                    return text
+    except OSError:
+        pass
+    return ""
+
+
 def _is_tool_result(x: Any) -> bool:
     return isinstance(x, dict) and x.get("type") == "tool_result"
 
@@ -252,10 +302,12 @@ class _Loader:
         # subagent type: from <agent>.meta.json, or matched Agent tool_use -> its result's agentId
         self.type_by_agent_meta: Dict[str, str] = {}
         self.task_by_agent_meta: Dict[str, str] = {}
+        self.tool_by_agent_meta: Dict[str, str] = {}
         self.type_by_tool_use: Dict[str, str] = {}
         self.agent_by_tool_use: Dict[str, str] = {}
         self.task_by_tool_use: Dict[str, str] = {}
         self.result_chars: Dict[str, int] = {}  # tool_use id -> size of the tool result
+        self.seen_loads: Set[Any] = set()  # skill loads and listings already counted (a resumed file repeats them)
 
     def in_window(self, t: datetime.datetime) -> bool:
         return (self.start is None or t >= self.start) and (self.end is None or t <= self.end)
@@ -293,6 +345,8 @@ class _Loader:
                 self.type_by_agent_meta[tf.agent_id] = meta["agentType"]
             if meta.get("description"):
                 self.task_by_agent_meta[tf.agent_id] = str(meta["description"])
+            if meta.get("toolUseId"):
+                self.tool_by_agent_meta[tf.agent_id] = str(meta["toolUseId"])
         except (OSError, ValueError):
             pass
 
@@ -317,17 +371,42 @@ class _Loader:
         elif kind == "assistant":
             self._assistant(message, record, t, tf, file_key, bool(tf.agent_id) or sidechain)
         elif kind == "user":
+            self._skill_load(message, record, t, file_key, sess, tf.path)
             self._user(message, record, t, sess, bool(tf.agent_id) or sidechain)
         elif kind == "attachment" and isinstance(record.get("attachment"), dict) and \
                 record["attachment"].get("type") == "ultra_effort_enter" and not tf.agent_id:
             sess.ultracode.append(t)
         elif kind == "attachment" and isinstance(record.get("attachment"), dict) and \
-                record["attachment"].get("type") == "skill_listing" and not tf.agent_id and \
-                self.in_window(t):
-            self._skill_listing(record["attachment"], sess)
+                record["attachment"].get("type") == "skill_listing" and self.in_window(t):
+            lines = self._skill_listing(record["attachment"])
+            skills = {name: len(line) for name, line in lines.items()}
+            self._describe(sess, "skill", t, lines)
+            if not tf.agent_id:
+                sess.skills.update(skills)
+            seen = ("listing", record.get("uuid") or (file_key, t))
+            if skills and seen not in self.seen_loads:
+                self.seen_loads.add(seen)
+                sess.listings.append(SkillListing(t, file_key, skills))
+
+        elif kind == "attachment" and isinstance(record.get("attachment"), dict) and \
+                record["attachment"].get("type") == "agent_listing_delta" and self.in_window(t):
+            names, lines = record["attachment"].get("addedTypes"), record["attachment"].get("addedLines")
+            if isinstance(names, list) and isinstance(lines, list):
+                self._describe(sess, "agent", t, dict(zip(map(str, names), map(str, lines))))
 
     @staticmethod
-    def _skill_listing(attachment: Dict[str, Any], sess: SessionMeta) -> None:
+    def _describe(sess: SessionMeta, kind: str, t: datetime.datetime, lines: Dict[str, str]) -> None:
+        """remembers the text after "- name: " of each listing line"""
+        for name, line in lines.items():
+            old = sess.descriptions.get((kind, name))
+            if old is None or t >= old[0]:
+                prefix = f"- {name}: "
+                text = line[len(prefix):] if line.startswith(prefix) else line
+                # the listing has &lt; for <; the same text is in every conversation: one copy in memory
+                sess.descriptions[(kind, name)] = (t, sys.intern(html.unescape(text).strip()))
+
+    @staticmethod
+    def _skill_listing(attachment: Dict[str, Any]) -> Dict[str, str]:
         """the skills Claude was told about in the conversation (the first listing is complete,
         later ones add new skills); each is a line "- name: description" """
         text = attachment.get("content") if isinstance(attachment.get("content"), str) else ""
@@ -341,9 +420,8 @@ class _Loader:
         else:
             starts = [(m.start(), m.group(1).strip()) for m in _SKILL_LINE.finditer(text)]
         starts.sort()
-        for i, (at, name) in enumerate(starts):
-            end = starts[i + 1][0] if i + 1 < len(starts) else len(text)
-            sess.skills[name] = end - at
+        ends = [at for at, _ in starts[1:]] + [len(text)]
+        return {name: text[at:end] for (at, name), end in zip(starts, ends)}
 
     def _assistant(self, message: Dict[str, Any], record: Dict[str, Any], t: datetime.datetime,
                    tf: TranscriptFile, file_key: FileKey, is_subagent: bool) -> None:
@@ -405,6 +483,22 @@ class _Loader:
         if self.in_window(t):
             sess.prompts.append(Prompt(t, kind, text[:300]))
 
+    def _skill_load(self, message: Dict[str, Any], record: Dict[str, Any], t: datetime.datetime,
+                    file_key: FileKey, sess: SessionMeta, path: str) -> None:
+        if not record.get("isMeta") or not self.in_window(t):
+            return
+        text = _user_text(message.get("content"))
+        match = _SKILL_BODY.match(text)
+        if not match:
+            return
+        tool_id = record.get("sourceToolUseID")
+        seen = tool_id or (file_key, t)
+        if seen in self.seen_loads:
+            return
+        self.seen_loads.add(seen)
+        folder = re.split(r"[\\/]", match.group(1).strip().rstrip("\\/"))[-1]
+        sess.skill_loads.append(SkillLoad(t, file_key, folder, len(text), tool_id, path))
+
     def _remember_result_sizes(self, content: List[Any]) -> None:
         """how much text each tool result put into the conversation (images are not counted)"""
         for x in content:
@@ -425,12 +519,15 @@ class _Loader:
         for tool_use_id, agent_id in self.agent_by_tool_use.items():
             type_by_agent.setdefault(agent_id, self.type_by_tool_use.get(tool_use_id))
             task_by_agent.setdefault(agent_id, self.task_by_tool_use.get(tool_use_id, ""))
+        tool_by_agent = {agent_id: tool_id for tool_id, agent_id in self.agent_by_tool_use.items()}
+        tool_by_agent.update(self.tool_by_agent_meta)
         out = []
         for call in self.calls.values():
             if not call.usage:
                 continue
             call.agent_type = type_by_agent.get(call.agent_id) if call.is_subagent else None
             call.agent_task = task_by_agent.get(call.agent_id) if call.is_subagent else None
+            call.agent_tool = tool_by_agent.get(call.agent_id) if call.is_subagent else None
             call.result_chars = {tid: self.result_chars[tid] for tid in call.tools
                                  if tid in self.result_chars}
             call._finish()

@@ -3,6 +3,23 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.5.0]
+
+### Added
+- Dashboard view "Agents & skills": subagents by type and run by run, skill uses over time, and for every skill
+  the cost of its text and of its header (paid in every conversation and subagent, used or not), who
+  loaded it, the agents started with it and its share in each session. A click on a skill or an agent type
+  opens its description and details under the row, with a button that loads its whole text. The session page lists its skills too.
+- Weighted and raw tokens side by side in every dashboard view: cards, tables, bars, legends and tooltips.
+
+### Changed
+- Dashboard tables show the token columns first, mark hidden columns with a shadow and keep the first
+  column in place while scrolling; long hints are folded; Sessions opens on the list, charts are in a tab.
+- Project names in the dashboard are shortened to the folder name (full name on hover).
+
+### Fixed
+- The dashboard could show "This view is coming" instead of the data when the page started too fast.
+
 ## [1.4.0]
 
 ### Added

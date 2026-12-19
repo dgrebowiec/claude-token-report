@@ -606,7 +606,7 @@ def _model(c: _Ctx) -> Habit:
     return _rated(c, key, title, _cost_status(f.model_saving, c.total), f.model_saving,
                   _detail(value, "%", L("zużycia prostych agentów na drogim modelu",
                                         "of the simple agents' usage on an expensive model")),
-                  why, verdict, actions, [{"view": "overview"}], limits)
+                  why, verdict, actions, [{"view": "agents"}], limits)
 
 
 def _skills_cost(c: _Ctx) -> Optional[float]:
@@ -679,7 +679,7 @@ def _skills(c: _Ctx) -> Habit:
                          "conversation that lists the skill."))
     return _rated(c, key, title, status, cost,
                   _detail(value, "%", L("nieużywanych skilli", "of skills unused")),
-                  why, verdict, actions, [{"view": "tools", "tool": "Skill"}], limits)
+                  why, verdict, actions, [{"view": "agents", "tab": "skills"}], limits)
 
 
 def _project_map(c: _Ctx) -> Habit:
@@ -1059,7 +1059,7 @@ def _subagents(c: _Ctx) -> Habit:
     return _rated(c, key, title, status, cost,
                   _detail(value, "%", L("szukania i czytania kodu zrobili subagenci",
                                         "of the searching and reading of code was done by subagents")),
-                  why, verdict, actions, [{"view": "overview"}], limits)
+                  why, verdict, actions, [{"view": "agents"}], limits)
 
 
 def cost_rule(key: str) -> str:

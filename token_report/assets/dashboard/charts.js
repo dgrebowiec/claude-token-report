@@ -16,7 +16,9 @@
  * (and then scales to include it).
  * stacked and line also take marker: {index, label} (a dashed vertical line before column index);
  * stacked takes line: {name, values, color?, fmt?} drawn over the bars on its own right axis.
- * stacked takes footExtra(i): text added after the tooltip total of column i, only while no series is hidden
+ * A series of stacked / line may carry `raw` (raw tokens of the same points): the tooltip then has two
+ * columns, named by Charts.heads, and the legend of stacked shows both totals.
+ * bars / donut: opts.heads [names] + item.cells [texts] draw aligned number columns after the bar / name.
  *   (e.g. the raw token count, which belongs to the whole column).
  * Charts.tip.show(x, y, content) / hide() is the shared tooltip, also used for the "?" marks.
  */
@@ -74,20 +76,36 @@
       if (!t) { t = div(null, document.body); t.id = 'tip'; t.hidden = true; t.setAttribute('role', 'tooltip'); }
       return t;
     },
-    /* content: a string, or {title, rows: [{color, label, value}], foot: [label, value]} */
+    /* content: a string, or {title, head: [name, name], rows: [{color, label, value, value2}],
+       foot: [label, value, value2]}; `head` makes two aligned number columns */
     show: function (x, y, content, below) {
       var t = tip.el();
       t.textContent = '';
       if (typeof content === 'string') t.textContent = content;
       else {
         if (content.title) div('tt', t, content.title);
+        var into = t, cell = function (row, tag, text) { var c = document.createElement(tag); c.textContent = text == null ? '' : text; row.appendChild(c); };
+        if (content.head) {
+          into = div('two', t);
+          var hd = div('th', into);
+          ['', ''].concat(content.head).forEach(function (x) { cell(hd, 'span', x); });
+        }
         (content.rows || []).forEach(function (r) {
-          var row = div('tr', t);
+          var row = div('tr', into);
+          if (content.head) {
+            var sw = document.createElement('i'); if (r.color) sw.style.background = r.color; row.appendChild(sw);
+            cell(row, 'span', r.label); cell(row, 'b', r.value); cell(row, 'b', r.value2);
+            return;
+          }
           if (r.color) { var i = document.createElement('i'); i.style.background = r.color; row.appendChild(i); }
           var s = document.createElement('span'); s.textContent = r.label; row.appendChild(s);
           var b = document.createElement('b'); b.textContent = r.value; row.appendChild(b);
         });
-        if (content.foot) {
+        if (content.foot && content.head) {
+          var ft = div('tf', into);
+          ['', content.foot[0]].forEach(function (x) { cell(ft, 'span', x); });
+          cell(ft, 'b', content.foot[1]); cell(ft, 'b', content.foot[2]);
+        } else if (content.foot) {
           var f = div('tf', t);
           var a = document.createElement('span'); a.textContent = content.foot[0]; f.appendChild(a);
           var c = document.createElement('span'); c.textContent = content.foot[1]; f.appendChild(c);
@@ -180,6 +198,7 @@
           b.appendChild(tx);
         } else b.appendChild(document.createTextNode(it.label));
         if (it.value != null) { var v = document.createElement('b'); v.textContent = it.value; b.appendChild(v); }
+        if (it.raw != null) { var rv = document.createElement('small'); rv.textContent = heads()[1] + ' ' + it.raw; b.appendChild(rv); }
         if (redraw) b.addEventListener('click', function () {
           hidden[i] = !hidden[i];
           if (hidden.every(Boolean)) hidden[i] = false; // keep at least one series
@@ -203,6 +222,9 @@
     fill();
     return lg;
   }
+
+  function heads() { return window.Charts.heads || ['weighted', 'raw']; }
+  function sumOf(a) { return a.reduce(function (x, v) { return x + (+v || 0); }, 0); }
 
   function columns(chart, hit, n, onIndex, onLeave, onClick) {
     function idx(ev) { // the hit area spans exactly the n columns
@@ -462,24 +484,28 @@
       var hit = svg('rect', { x: x0, y: yTop, width: x1 - x0, height: yb - yTop, 'class': 'hit' }, root);
       var hot = -1;
       columns(el, hit, n, function (i, ev) {
+        var rawSum = 0, two = series.some(function (s) { return s.raw; });
         if (hot !== i) { if (hot >= 0) cols[hot].classList.remove('hot'); cols[i].classList.add('hot'); hot = i; }
         el.classList.add('hovering');
         var rows = [];
         series.forEach(function (s, k) {
-          if (!hidden[k]) rows.push({ color: colors[k], label: s.name, value: fmt(+vals[k][i] || 0) });
+          if (hidden[k]) return;
+          rows.push({ color: colors[k], label: s.name, value: fmt(+vals[k][i] || 0), value2: s.raw ? fmtTok(+s.raw[i + off] || 0) : null });
+          if (s.raw) rawSum += +s.raw[i + off] || 0;
         });
         rows.reverse();
-        if (ln) rows.push({ color: lcolor, label: ln.name, value: ln.values[i] == null ? '—' : lfmt(ln.values[i]) });
-        tip.show(ev.clientX, hit.getBoundingClientRect().top, { title: title(i), rows: rows,
-          foot: opts.totalLabel === false ? null : [opts.totalLabel || 'Σ', fmt(sums[i]) +
-            (opts.footExtra && !hidden.some(Boolean) ? opts.footExtra(i + off) || '' : '')] });
+        if (ln) rows.push({ color: lcolor, label: ln.name, value: ln.values[i] == null ? '—' : lfmt(ln.values[i]) +
+          (opts.line.raw ? ' (' + heads()[1] + ': ' + fmtTok(opts.line.raw[i + off]) + ')' : '') });
+        tip.show(ev.clientX, hit.getBoundingClientRect().top, { title: title(i), head: two ? heads() : null, rows: rows,
+          foot: opts.totalLabel === false ? null : [opts.totalLabel || 'Σ', fmt(sums[i]), two ? fmtTok(rawSum) : null] });
       }, function () { if (hot >= 0) cols[hot].classList.remove('hot'); hot = -1; },
       opts.onClick ? function (i) { opts.onClick(i + off); } : null);
       brush(el, root, hit, N, off, n, x0, x1, yTop, yb, function (a, b) { return span(labelAll, a, b); }, opts);
       if (opts.legend !== false && (series.length > 1 || opts.line)) {
         var items = series.map(function (s, k) {
           var t = vals[k].reduce(function (a, v) { return a + (+v || 0); }, 0);
-          return { label: s.name, color: colors[k], value: opts.legendTotals === false ? null : fmt(t) };
+          return { label: s.name, color: colors[k], value: opts.legendTotals === false ? null : fmt(t),
+            raw: s.raw && opts.legendTotals !== false ? fmtTok(sumOf(s.raw.slice(off, off + n))) : null };
         });
         var flags = hidden.slice();
         if (opts.line) { items.push({ label: opts.line.name, color: lcolor }); flags.push(lineHidden); }
@@ -513,7 +539,7 @@
     function draw() {
       el.textContent = '';
       var zr = zoomRange(el, N), off = zr[0], n = zr[1] - zr[0];
-      var series = seriesAll.map(function (s) { return { name: s.name, values: s.values.slice(off, off + n) }; });
+      var series = seriesAll.map(function (s) { return { name: s.name, values: s.values.slice(off, off + n), raw: s.raw && s.raw.slice(off, off + n) }; });
       var label = function (i) { return labelAll(i + off); }, title = function (i) { return titleAll(i + off); };
       var W = Math.max(280, el.clientWidth || 600), H = opts.height || 220;
       var max = 0;
@@ -570,9 +596,11 @@
           if (hidden[k]) return;
           var v = s.values[i];
           if (v != null) svg('circle', { cx: cx(i), cy: y(v), r: 4.5, 'class': 'dot', style: 'fill:' + colors[k] }, dots);
-          rows.push({ color: colors[k], label: s.name, value: v == null ? '—' : fmt(v) });
+          rows.push({ color: colors[k], label: s.name, value: v == null ? '—' : fmt(v), value2: s.raw ? (s.raw[i] == null ? '—' : fmtTok(s.raw[i])) : null });
         });
-        tip.show(ev.clientX, hit.getBoundingClientRect().top, { title: title(i), rows: rows });
+        if (opts.extraRows) rows = rows.concat(opts.extraRows(i + off) || []);
+        tip.show(ev.clientX, hit.getBoundingClientRect().top, { title: title(i), rows: rows,
+          head: series.some(function (s) { return s.raw; }) ? heads() : null });
       }, function () { guide.setAttribute('visibility', 'hidden'); dots.textContent = ''; },
       opts.onClick ? function (i) { opts.onClick(i + off); } : null);
       brush(el, root, hit, N, off, n, x0, x1, yTop, yb, function (a, b) { return span(labelAll, a, b); }, opts);
@@ -593,17 +621,25 @@
     items = (items || []).slice(0, opts.limit || items.length);
     if (!items.length || !items.some(function (it) { return it.value > 0; })) return empty(el, opts);
     var max = opts.max || Math.max.apply(null, items.map(function (it) { return it.value; })) || 1;
-    var box = div('hbars', el);
+    var box = div('hbars' + (opts.heads ? ' cells' : ''), el);
+    if (opts.heads) { // the number columns line up over all rows, under their names
+      box.style.gridTemplateColumns = 'fit-content(40%) minmax(60px,1fr) repeat(' + opts.heads.length + ',auto)';
+      var hh = div('hb hb-h', box);
+      ['', ''].concat(opts.heads).forEach(function (x) { div('hv', hh, x); });
+    }
     items.forEach(function (it, i) {
       var row = div('hb' + (opts.onClick ? ' click' : ''), box);
       var l = div('hl', row, it.label);
-      l.title = it.label;
+      l.title = it.title || it.label;
       var tr = div('ht', row), b = document.createElement('span');
-      b.style.width = Math.max(0.5, 100 * it.value / max) + '%';
+      b.style.width = (it.value > 0 ? Math.max(0.5, 100 * it.value / max) : 0) + '%';
       b.style.background = it.color || opts.color || color(0);
       tr.appendChild(b);
+      if (opts.heads) (it.cells || []).forEach(function (x, j) { div(j ? 'hv sec' : 'hv', row, x); });
+      else {
       var v = div('hv', row, fmt(it.value));
       if (it.sub != null) { var s = document.createElement('small'); s.textContent = it.sub; v.appendChild(s); }
+      }
       if (opts.onClick) {
         row.tabIndex = 0;
         row.setAttribute('role', 'button');
@@ -651,8 +687,8 @@
       }
       p.addEventListener('pointermove', function (ev) {
         arcs.forEach(function (x) { x.classList.remove('hot'); }); p.classList.add('hot'); box.classList.add('hovering');
-        tip.show(ev.clientX, ev.clientY - 6, { rows: [{ color: c, label: it.label,
-          value: fmt(it.value) + ' · ' + pctText(100 * frac) }] });
+        tip.show(ev.clientX, ev.clientY - 6, opts.heads ? { title: it.label, rows: opts.heads.map(function (x, j) { return { label: x, value: it.cells[j] }; }) }
+          : { rows: [{ color: c, label: it.label, value: fmt(it.value) + ' · ' + pctText(100 * frac) }] });
       });
       p.addEventListener('pointerleave', function () { p.classList.remove('hot'); box.classList.remove('hovering'); tip.hide(); });
       if (opts.onClick) p.addEventListener('click', function () { opts.onClick(it, i); });
@@ -669,7 +705,16 @@
         tl.textContent = center.label;
       }
     }
-    if (opts.legend !== false && items.length) {
+    if (opts.heads && items.length) {
+      var lt = div('dl', el);
+      lt.style.gridTemplateColumns = 'auto minmax(0,1fr) repeat(' + opts.heads.length + ',auto)';
+      ['', ''].concat(opts.heads).forEach(function (x) { div('dl-h', lt, x); });
+      items.forEach(function (it, i) {
+        var sw = document.createElement('i'); sw.style.background = it.color || color(i); lt.appendChild(sw);
+        div('dl-n', lt, it.label);
+        it.cells.forEach(function (x, j) { div(j ? 'dl-v sec' : 'dl-v', lt, x); });
+      });
+    } else if (opts.legend !== false && items.length) {
       legend(el, items.map(function (it, i) {
         return { label: it.label, color: it.color || color(i),
           value: (opts.legendValue || function (x) { return pctText(100 * x.value / total); })(it) };
@@ -741,7 +786,7 @@
           i = Math.max(0, Math.min(values.length - 1, i));
           if (values[i] == null) return;
           moveDot(i);
-          tip.show(ev.clientX, rect.top, { rows: [{ color: c, label: opts.labels[i], value: fmt(values[i]) }] });
+          tip.show(ev.clientX, rect.top, { rows: [{ color: c, label: opts.labels[i], value: fmt(values[i], i) }] });
         });
         hit.addEventListener('pointerleave', function () {
           moveDot(last); tip.hide();

@@ -26,7 +26,7 @@ from token_report.waste import CHARS_PER_TOKEN
 OTHER_PROJECT = "-home-user-secretapp"
 OTHER_SESSION = "22222222-aaaa-bbbb-cccc-000000000000"
 OTHER_CWD = "/home/user/secretapp"
-GET_ENDPOINTS = ("meta", "overview", "cache", "context", "tools", "habits")
+GET_ENDPOINTS = ("meta", "overview", "cache", "context", "tools", "agents", "habits")
 
 
 def make_two_projects(root):
