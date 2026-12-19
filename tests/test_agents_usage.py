@@ -3,8 +3,8 @@ import json
 import os
 from urllib.parse import urlencode
 
-from test_dashboard_api import _ServerCase
-from test_end_to_end import PROJECT, SESSION, _assistant, _usage, _user, _write_jsonl, _ts
+from tests.test_dashboard_api import _ServerCase
+from tests.test_end_to_end import PROJECT, SESSION, _assistant, _usage, _user, _write_jsonl, _ts
 
 from token_report.definitions import _candidates
 from token_report.transcripts import load
